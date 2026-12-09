@@ -1,0 +1,188 @@
+# AU05 Vibe Key protocol (merged notes)
+
+Merged from halokey `docs/02-protocol-notes.md`, au05ctl `docs/PROTOCOL.md`,
+ulanzi-vibekey `docs/hardware_protocol.md`, olanzi `docs/02-vibekey-protocol.md`
+and vibekey-lite `docs/protocol.md` (clones in `refs/`, not committed), then
+checked against our own unit.
+
+Status labels:
+
+- **OURS**: confirmed on our unit (serial `202609081030`, receiver and key unit
+  firmware 4.6.3, Ubuntu 26.04, kernel 7.0). Evidence in `fixtures/` or
+  `docs/descriptors/`.
+- **OTHERS**: confirmed on hardware by at least one other project, not yet by us.
+- **STATIC**: derived from vendor binaries only.
+- **CONFLICT**: sources or our unit disagree; see note.
+- **OPEN**: nobody has established it.
+
+Offsets are zero-based into the 64-byte plaintext unless stated otherwise.
+
+## 1. USB
+
+| Fact | Status |
+| --- | --- |
+| Composite device `fff1:00dd`, full speed, strings `AU05`/`AU05`, serial is a 12-digit date-like string | OURS |
+| If 0 AudioControl, if 1 AudioStreaming: 2 ch, 48 kHz, S16_LE (alt 1) or S24_3LE (alt 2), iso EP `0x83` IN | OURS (`docs/descriptors/asound-stream0.txt`) |
+| Mic feature unit reports a 0..8191 volume range; kernel warns "Unlikely big volume range" | OURS |
+| Mic streams continuously; holding the top (voice) key does not gate or change it, in heartbeat mode | OURS (`tools/micgate.py`, `fixtures/2026-12-08-mic-gating.jsonl`) |
+| Left and right channels are identical (mono mic duplicated) | OURS |
+| Level is low at default gain: speech RMS 100-420 of 32767 (about -38 dBFS peak block), noise floor RMS ~7 (-73 dBFS) | OURS |
+| If 2 HID standard input, 165-byte descriptor, EP `0x82` IN 24 B / `0x02` OUT 16 B | OURS |
+| If 3 HID vendor, 36-byte descriptor, usage page `0xFFFC` usage 1, report `0x55`, 63 B in + 63 B out, EP `0x81`/`0x01` 64 B | OURS |
+| Linux evdev nodes: `AU05 AU05 Consumer Control`, `Mouse`, `Keyboard`, all from if 2 | OURS |
+
+### Interface 2 reports
+
+| ID | Collection | Layout | Status |
+| --- | --- | --- | --- |
+| `0x01` | Consumer | one 16-bit usage (0..0x3FF) | OURS (descriptor) |
+| `0x02` | Mouse | 5 button bits + pad, X i8, Y i8, wheel i8, AC Pan i8 | OURS (descriptor). olanzi says 3 button bits; descriptor says 5 |
+| `0x03` | Keyboard | modifier byte, reserved, 6-key array 0..0xA4; 5-bit LED output | OURS (descriptor) |
+
+The "voice key" quirk is not a special report: the firmware sends keyboard
+usage `0x01` (ErrorRollOver) in report 3, which the kernel drops. Any slot
+bound to `0x01` behaves this way. OURS: with the middle key bound to `0x01`,
+hidraw shows `03 00 00 01 00 00 00 00 00` on press and all zeros on release,
+and no evdev event is produced. A modifier combo is sent as two reports on
+press (modifier first, then modifier + key) and two on release (key up, then
+modifier up): Super+E = `03 08 00 00…`, `03 08 00 08…`, `03 00 00 08…`, `03 00…`. **CONFLICT on naming**: ulanzi-vibekey calls
+it "report 0x03, usage 0x01" and treats it as a dedicated voice key; olanzi and
+our key table show it is just slot binding `0x01`.
+
+## 2. Idle disconnect loop
+
+ulanzi-vibekey reports a disconnect/re-enumerate every 3.5-4 s when no host
+holds the HID nodes open. **CONFLICT**: on our unit (fw 4.6.3) the kernel log
+shows one enumeration at plug-in and no disconnects for 15+ minutes with nothing
+holding the nodes and the mic not streaming. Possibly fixed in firmware; still
+to test with the key unit powered off.
+
+## 3. Vendor channel framing
+
+| Fact | Status |
+| --- | --- |
+| Report = `0x55` + first 63 bytes of TEA-ECB(64-byte plaintext) | OURS (replies decrypt, requests accepted) |
+| TEA, 32 rounds, delta `0x9E3779B9`, LE words, key `ca ba a5 ca 6d 8a 2a bc ba 9e 5a ca ca 8b b8 9b` | OURS (`tools/au05cap.py selftest` + live replies) |
+| Only 7 blocks (56 B) of a received frame decrypt; bytes 56..62 are lost | OURS (au05ctl says 57..63 sent plain; olanzi/vibekey-lite say last block truncated; behaviourally equivalent: keep meaningful data below offset 56) |
+| `TEA(00×8) = 38 90 c4 99 a3 60 aa ad` (the "repeating pattern") | OURS |
+
+Header: `b0` = cmd in low 5 bits, flags in top 3 (`0x80` = reply);
+`b1` = group; `b2` = opcode; `b3` = access (`0x01` GET, `0x04` SET, `0x02` used
+by some SET builders, `0x00` for actions; reply sets `0x10`, so `0x11` = GET
+reply, `0x14` = SET ack).
+
+| cmd | Handled by | Answers when key unit is off |
+| --- | --- | --- |
+| `0x06` | receiver (dongle) | yes (OURS) |
+| `0x01` | key unit over the radio link | no (OURS: timeouts while status = 0) |
+| `0x0B` | unsolicited notices from device | - |
+
+## 4. Read-only queries (all OURS, 2026-12-08, `fixtures/2026-12-08-readonly-queries.txt`)
+
+| Query | Reply payload on our unit | Meaning |
+| --- | --- | --- |
+| `06 03 0a 01` key unit online | `01` (earlier `00` while asleep) | 1 online, 0 offline. Receiver always replies |
+| `06 02 03 01` receiver version | `41 00 00 16 28 00 04 06 03 26 09 29 09 10` | fw at 10..12 = 4.6.3 |
+| `01 04 04 01` key unit version | `41 00 00 28 28 01 04 06 03 26 09 29 09 10` | fw 4.6.3; byte 7 differs (`16` vs `28`), byte 9 `00` vs `01`: probably role/hw id (OPEN) |
+| `01 01 02 01` battery | `09 10 64 00 de 01 01` | 4105 mV u16le @4, 100 % u16le @6, charging @10 = 1; bytes 8-9 OPEN |
+| `01 0b 89 01` hooks mode | (empty) = 0 | AI hooks off |
+| `01 0b 88 01` lighting | `00 00 02 07 02 \| 0a 02 07 07 02 \| 0a 02 07 07 02 \| 0a 02 07 07 01 \| 0a 02 07 07` | see section 6 |
+| `01 01 90 01` noise reduction | `00 64 00 64` | level 0 @4, u16 100 @5, u16 100 @7 |
+| `01 01 0d 01` standby state | 0 | |
+| `01 01 2c 01` standby delay | `2c 01` = 300 s | |
+| `01 01 42 01` sleep delay | `10 0e` = 3600 s | |
+| `01 01 2a 01` mic enable flag | 0 | flag does not gate the USB mic (halokey); meaning OPEN |
+| `01 01 34 01`, `01 06 20/21/31/40/51 01` | all zero | knob switch, brightness, AI button, all key functions, motor, audio button mode: unused on AU05 or zero |
+
+## 5. Key table (slot bindings)
+
+`GET 01 06 50 01 <slot>` → `81 06 50 11 <slot> 01 <n> (<type|sign<<7> <value>)×n`.
+`SET 01 06 50 04 <slot> 01 <n> pairs` → ack `81 06 50 14 …` (OTHERS: olanzi,
+au05ctl, vibekey-lite; persistence across power cycle OTHERS, not OURS yet).
+Type `0x02` = keyboard usage, `0x03` = modifier bitmask (`01` LCtrl, `02`
+LShift, `04` LAlt, `08` LGUI, `10..80` right-hand), `0x07` = mouse (code N =
+button N+1, `05`/`06` wheel up/down; halokey). Up to 4 pairs.
+
+| Slot | Control | Factory (others) | **Our unit today** |
+| --- | --- | --- | --- |
+| 0 | top key | `02 01` (ErrorRollOver) | `03 08` + `02 08` = **Super+E** |
+| 1 | middle key | `02 28` Enter | `02 01` (ignored by OS) |
+| 2 | bottom key | `02 29` Escape | `02 29` Escape |
+| 3 | knob press | `02 46` PrintScreen | `02 01` |
+| 4 | knob right | `02 4f` Right (olanzi) / wheel (vibekey-driver) | `02 01` |
+| 5 | knob left | `02 2a` Backspace (olanzi) / wheel | `02 01` |
+
+**CONFLICT**: the plan's "factory" row (confirm = Enter, knob = wheel) is from
+vibekey-driver; olanzi measured arrows/Backspace on fw 4.4.2. Our unit was
+reconfigured, presumably by Ulanzi Studio during pairing. Back up this table
+before any write (`fixtures/2026-12-08-readonly-queries.txt` has it via
+`halokey keys`).
+
+## 6. Lighting (`01 0b 88`)
+
+GET reply layout (OURS matches halokey's parser):
+
+| Offset | Field | Our value |
+| --- | --- | --- |
+| 4 | ? (`00`) | 0 |
+| 5 | ? (`00`) | 0 |
+| 6 | global mode: 0 all off, 1 all on, 2 work | 2 |
+| 7 | all-on brightness (0-20) | 7 |
+| 8+5i | light i work type: 0 off, 1 solid, 2 breathing | 2, 2, 2, 1 |
+| 9+5i | work time (255 ≈ always) | 10 |
+| 10+5i | breathing level | 2 |
+| 11+5i | breathing brightness | 7 |
+| 12+5i | solid brightness | 7 |
+
+Lights: 0 = key 1, 1 = key 2, 2 = key 3, 3 = knob (halokey).
+
+SET: `01 0b 88 04 <fieldMask> <light> …` with the value at the GET offset;
+mask `01` mode, `02` all-on brightness, `04` type, `08` work time, `10`
+breathing level, `20` breathing brightness, `40` solid brightness (STATIC
+vibekey-lite; OTHERS halokey for type on all four lights).
+
+OPEN: whether any command sets colour, and how Studio's per-agent-state
+lighting works. "Work time" suggests the firmware shows an effect for a time
+after an event and then reverts; the Studio Claude Code hook path (discovery
+step 6) is still the way to find the state commands. No project has captured
+`updateIndicatorLightByState` frames.
+
+## 7. Host-online mode, heartbeat and key events
+
+| Fact | Status |
+| --- | --- |
+| Heartbeat `06 01 23 00 01` + zeros; receiver echoes it verbatim ~1 ms later | OURS |
+| Heartbeat alone (no host-online `01 01 10 00 03`) is enough to switch to vendor events | OURS |
+| Native mode cannot distinguish knob direction on our unit: knob press, right and left are all bound to `0x01` and arrive as identical `03 00 00 01…` reports. Only duration separates them (turn pulse 3-5 ms, press ~300 ms). Vendor mode or distinct slot codes are required | OURS (`passA-knob`) |
+| Host-online `01 01 10 00 03` on, `01 01 10 00 00` off | OTHERS (halokey, vibekey-lite) |
+| Without heartbeat: no `8b 10` events at all; controls produce only native if 2 reports from the slot table | OURS (`fixtures/2026-12-08-passA-no-heartbeat.jsonl`) |
+| With heartbeat running: if 2 goes silent and controls arrive as `8b 10 <action> <state> <index>` | OURS (`fixtures/2026-12-08-passB-heartbeat.jsonl`) |
+| Index 0..3 send press and release; 4/5 (knob right/left) send one `state=1` frame per step, no release | OURS |
+| Frames per felt detent | **CONFLICT**: halokey saw ~2 per detent; ours gave exactly 1 per click (3 clicks → 3 frames each way) |
+| Key events carry no timing; a 2.4 s hold arrived as press at 26.46 s, release at 28.87 s, so hold/double-tap gestures must be timed on the host | OURS |
+| Action byte per index: 0 `6f`, 1 `70`, 2 `71`, 3 `6e`, 4 `72`, 5 `73` | OURS |
+| Release frame for index 0 is `8b 10 6f 00 00`, i.e. index byte 0 | OURS |
+| Firmware falls back to native output after heartbeat loss (watchdog) | OTHERS (one observation, vibekey-lite) |
+| Heartbeat keeps the key unit out of standby (battery drain); hosts should send online `00` after idle | OTHERS |
+| Hooks mode `0x89` does not gate key events | OTHERS (vibekey-lite) |
+
+## 8. Notices (`cmd 0x0B`, subtype at offset 1)
+
+| Subtype | Meaning | Status |
+| --- | --- | --- |
+| `0x10` | key event (section 7) | OTHERS |
+| `0x7B` | battery broadcast `0b 7b <mV u16le> <b4> <pct> <b6> 01`, sent with or without heartbeat at irregular intervals (1.7-10 s) | OURS: mV rose 4089 → 4165 while on USB charge. b4 was `08` then `18` on charge (halokey saw `00` on battery): bit 4 or bit 3 is a candidate charging flag (OPEN). b6 fell steadily `df → cb` over ~10 min (OPEN: counter or temperature?) |
+| `0x0D` | standby state, byte 2 | OTHERS (vibekey-elements) |
+| `0x0B` | active state, byte 2 bit 0 | OTHERS (vibekey-elements) |
+| `0xF0` | key unit power-on | OTHERS (vibekey-elements) |
+
+## 9. Writes known but not yet exercised by us
+
+| Write | Frame | Notes |
+| --- | --- | --- |
+| Noise reduction | `01 01 90 04 <level> 40 06 e8 03` | halokey read-back verified |
+| Standby delay | `01 01 2c 02 <u32le>` | vibekey-elements |
+| Sleep delay | `01 01 42 02 <u32le>` | vibekey-elements |
+| Hooks mode | `01 0b 89 04 <0/1>` | save and restore original value |
+| Reboot | `01 01 0c 00` | vibekey-elements |
+| Firmware (`0x1E`/`0x1F`), image (`0x15`) | - | never send |

@@ -1,0 +1,2 @@
+# nodes {3: '/dev/hidraw6', 2: '/dev/hidraw5'}  heartbeat=False online=False label='pass-A no-heartbeat control sweep'
+    0.554 if3 BATTERY-NOTICE mV=4089 pct=100 b6=0xdd b7=0x01 0b 7b f9 0f 08 64 dd 01

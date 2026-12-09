@@ -1,0 +1,39 @@
+{"t": 0.5539, "kind": "if3", "label": "pass-A no-heartbeat control sweep", "raw": "554e4e8e0c79d3914d3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aa", "plain": "0b7bf90f0864dd01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "desc": "BATTERY-NOTICE mV=4089 pct=100 b6=0xdd b7=0x01"}
+{"t": 7.7997, "kind": "if2", "label": "passA", "raw": "030800000000000000"}
+{"t": 7.8028, "kind": "if2", "label": "passA", "raw": "030800080000000000"}
+{"t": 7.8541, "kind": "if3", "label": "passA", "raw": "55aedc6913dd32b5e93890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aa", "plain": "0b7b2f101864d901000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "desc": "BATTERY-NOTICE mV=4143 pct=100 b6=0xd9 b7=0x01"}
+{"t": 8.0174, "kind": "if2", "label": "passA", "raw": "030000080000000000"}
+{"t": 8.023, "kind": "if2", "label": "passA", "raw": "030000000000000000"}
+{"t": 10.2939, "kind": "if2", "label": "passA", "raw": "030000010000000000"}
+{"t": 10.475, "kind": "if2", "label": "passA", "raw": "030000000000000000"}
+{"t": 15.0734, "kind": "if2", "label": "passA", "raw": "030000290000000000"}
+{"t": 7.0158, "kind": "if2", "label": "passA", "raw": "030800000000000000"}
+{"t": 7.0181, "kind": "if2", "label": "passA", "raw": "030800080000000000"}
+{"t": 7.2982, "kind": "if2", "label": "passA", "raw": "030000080000000000"}
+{"t": 7.3052, "kind": "if2", "label": "passA", "raw": "030000000000000000"}
+{"t": 11.1149, "kind": "if2", "label": "passA", "raw": "030000010000000000"}
+{"t": 11.3541, "kind": "if3", "label": "passA", "raw": "55886c22b387026f733890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aa", "plain": "0b7b38101864d501000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "desc": "BATTERY-NOTICE mV=4152 pct=100 b6=0xd5 b7=0x01"}
+{"t": 11.3795, "kind": "if2", "label": "passA", "raw": "030000000000000000"}
+{"t": 13.7545, "kind": "if2", "label": "passA", "raw": "030000290000000000"}
+{"t": 4.3563, "kind": "if2", "label": "passA", "raw": "030800000000000000"}
+{"t": 4.3621, "kind": "if2", "label": "passA", "raw": "030800080000000000"}
+{"t": 4.8171, "kind": "if2", "label": "passA", "raw": "030000080000000000"}
+{"t": 4.8211, "kind": "if2", "label": "passA", "raw": "030000000000000000"}
+{"t": 8.1561, "kind": "if2", "label": "passA", "raw": "030000010000000000"}
+{"t": 8.7273, "kind": "if2", "label": "passA", "raw": "030000000000000000"}
+{"t": 11.6239, "kind": "if2", "label": "passA", "raw": "030000290000000000"}
+{"t": 2.3333, "kind": "if2", "label": "passA-knob", "raw": "030000010000000000"}
+{"t": 2.6374, "kind": "if2", "label": "passA-knob", "raw": "030000000000000000"}
+{"t": 5.029, "kind": "if2", "label": "passA-knob", "raw": "030000010000000000"}
+{"t": 5.0389, "kind": "if2", "label": "passA-knob", "raw": "030000000000000000"}
+{"t": 6.1884, "kind": "if2", "label": "passA-knob", "raw": "030000010000000000"}
+{"t": 6.1929, "kind": "if2", "label": "passA-knob", "raw": "030000000000000000"}
+{"t": 7.3779, "kind": "if2", "label": "passA-knob", "raw": "030000010000000000"}
+{"t": 7.3829, "kind": "if2", "label": "passA-knob", "raw": "030000000000000000"}
+{"t": 9.7604, "kind": "if2", "label": "passA-knob", "raw": "030000010000000000"}
+{"t": 9.7628, "kind": "if2", "label": "passA-knob", "raw": "030000000000000000"}
+{"t": 11.0193, "kind": "if2", "label": "passA-knob", "raw": "030000010000000000"}
+{"t": 11.0223, "kind": "if2", "label": "passA-knob", "raw": "030000000000000000"}
+{"t": 11.9177, "kind": "if3", "label": "passA-knob", "raw": "5566b8d024eb9962403890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aaad3890c499a360aa", "plain": "0b7b55101864ca01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "desc": "BATTERY-NOTICE mV=4181 pct=100 b6=0xca b7=0x01"}
+{"t": 12.5577, "kind": "if2", "label": "passA-knob", "raw": "030000010000000000"}
+{"t": 12.5629, "kind": "if2", "label": "passA-knob", "raw": "030000000000000000"}
