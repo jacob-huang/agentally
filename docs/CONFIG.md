@@ -256,7 +256,7 @@ with `orca_next`. `vibekey sessions` lists polled agents as `orca/…`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `orca.poll_s` | 5 | Seconds between polls; each runs the Orca CLI (about 0.3 s of CPU). 0 = off |
-| `orca.cli` | `""` | Orca CLI path; empty = `voice.orca_cli`, else the path hooks report (`ORCA_CLI_COMMAND`), else `orca` on PATH |
+| `orca.cli` | `""` | Orca CLI path; empty = `voice.orca_cli`, else the path hooks report (`ORCA_CLI_COMMAND`), else `~/.config/orca/linux-orca-cli-shim/orca`. Never `orca` on PATH: on GNOME that is the Orca screen reader |
 | `orca.select_s` | 300 | How long an agent picked with `orca_next` stays the dictation target |
 
 When Orca is not running the poll fails; vibekeyd logs it once and tries

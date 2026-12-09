@@ -2,7 +2,8 @@
 # Build and install vibekeyd + vibekey for the current user, then (re)start the
 # systemd user service. The udev rule needs root and is installed separately:
 #   sudo install -m 0644 packaging/linux/70-vibekey.rules /etc/udev/rules.d/
-#   sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw --subsystem-match=input
+#   sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw --subsystem-match=input --action=change
+#   (or replug the receiver; --attr-match=idVendor would miss the input nodes)
 set -eu
 cd "$(dirname "$0")/../.."
 cargo build --release -p vibekeyd -p vibekey

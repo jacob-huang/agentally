@@ -193,7 +193,8 @@ drive_lights = true
 # poll runs the Orca CLI (about 0.3 s of CPU).
 poll_s = 5
 # Orca CLI; empty = voice.orca_cli, else the path Claude Code hooks report
-# (ORCA_CLI_COMMAND), else `orca` on PATH.
+# (ORCA_CLI_COMMAND), else ~/.config/orca/linux-orca-cli-shim/orca. Never
+# `orca` on PATH: on GNOME that is the Orca screen reader.
 cli = ""
 # An agent picked with orca_next stays the dictation target this long.
 select_s = 300
@@ -252,7 +253,8 @@ timeout_s = 60
 deliver = "type"
 deliver_command = ""
 # Path of the orca CLI for deliver = "orca"; empty uses the path the hook
-# reported (ORCA_CLI_COMMAND), else "orca" on PATH.
+# reported (ORCA_CLI_COMMAND), else ~/.config/orca/linux-orca-cli-shim/orca
+# (never `orca` on PATH: on GNOME that is the Orca screen reader).
 orca_cli = ""
 # Add a space after the text, so consecutive dictations read as one.
 trailing_space = true

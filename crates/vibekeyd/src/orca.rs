@@ -171,14 +171,25 @@ pub fn sync(
 }
 
 /// The Orca CLI to run: `orca.cli` (or voice.orca_cli), else the path a hook
-/// reported, else `orca` on PATH.
-pub fn cli(hub: &Hub) -> String {
+/// reported (`ORCA_CLI_COMMAND`), else the shim the Orca app installs on
+/// Linux. Never `orca` from PATH: on GNOME desktops that is the Orca screen
+/// reader (Debian package `orca`), which `agent list` would start.
+pub fn cli(hub: &Hub) -> Option<String> {
     hub.config()
         .orca
         .cli
         .clone()
         .or_else(|| hub.registry.lock().unwrap().orca_cli())
-        .unwrap_or_else(|| "orca".into())
+        .or_else(shim)
+}
+
+/// `$XDG_CONFIG_HOME/orca/linux-orca-cli-shim/orca`, if present.
+fn shim() -> Option<String> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+    let p = base.join("orca/linux-orca-cli-shim/orca");
+    p.is_file().then(|| p.display().to_string())
 }
 
 fn run(cli: &str, args: &[&str]) -> Result<Vec<u8>, String> {
@@ -209,7 +220,15 @@ pub fn spawn(hub: Arc<Hub>) {
                 thread::sleep(Duration::from_secs(5));
                 continue;
             };
-            let cli = cli(&hub);
+            let Some(cli) = cli(&hub) else {
+                let e = "no Orca CLI known: set orca.cli, or wait for a Claude Code hook in Orca to report it".to_owned();
+                if last_error.as_deref() != Some(&e) {
+                    eprintln!("orca: {e}");
+                    last_error = Some(e);
+                }
+                thread::sleep(poll);
+                continue;
+            };
             let step = poll_once(&hub, &cli, &mut seen, &mut terminals, cfg.sessions.done_decay);
             match step {
                 Ok(()) => {
@@ -305,7 +324,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_orca() {
-        let cli = std::env::var("ORCA_CLI").unwrap_or_else(|_| "orca".into());
+        let cli = std::env::var("ORCA_CLI").expect("set ORCA_CLI to the Orca app's CLI (not the screen reader)");
         let agents = parse_agents(&run(&cli, &["agent", "list", "--json"]).unwrap()).unwrap();
         let terms = parse_terminals(&run(&cli, &["terminal", "list", "--json"]).unwrap()).unwrap();
         let mut r = Registry::default();

@@ -271,7 +271,10 @@ impl Controls {
             notify(&self.notify_id, "No agent in an Orca terminal");
             return;
         };
-        let cli = hub.config().orca.cli.clone().or(t.terminal.cli.clone()).unwrap_or_else(|| crate::orca::cli(hub));
+        let Some(cli) = hub.config().orca.cli.clone().or(t.terminal.cli.clone()).or_else(|| crate::orca::cli(hub)) else {
+            notify(&self.notify_id, "No Orca CLI known: set orca.cli");
+            return;
+        };
         eprintln!("orca: showing {} ({}, {}/{})", t.terminal.handle, t.label, t.index, t.of);
         crate::orca::switch(cli, t.terminal.handle.clone());
         notify(&self.notify_id, &format!("{}: {} ({}/{})", t.label, t.state.name(), t.index, t.of));
