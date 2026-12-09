@@ -140,7 +140,7 @@ Default bindings for the coding profile (planned; the implemented defaults and e
 | Voice key | Hold | Record while held; on release transcribe and insert at the prompt |
 | Voice key | Double tap | Record hands-free until the next tap |
 | Confirm | Tap | Enter (accept a permission prompt or submit) |
-| Confirm | Hold | Submit the dictated text immediately |
+| Confirm | Hold | Submit the dictated text immediately (`voice_submit`, implemented) |
 | Cancel | Tap | Escape (interrupt or reject) |
 | Knob | Turn | Scroll; with the knob held, cycle through sessions that are waiting |
 | Knob | Press | Jump to the most urgent session |

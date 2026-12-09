@@ -41,6 +41,10 @@ pub enum Action {
     /// Hands-free: start recording; the next press of the same control
     /// stops it and transcribes (tap or double).
     VoiceToggle,
+    /// Submit dictation: stop a running recording and press Return after its
+    /// text, or press Return after the text still being transcribed, or
+    /// just press Return.
+    VoiceSubmit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -486,6 +490,7 @@ fn parse_action(v: &Value) -> Result<Action, String> {
         Value::String(s) if s == "ack" => Ok(Action::Ack),
         Value::String(s) if s == "voice" => Ok(Action::Voice),
         Value::String(s) if s == "voice_toggle" => Ok(Action::VoiceToggle),
+        Value::String(s) if s == "voice_submit" => Ok(Action::VoiceSubmit),
         Value::String(s) => Ok(Action::Keys(vec![keys::parse_combo(s)?])),
         Value::Table(t) => {
             let only = |name: &str, allowed: &[&str]| -> Result<(), String> {
@@ -538,7 +543,7 @@ fn parse_action(v: &Value) -> Result<Action, String> {
                 Err("expected one of keys, text, command, scroll, hold".into())
             }
         }
-        _ => Err("expected a string (\"none\", \"ack\", \"voice\", \"voice_toggle\", a shortcut) or a table".into()),
+        _ => Err("expected a string (\"none\", \"ack\", \"voice\", \"voice_toggle\", \"voice_submit\", a shortcut) or a table".into()),
     }
 }
 
@@ -555,6 +560,7 @@ mod tests {
         assert!(!c.is_bound(Button::Key1, Gesture::Tap));
         assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice);
         assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle);
+        assert_eq!(c.action(Button::Key2, Gesture::Hold), &Action::VoiceSubmit);
         assert!(c.voice_starts_on(Button::Key1));
         assert!(!c.voice_starts_on(Button::Key2));
         assert_eq!(c.voice.cancel, Some(Button::Key3));

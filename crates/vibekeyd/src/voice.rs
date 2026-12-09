@@ -5,6 +5,7 @@
 //! sends the audio to the speech-to-text backend and delivers the text
 //! (slow). The device thread decides when (see `device.rs`).
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -40,11 +41,29 @@ struct Clip {
     cfg: VoiceCfg,
 }
 
+/// Recordings stopped but not yet typed, and which of them should be
+/// submitted (Return) after their text.
+#[derive(Default)]
+struct Flight {
+    pending: HashSet<String>,
+    submit: HashSet<String>,
+}
+
+type Flights = Arc<Mutex<Flight>>;
+
+/// Done with a recording (typed, empty or failed): whether to submit it.
+fn land(flights: &Flights, id: &str) -> bool {
+    let mut f = flights.lock().unwrap();
+    f.pending.remove(id);
+    f.submit.remove(id)
+}
+
 #[derive(Clone)]
 pub struct Voice {
     tx: Sender<Cmd>,
     /// Last failure, cleared by the next success.
     pub error: Arc<Mutex<Option<String>>>,
+    flights: Flights,
 }
 
 impl Voice {
@@ -52,25 +71,46 @@ impl Voice {
         let (tx, rx) = channel();
         let (clip_tx, clip_rx) = channel();
         let error = Arc::new(Mutex::new(None));
-        let (h, e) = (hub.clone(), error.clone());
+        let flights = Flights::default();
+        let (h, e, f) = (hub.clone(), error.clone(), flights.clone());
         thread::Builder::new()
             .name("recorder".into())
-            .spawn(move || recorder(rx, clip_tx, h, e))
+            .spawn(move || recorder(rx, clip_tx, h, e, f))
             .expect("spawn recorder thread");
-        let e = error.clone();
+        let (e, f) = (error.clone(), flights.clone());
         thread::Builder::new()
             .name("transcriber".into())
-            .spawn(move || transcriber(clip_rx, hub, injector, e))
+            .spawn(move || transcriber(clip_rx, hub, injector, e, f))
             .expect("spawn transcriber thread");
-        Voice { tx, error }
+        Voice { tx, error, flights }
     }
 
     pub fn start(&self, cfg: &VoiceCfg) {
         let _ = self.tx.send(Cmd::Start(cfg.clone()));
     }
 
-    pub fn stop(&self, id: String, cfg: &VoiceCfg) {
+    /// Stop and transcribe; `submit` presses Return after the text.
+    pub fn stop(&self, id: String, cfg: &VoiceCfg, submit: bool) {
+        {
+            let mut f = self.flights.lock().unwrap();
+            f.pending.insert(id.clone());
+            if submit {
+                f.submit.insert(id.clone());
+            }
+        }
         let _ = self.tx.send(Cmd::Stop { id, cfg: cfg.clone() });
+    }
+
+    /// Submit the recordings still being transcribed once their text is
+    /// typed. False if there are none.
+    pub fn submit_pending(&self) -> bool {
+        let mut f = self.flights.lock().unwrap();
+        if f.pending.is_empty() {
+            return false;
+        }
+        let ids: Vec<String> = f.pending.iter().cloned().collect();
+        f.submit.extend(ids);
+        true
     }
 
     pub fn discard(&self) {
@@ -152,7 +192,7 @@ fn au05_source_in(dump: &serde_json::Value) -> Option<String> {
     })
 }
 
-fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mutex<Option<String>>>) {
+fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mutex<Option<String>>>, flights: Flights) {
     let mut current: Option<(Recording, Instant)> = None;
     let mut node: Option<String> = None;
     for cmd in rx {
@@ -171,6 +211,7 @@ fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mu
             }
             Cmd::Stop { id, cfg } => {
                 let Some((rec, started)) = current.take() else {
+                    land(&flights, &id);
                     fail(&hub, &error, &id, "capture did not start".into());
                     continue;
                 };
@@ -181,6 +222,7 @@ fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mu
                     // The node may have changed (receiver re-plugged): look again next time.
                     node = None;
                     let held = started.elapsed().as_secs_f32();
+                    land(&flights, &id);
                     fail(&hub, &error, &id, format!("no audio captured in {held:.1} s"));
                     continue;
                 }
@@ -198,10 +240,19 @@ fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mu
 // ---------------------------------------------------------------------------
 // Transcriber
 
-fn transcriber(rx: Receiver<Clip>, hub: Arc<Hub>, injector: Injector, error: Arc<Mutex<Option<String>>>) {
+fn transcriber(
+    rx: Receiver<Clip>,
+    hub: Arc<Hub>,
+    injector: Injector,
+    error: Arc<Mutex<Option<String>>>,
+    flights: Flights,
+) {
     for clip in rx {
         let id = clip.id.clone();
-        match transcribe_and_deliver(clip, &injector) {
+        let result = transcribe_and_deliver(clip, &injector, &flights);
+        // Typed text has landed already; drop empty or failed ones (no Return).
+        land(&flights, &id);
+        match result {
             Ok(Outcome::Delivered(text)) => {
                 *error.lock().unwrap() = None;
                 hub.publish(Event::Voice { state: VoiceState::Delivered, detail: Some(text) });
@@ -222,8 +273,8 @@ enum Outcome {
     Empty(String),
 }
 
-fn transcribe_and_deliver(clip: Clip, injector: &Injector) -> Result<Outcome, String> {
-    let Clip { mut pcm, cfg, .. } = clip;
+fn transcribe_and_deliver(clip: Clip, injector: &Injector, flights: &Flights) -> Result<Outcome, String> {
+    let Clip { mut pcm, cfg, id } = clip;
     let secs = pcm.len() as f32 / RATE as f32;
     if secs < cfg.min_duration.as_secs_f32() {
         return Ok(Outcome::Empty(format!("{secs:.1} s is shorter than voice.min_ms")));
@@ -255,10 +306,16 @@ fn transcribe_and_deliver(clip: Clip, injector: &Injector) -> Result<Outcome, St
     if cfg.trailing_space {
         out.push(' ');
     }
+    // Decide on Return and queue the text under the flight lock, so a submit
+    // request racing with delivery either lands here or finds nothing pending
+    // and queues its own Return after this text.
+    let mut f = flights.lock().unwrap();
+    f.pending.remove(&id);
+    let submit = f.submit.remove(&id) || cfg.submit;
     match &cfg.deliver {
         Deliver::Type => {
             injector.send(Job::Type(out));
-            if cfg.submit {
+            if submit {
                 let enter = keys::parse_combo("Return").expect("Return is a key");
                 injector.send(Job::Run {
                     action: Action::Keys(vec![enter]),
@@ -267,7 +324,13 @@ fn transcribe_and_deliver(clip: Clip, injector: &Injector) -> Result<Outcome, St
                 });
             }
         }
-        Deliver::Command(cmd) => deliver_command(cmd, &out)?,
+        Deliver::Command(cmd) => {
+            drop(f);
+            deliver_command(cmd, &out)?;
+        }
+    }
+    if submit {
+        eprintln!("voice: submitted with Return");
     }
     Ok(Outcome::Delivered(text))
 }

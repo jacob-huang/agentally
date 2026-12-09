@@ -90,7 +90,7 @@ impl Worker {
     fn run(&mut self, action: Action, control: Button, gesture: Gesture) {
         match action {
             // Voice actions are carried out by the device thread and `voice`.
-            Action::None | Action::Ack | Action::Voice | Action::VoiceToggle => {}
+            Action::None | Action::Ack | Action::Voice | Action::VoiceToggle | Action::VoiceSubmit => {}
             Action::Keys(list) => self.with_kb(|kb| {
                 for c in &list {
                     kb.tap(&c.mods, c.key)?;

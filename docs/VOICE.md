@@ -1,12 +1,16 @@
 # Voice input
 
 Speak into the AU05 and the text is typed where the cursor is, without
-pressing Return, so a misheard command is never submitted unseen.
+pressing Return, so a misheard command is never submitted unseen. To send it
+straight away, finish with a middle-key hold instead. A middle-key *tap*
+is plain Return and is sent at once, before text still being transcribed.
 
 | Gesture (default) | What happens |
 | --- | --- |
 | Hold the top key (key1) | Push-to-talk: speak while holding, release to transcribe and type |
 | Double-tap the top key | Hands-free: speak; press the top key once more to finish |
+| Hold the middle key (key2) while recording | Finish and submit: the text is typed, then Return |
+| Hold the middle key just after releasing the top key | Return once the text being transcribed is typed |
 | Bottom key (key3) while recording | Throw the recording away; nothing is typed and Escape is not sent |
 
 While recording and transcribing the middle key, bottom key and knob are
@@ -116,6 +120,7 @@ Test the service alone:
 | Hold, speak, bottom key | Discarded: nothing typed, no Escape |
 | Product names | "Ulanzi Vibe Key" heard as "ULEZY, WAPKEY" until it was added to `voice.prompt`; then "Ulanzi, vibekey, AU05" in most takes |
 | Listening LEDs during a dictation started while an agent was waiting | Middle, bottom and knob solid while held, back to waiting after the text |
+| Double-tap, speak 6.8 s, hold the middle key | Typed and submitted 1.3 s after the hold (`voice_submit`) |
 
 Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
 +26 dB). Names whisper does not know are best fixed with `voice.prompt`.
@@ -123,6 +128,4 @@ Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
 ## Not done yet
 
 - Delivery per target, such as `orca terminal send` for Orca terminals.
-- Confirm-hold to submit the dictated text (bind key2 `hold = "Return"`
-  yourself meanwhile).
 - macOS capture (Phase 5).

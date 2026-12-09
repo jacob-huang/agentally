@@ -189,6 +189,10 @@ impl Controls {
     fn mic_gesture(&mut self, hub: &Hub, control: Button, gesture: Gesture) -> bool {
         let cfg = hub.config();
         let action = cfg.action(control, gesture);
+        if *action == Bound::VoiceSubmit {
+            self.voice_submit(hub, control, gesture);
+            return true;
+        }
         let starts = match (gesture, action) {
             (Gesture::Hold, Bound::Voice) => Some(false),
             (Gesture::Tap | Gesture::Double, Bound::VoiceToggle) => Some(true),
@@ -234,8 +238,26 @@ impl Controls {
 
     /// Stop and hand the audio to the transcriber; it ends the session.
     fn mic_stop(&mut self, hub: &Hub) {
-        self.voice.stop(self.voice_id.clone(), &hub.config().voice);
+        self.mic_finish(hub, false);
+    }
+
+    fn mic_finish(&mut self, hub: &Hub, submit: bool) {
+        self.voice.stop(self.voice_id.clone(), &hub.config().voice, submit);
         self.mic = Mic::Idle;
+    }
+
+    /// `voice_submit`: finish and submit a recording, or submit the text
+    /// still being transcribed, or just press Return.
+    fn voice_submit(&mut self, hub: &Hub, control: Button, gesture: Gesture) {
+        if let Mic::Recording { .. } = self.mic {
+            eprintln!("voice: finishing the recording and submitting ({} {})", control.name(), gesture.name());
+            self.mic_finish(hub, true);
+        } else if self.voice.submit_pending() {
+            eprintln!("voice: will submit once the text is typed");
+        } else {
+            let enter = vibekey_config::keys::parse_combo("Return").expect("Return is a key");
+            self.injector.send(Job::Run { action: Bound::Keys(vec![enter]), control, gesture });
+        }
     }
 
     fn on_gesture(&mut self, hub: &Hub, control: Button, gesture: Gesture) {
