@@ -95,7 +95,8 @@ impl Worker {
             | Action::Voice { .. }
             | Action::VoiceToggle { .. }
             | Action::VoiceSubmit
-            | Action::VoiceDeliverToggle => {}
+            | Action::VoiceDeliverToggle
+            | Action::OrcaNext => {}
             Action::Keys(list) => self.with_kb(|kb| {
                 for c in &list {
                     kb.tap(&c.mods, c.key)?;

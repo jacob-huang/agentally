@@ -1,7 +1,7 @@
 //! Agent session registry: one record per (source, id), reduced to the most
 //! urgent state for the lights. Pure logic; the caller supplies the clock.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use vibekey_api::{AgentState, OrcaTerminal, SessionInfo};
@@ -15,6 +15,23 @@ pub struct Timeouts {
     pub done_decay: Duration,
     /// Sessions with no update for this long are forgotten.
     pub forget: Duration,
+    /// An agent picked with `next_target` stays the Orca target this long.
+    pub select: Duration,
+}
+
+/// Presses of `orca_next` closer together than this step through the list;
+/// a later press starts again at the most urgent agent.
+pub const CYCLE: Duration = Duration::from_secs(8);
+
+/// An agent picked by `next_target`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    pub terminal: OrcaTerminal,
+    pub label: String,
+    pub state: AgentState,
+    /// Position in the list, from 1, and its length.
+    pub index: usize,
+    pub of: usize,
 }
 
 impl Default for Timeouts {
@@ -23,6 +40,7 @@ impl Default for Timeouts {
             working_stale: Duration::from_secs(30 * 60),
             done_decay: Duration::from_secs(10 * 60),
             forget: Duration::from_secs(12 * 60 * 60),
+            select: Duration::from_secs(5 * 60),
         }
     }
 }
@@ -39,11 +57,13 @@ struct Session {
 pub struct Registry {
     sessions: HashMap<(String, String), Session>,
     timeouts: Timeouts,
+    /// Terminal handle picked with `next_target`, and when.
+    selected: Option<(String, Instant)>,
 }
 
 impl Registry {
     pub fn new(timeouts: Timeouts) -> Registry {
-        Registry { sessions: HashMap::new(), timeouts }
+        Registry { sessions: HashMap::new(), timeouts, selected: None }
     }
 
     /// Returns the previous state (`None` for a new session).
@@ -72,10 +92,44 @@ impl Registry {
         }
     }
 
-    /// Where Orca voice delivery goes: among sessions in an Orca terminal,
-    /// one that waits for the user (waiting, error) first, otherwise the most
-    /// recently updated.
-    pub fn orca_target(&self) -> Option<OrcaTerminal> {
+    /// Keep a session alive without changing its state.
+    pub fn touch(&mut self, source: &str, id: &str, now: Instant) {
+        if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
+            s.updated = now;
+        }
+    }
+
+    /// Ids of the sessions from one source.
+    pub fn ids(&self, source: &str) -> Vec<String> {
+        self.sessions.keys().filter(|(s, _)| s == source).map(|(_, id)| id.clone()).collect()
+    }
+
+    /// Orca terminals that a session from another source already reports
+    /// on (hooks win over polling Orca).
+    pub fn handles_except(&self, source: &str) -> HashSet<String> {
+        self.sessions
+            .iter()
+            .filter(|((s, _), _)| s != source)
+            .filter_map(|(_, v)| v.orca.as_ref().map(|o| o.handle.clone()))
+            .collect()
+    }
+
+    /// An Orca CLI path some hook reported.
+    pub fn orca_cli(&self) -> Option<String> {
+        self.sessions.values().find_map(|s| s.orca.as_ref()?.cli.clone())
+    }
+
+    /// Where Orca voice delivery goes: the agent picked with `next_target`
+    /// within `select`, else among sessions in an Orca terminal one that
+    /// waits for the user (waiting, error), else the most recently updated.
+    pub fn orca_target(&self, now: Instant) -> Option<OrcaTerminal> {
+        if let Some((h, at)) = &self.selected {
+            if now.duration_since(*at) < self.timeouts.select {
+                if let Some(t) = self.sessions.values().find_map(|s| s.orca.as_ref().filter(|o| &o.handle == h)) {
+                    return Some(t.clone());
+                }
+            }
+        }
         self.sessions
             .values()
             .filter(|s| s.orca.is_some())
@@ -84,6 +138,56 @@ impl Registry {
                 (!needs_user, std::cmp::Reverse(s.updated))
             })
             .and_then(|s| s.orca.clone())
+    }
+
+    /// Agents in Orca terminals, most urgent first (then most recent), one
+    /// per terminal.
+    fn targets(&self) -> Vec<(&Session, String)> {
+        let mut v: Vec<(&(String, String), &Session, String)> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.orca.is_some())
+            .map(|(key, s)| {
+                let (source, id) = key;
+                let label = s
+                    .cwd
+                    .as_deref()
+                    .and_then(|c| c.trim_end_matches('/').rsplit('/').next())
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("{source}/{}", id.chars().take(8).collect::<String>()));
+                (key, s, label)
+            })
+            .collect();
+        // Ties go to hook sessions (not polled from Orca), then by id, so the
+        // order is stable.
+        v.sort_by_key(|(k, s, _)| (s.state, std::cmp::Reverse(s.updated), k.0 == "orca", k.1.clone()));
+        let mut seen = HashSet::new();
+        v.retain(|(_, s, _)| seen.insert(s.orca.as_ref().unwrap().handle.clone()));
+        v.into_iter().map(|(_, s, l)| (s, l)).collect()
+    }
+
+    /// `orca_next`: the most urgent agent, or within `CYCLE` of the last
+    /// pick the one after it. It becomes the Orca dictation target.
+    pub fn next_target(&mut self, now: Instant) -> Option<Target> {
+        let list = self.targets();
+        let after = match &self.selected {
+            Some((h, at)) if now.duration_since(*at) < CYCLE => {
+                list.iter().position(|(s, _)| &s.orca.as_ref().unwrap().handle == h)
+            }
+            _ => None,
+        };
+        let i = after.map_or(0, |p| (p + 1) % list.len().max(1));
+        let (s, label) = list.get(i)?;
+        let t = Target {
+            terminal: s.orca.clone().unwrap(),
+            label: label.clone(),
+            state: s.state,
+            index: i + 1,
+            of: list.len(),
+        };
+        self.selected = Some((t.terminal.handle.clone(), now));
+        Some(t)
     }
 
     pub fn end(&mut self, source: &str, id: &str) -> bool {
@@ -165,19 +269,55 @@ mod tests {
         let s = |n: u64| t0 + Duration::from_secs(n);
         let term = |h: &str| OrcaTerminal { handle: h.into(), cli: None };
         let mut r = Registry::default();
-        assert_eq!(r.orca_target(), None);
+        assert_eq!(r.orca_target(s(9)), None);
         r.update("claude", "a", Done, None, s(1));
         r.set_orca("claude", "a", term("ta"));
         r.update("claude", "b", Working, None, s(2));
         r.set_orca("claude", "b", term("tb"));
         r.update("claude", "c", Waiting, None, s(3));
         // Most recent without an Orca terminal is never chosen.
-        assert_eq!(r.orca_target().unwrap().handle, "tb");
+        assert_eq!(r.orca_target(s(9)).unwrap().handle, "tb");
         r.set_orca("claude", "c", term("tc"));
         r.update("claude", "b", Working, None, s(4));
-        assert_eq!(r.orca_target().unwrap().handle, "tc");
+        assert_eq!(r.orca_target(s(9)).unwrap().handle, "tc");
         r.update("claude", "c", Working, None, s(3));
-        assert_eq!(r.orca_target().unwrap().handle, "tb");
+        assert_eq!(r.orca_target(s(9)).unwrap().handle, "tb");
+    }
+
+    #[test]
+    fn next_target_cycles_most_urgent_first_and_sets_dictation() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let term = |h: &str| OrcaTerminal { handle: h.into(), cli: None };
+        let mut r = Registry::default();
+        assert_eq!(r.next_target(s(0)), None);
+        r.update("claude", "a", Done, Some("/p/alpha".into()), s(1));
+        r.set_orca("claude", "a", term("ta"));
+        r.update("orca", "b", Waiting, Some("/p/beta/".into()), s(2));
+        r.set_orca("orca", "b", term("tb"));
+        r.update("claude", "c", Working, None, s(3));
+        r.set_orca("claude", "c", term("tc"));
+        // Same terminal reported twice counts once.
+        r.update("orca", "dup", Done, None, s(1));
+        r.set_orca("orca", "dup", term("ta"));
+        r.update("claude", "x", Waiting, None, s(4)); // no terminal: never picked
+
+        let pick = |r: &mut Registry, n| r.next_target(s(n)).map(|t| (t.terminal.handle, t.label, t.index, t.of));
+        assert_eq!(pick(&mut r, 100), Some(("tb".into(), "beta".into(), 1, 3)));
+        assert_eq!(pick(&mut r, 102), Some(("tc".into(), "claude/c".into(), 2, 3)));
+        assert_eq!(pick(&mut r, 104), Some(("ta".into(), "alpha".into(), 3, 3)));
+        // Dictation follows the pick even though b is waiting.
+        assert_eq!(r.orca_target(s(105)).unwrap().handle, "ta");
+        assert_eq!(pick(&mut r, 106), Some(("tb".into(), "beta".into(), 1, 3)));
+        // A pause starts over at the most urgent.
+        assert_eq!(pick(&mut r, 107), Some(("tc".into(), "claude/c".into(), 2, 3)));
+        assert_eq!(pick(&mut r, 120).unwrap().0, "tb");
+        r.set_timeouts(Timeouts { select: Duration::from_secs(60), ..Timeouts::default() });
+        r.next_target(s(121));
+        r.next_target(s(122)); // tb, tc, then ta picked at 122
+        assert_eq!(r.orca_target(s(181)).unwrap().handle, "ta");
+        // After `select` the usual rule (waiting first) applies again.
+        assert_eq!(r.orca_target(s(183)).unwrap().handle, "tb");
     }
 
     #[test]

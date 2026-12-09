@@ -73,6 +73,7 @@ Timing (`[gestures]`): `hold_ms` (default 500), `double_tap_ms` (300),
 | `{ voice = "hold", deliver = "orca" }` | Push-to-talk with its own delivery (`"type"`, `"orca"` or `"command"`) |
 | `{ voice = "toggle", deliver = "type" }` | Hands-free with its own delivery |
 | `"voice_deliver_toggle"` | Switch dictation between typing and Orca until vibekeyd restarts; a desktop notification says which |
+| `"orca_next"` | Show the most urgent agent's Orca terminal; pressed again within 8 s, the next one. The agent shown becomes the Orca dictation target for `orca.select_s`. A notification names it (`project: waiting (1/3)`) |
 | `"voice_submit"` | Submit dictation: finish a running recording and press Return after its text, or press Return after the text still being transcribed, or Enter in the Orca terminal that got a dictation in the last 30 s; otherwise just Return |
 | `"Return"`, `"ctrl+shift+t"` | Press a key or shortcut |
 | `{ keys = ["Down", "Return"] }` | Several shortcuts in a row |
@@ -113,8 +114,9 @@ Set up for Claude Code in a terminal:
 | key3 | tap | `Escape` | Cancel: interrupt or reject |
 | knob | left / right | `Up` / `Down` | Move through menu options and prompt history |
 | knob | press_left / press_right | `PageUp` / `PageDown` | Faster scrolling |
+| knob | tap | `orca_next` | Show the most urgent agent's Orca terminal; tap again for the next |
 | knob | double | `voice_deliver_toggle` | Switch dictation between typing at the cursor and Orca |
-| knob | tap, hold | none | Free |
+| knob | hold | none | Free |
 
 In a permission prompt: turn the knob to pick an option, press the middle key
 to accept, the bottom key to reject. Any key press also marks finished turns
@@ -188,6 +190,24 @@ and where the text goes. Setup and troubleshooting are in
 | `sessions.ack_on_any_key` | true | Any key press marks finished turns as seen |
 | `device.idle_handoff_s` | 300 | Hand the keys back to the firmware after this long without input and with no active agent; 0 = never |
 | `device.drive_lights` | true | Drive the LEDs from agent state |
+
+## Orca
+
+vibekeyd reads agent states from Orca
+with `orca agent list`, so agents that do not report through vibekey
+hooks (Codex, Orca chats) drive the lights too. An agent whose terminal a
+hook session already reports on is skipped. A turn that finished before
+vibekeyd first saw it is not shown; such a terminal is still reachable
+with `orca_next`. `vibekey sessions` lists polled agents as `orca/…`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `orca.poll_s` | 5 | Seconds between polls; each runs the Orca CLI (about 0.3 s of CPU). 0 = off |
+| `orca.cli` | `""` | Orca CLI path; empty = `voice.orca_cli`, else the path hooks report (`ORCA_CLI_COMMAND`), else `orca` on PATH |
+| `orca.select_s` | 300 | How long an agent picked with `orca_next` stays the dictation target |
+
+When Orca is not running the poll fails; vibekeyd logs it once and tries
+again every 30 s.
 
 ## Not configurable yet
 

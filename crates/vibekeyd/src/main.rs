@@ -70,6 +70,7 @@ fn main() -> ExitCode {
         let hub = hub.clone();
         thread::spawn(move || server::serve(listener, hub));
     }
+    vibekeyd::orca::spawn(hub.clone());
 
     let cfg = Config {
         heartbeat_interval: Duration::from_millis(args.heartbeat_ms.max(100)),

@@ -44,6 +44,9 @@ pub enum Action {
     VoiceToggle { deliver: Option<DeliverMode> },
     /// Switch the runtime delivery between typing and Orca.
     VoiceDeliverToggle,
+    /// Show the next agent's Orca terminal, most urgent first; repeated
+    /// presses cycle. Dictation then goes to that agent for a while.
+    OrcaNext,
     /// Submit dictation: stop a running recording and press Return after its
     /// text, or press Return after the text still being transcribed, or
     /// just press Return.
@@ -77,6 +80,17 @@ pub struct Sessions {
     pub working_stale: Duration,
     pub forget: Duration,
     pub ack_on_any_key: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Orca {
+    /// Poll `orca agent list` so agents without vibekey hooks show too.
+    pub poll: Option<Duration>,
+    /// Orca CLI path; `None` falls back to voice.orca_cli, then the path
+    /// hooks report, then `orca` on PATH.
+    pub cli: Option<String>,
+    /// How long an agent picked with `orca_next` stays the dictation target.
+    pub select: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -164,6 +178,7 @@ pub struct Config {
     pub sessions: Sessions,
     pub device: Device,
     pub voice: Voice,
+    pub orca: Orca,
     hooks: HashMap<String, HashMap<String, HookOutcome>>,
 }
 
@@ -271,6 +286,7 @@ struct Raw {
     sessions: RawSessions,
     device: RawDevice,
     voice: RawVoice,
+    orca: RawOrca,
     hooks: BTreeMap<String, BTreeMap<String, String>>,
 }
 
@@ -328,6 +344,14 @@ struct RawLights {
 
 fn yes() -> bool {
     true
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOrca {
+    poll_s: u64,
+    cli: String,
+    select_s: u64,
 }
 
 #[derive(Deserialize)]
@@ -459,6 +483,11 @@ fn validate(t: Table) -> Result<Config, String> {
             idle_handoff: (raw.device.idle_handoff_s > 0).then(|| secs(raw.device.idle_handoff_s)),
             drive_lights: raw.device.drive_lights,
         },
+        orca: Orca {
+            poll: (raw.orca.poll_s > 0).then(|| secs(raw.orca.poll_s.max(2))),
+            cli: Some(raw.orca.cli.trim().to_owned()).filter(|c| !c.is_empty()).or_else(|| voice.orca_cli.clone()),
+            select: secs(raw.orca.select_s.max(1)),
+        },
         voice,
         hooks,
     })
@@ -549,6 +578,7 @@ fn parse_action(v: &Value) -> Result<Action, String> {
         Value::String(s) if s == "voice" => Ok(Action::Voice { deliver: None }),
         Value::String(s) if s == "voice_toggle" => Ok(Action::VoiceToggle { deliver: None }),
         Value::String(s) if s == "voice_deliver_toggle" => Ok(Action::VoiceDeliverToggle),
+        Value::String(s) if s == "orca_next" => Ok(Action::OrcaNext),
         Value::String(s) if s == "voice_submit" => Ok(Action::VoiceSubmit),
         Value::String(s) => Ok(Action::Keys(vec![keys::parse_combo(s)?])),
         Value::Table(t) => {
@@ -634,6 +664,8 @@ mod tests {
         assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice { deliver: None });
         assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle { deliver: None });
         assert_eq!(c.action(Button::Knob, Gesture::Double), &Action::VoiceDeliverToggle);
+        assert_eq!(c.action(Button::Knob, Gesture::Tap), &Action::OrcaNext);
+        assert_eq!(c.orca.poll, Some(Duration::from_secs(5)));
         assert_eq!(c.voice.deliver_mode, DeliverMode::Type);
         assert_eq!(c.voice.delivering(DeliverMode::Orca).unwrap().deliver, Deliver::Orca { cli: None });
         assert!(c.voice.delivering(DeliverMode::Command).is_err());

@@ -69,6 +69,7 @@ impl Controls {
             working_stale: c.sessions.working_stale,
             done_decay: c.sessions.done_decay,
             forget: c.sessions.forget,
+            select: c.orca.select,
         });
         engine.set_idle_handoff(self.settings.idle_handoff_override.unwrap_or(c.device.idle_handoff));
     }
@@ -258,6 +259,20 @@ impl Controls {
         self.mic = Mic::Idle;
     }
 
+    /// `orca_next`: show the next agent's Orca terminal and make it the
+    /// dictation target.
+    fn orca_next(&mut self, hub: &Hub) {
+        let pick = hub.registry.lock().unwrap().next_target(Instant::now());
+        let Some(t) = pick else {
+            notify(&self.notify_id, "No agent in an Orca terminal");
+            return;
+        };
+        let cli = hub.config().orca.cli.clone().or(t.terminal.cli.clone()).unwrap_or_else(|| crate::orca::cli(hub));
+        eprintln!("orca: showing {} ({}, {}/{})", t.terminal.handle, t.label, t.index, t.of);
+        crate::orca::switch(cli, t.terminal.handle.clone());
+        notify(&self.notify_id, &format!("{}: {} ({}/{})", t.label, t.state.name(), t.index, t.of));
+    }
+
     /// `voice_deliver_toggle`: flip the runtime delivery between typing and
     /// Orca, and say so on the desktop.
     fn toggle_delivery(&mut self, hub: &Hub) {
@@ -305,6 +320,10 @@ impl Controls {
             Bound::None => return,
             Bound::VoiceDeliverToggle => {
                 self.toggle_delivery(hub);
+                return;
+            }
+            Bound::OrcaNext => {
+                self.orca_next(hub);
                 return;
             }
             Bound::Ack => {

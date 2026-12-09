@@ -74,8 +74,12 @@ With `deliver = "orca"` the text goes to an agent's Orca terminal through
 - The vibekey hook runs inside the agent's terminal and reports
   `ORCA_TERMINAL_HANDLE` and `ORCA_CLI_COMMAND`; `vibekey sessions` shows
   `[orca term_…]` for such sessions.
-- Target: a session that waits for you (`waiting` or `error`) first,
-  otherwise the most recently active session with an Orca terminal.
+- Agents without the vibekey hook (Codex, other Orca terminals) are found
+  by polling Orca (`[orca] poll_s`, see [CONFIG.md](CONFIG.md#orca)).
+- Target: the agent you last picked with a knob tap (`orca_next`, for
+  `orca.select_s`, 5 minutes), else a session that waits for you (`waiting`
+  or `error`), else the most recently active session with an Orca
+  terminal.
 - The text is written to the terminal as is (no keyboard layout, so accented
   letters work). A submit (`voice_submit`, `voice.submit`) uses `--enter`:
   Orca pastes the prompt and presses Enter.

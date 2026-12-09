@@ -328,7 +328,7 @@ fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &
     }
     let orca = match &cfg.deliver {
         Deliver::Orca { cli } => {
-            let target = hub.registry.lock().unwrap().orca_target();
+            let target = hub.registry.lock().unwrap().orca_target(Instant::now());
             if target.is_none() {
                 eprintln!("voice: no agent session in an Orca terminal; typing instead");
             }
@@ -547,7 +547,7 @@ fn run_with_timeout(c: Command, timeout: Duration) -> Result<std::process::Outpu
     run_timed(c, timeout, "voice.stt.command", "voice.timeout_s")
 }
 
-fn run_timed(mut c: Command, timeout: Duration, what: &str, limit: &str) -> Result<std::process::Output, String> {
+pub(crate) fn run_timed(mut c: Command, timeout: Duration, what: &str, limit: &str) -> Result<std::process::Output, String> {
     let child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("cannot run {what}: {e}"))?;
     let pid = child.id();
     let (tx, rx) = channel();

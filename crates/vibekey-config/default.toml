@@ -99,7 +99,9 @@ double = "none"
 hold = "none"
 
 [bindings.knob]
-tap = "none"
+# Show the most urgent agent's Orca terminal; tap again within a few seconds
+# for the next one. Dictation follows the agent you land on.
+tap = "orca_next"
 # Switch dictation between typing at the cursor and Orca (notification shows
 # which).
 double = "voice_deliver_toggle"
@@ -184,6 +186,17 @@ ack_on_any_key = true
 idle_handoff_s = 300
 # Drive the LEDs from agent state. false leaves them as the unit has them.
 drive_lights = true
+
+[orca]
+# Read agent states from Orca every this many seconds, so agents without
+# vibekey hooks (Codex, Orca chats) drive the lights too. 0 = off. Each
+# poll runs the Orca CLI (about 0.3 s of CPU).
+poll_s = 5
+# Orca CLI; empty = voice.orca_cli, else the path Claude Code hooks report
+# (ORCA_CLI_COMMAND), else `orca` on PATH.
+cli = ""
+# An agent picked with orca_next stays the dictation target this long.
+select_s = 300
 
 # ---------------------------------------------------------------------------
 # Voice input
