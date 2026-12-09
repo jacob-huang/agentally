@@ -1,0 +1,538 @@
+//! Voice input: capture from the microphone, speech-to-text, delivery.
+//!
+//! Two threads, so the device loop never waits: the *recorder* starts and
+//! stops the capture process (fast), the *transcriber* checks the level,
+//! sends the audio to the speech-to-text backend and delivers the text
+//! (slow). The device thread decides when (see `device.rs`).
+
+use std::io::{Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use vibekey_api::{AgentState, Event, VoiceState};
+use vibekey_config::{keys, Action, Deliver, Stt, Voice as VoiceCfg};
+
+use crate::actions::{Injector, Job};
+use crate::hub::Hub;
+
+pub const RATE: u32 = 16_000;
+/// Keep capturing this long after the key is released: pw-record's own
+/// latency, and people let go as they finish the last word.
+const TAIL: Duration = Duration::from_millis(250);
+/// How long an error shows on the LEDs.
+const ERROR_SHOWN: Duration = Duration::from_secs(4);
+
+enum Cmd {
+    /// Begin capturing if not already (idempotent).
+    Start(VoiceCfg),
+    /// Stop and transcribe; `id` is the session showing the listening LEDs.
+    Stop { id: String, cfg: VoiceCfg },
+    /// Stop and throw the audio away.
+    Discard,
+}
+
+struct Clip {
+    pcm: Vec<i16>,
+    id: String,
+    cfg: VoiceCfg,
+}
+
+#[derive(Clone)]
+pub struct Voice {
+    tx: Sender<Cmd>,
+    /// Last failure, cleared by the next success.
+    pub error: Arc<Mutex<Option<String>>>,
+}
+
+impl Voice {
+    pub fn spawn(hub: Arc<Hub>, injector: Injector) -> Voice {
+        let (tx, rx) = channel();
+        let (clip_tx, clip_rx) = channel();
+        let error = Arc::new(Mutex::new(None));
+        let (h, e) = (hub.clone(), error.clone());
+        thread::Builder::new()
+            .name("recorder".into())
+            .spawn(move || recorder(rx, clip_tx, h, e))
+            .expect("spawn recorder thread");
+        let e = error.clone();
+        thread::Builder::new()
+            .name("transcriber".into())
+            .spawn(move || transcriber(clip_rx, hub, injector, e))
+            .expect("spawn transcriber thread");
+        Voice { tx, error }
+    }
+
+    pub fn start(&self, cfg: &VoiceCfg) {
+        let _ = self.tx.send(Cmd::Start(cfg.clone()));
+    }
+
+    pub fn stop(&self, id: String, cfg: &VoiceCfg) {
+        let _ = self.tx.send(Cmd::Stop { id, cfg: cfg.clone() });
+    }
+
+    pub fn discard(&self) {
+        let _ = self.tx.send(Cmd::Discard);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Recorder
+
+struct Recording {
+    child: Child,
+    reader: JoinHandle<Vec<u8>>,
+}
+
+impl Recording {
+    fn start(cfg: &VoiceCfg, node: &mut Option<String>) -> Result<Recording, String> {
+        let mut cmd = match &cfg.capture {
+            Some(c) => {
+                let mut cmd = Command::new("sh");
+                cmd.arg("-c").arg(c);
+                cmd
+            }
+            None => {
+                let target = match &cfg.source {
+                    Some(s) => s.clone(),
+                    None => match node {
+                        Some(n) => n.clone(),
+                        None => node.insert(find_au05_source()?).clone(),
+                    },
+                };
+                let mut cmd = Command::new("pw-record");
+                cmd.args(["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--target"])
+                    .arg(target)
+                    .args(["-P", "media.name=vibekey voice input", "-"]);
+                cmd
+            }
+        };
+        let mut child = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("cannot start capture ({e}); is pw-record (pipewire-bin) installed?"))?;
+        let mut out = child.stdout.take().expect("piped stdout");
+        let reader = thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = out.read_to_end(&mut buf);
+            buf
+        });
+        Ok(Recording { child, reader })
+    }
+
+    fn finish(mut self) -> Vec<i16> {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let bytes = self.reader.join().unwrap_or_default();
+        bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
+    }
+}
+
+/// The AU05's PipeWire source node name, from `pw-dump`.
+fn find_au05_source() -> Result<String, String> {
+    let out = Command::new("pw-dump")
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run pw-dump ({e}); set voice.source or voice.capture"))?;
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("pw-dump output not understood: {e}"))?;
+    au05_source_in(&v).ok_or_else(|| "AU05 microphone not found in PipeWire (is the receiver plugged in?)".into())
+}
+
+fn au05_source_in(dump: &serde_json::Value) -> Option<String> {
+    dump.as_array()?.iter().find_map(|o| {
+        let p = o.get("info")?.get("props")?;
+        let name = p.get("node.name")?.as_str()?;
+        let class = p.get("media.class")?.as_str()?;
+        (class == "Audio/Source" && name.contains("AU05")).then(|| name.to_owned())
+    })
+}
+
+fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mutex<Option<String>>>) {
+    let mut current: Option<(Recording, Instant)> = None;
+    let mut node: Option<String> = None;
+    for cmd in rx {
+        match cmd {
+            Cmd::Start(cfg) => {
+                if current.is_some() {
+                    continue;
+                }
+                match Recording::start(&cfg, &mut node) {
+                    Ok(r) => current = Some((r, Instant::now())),
+                    Err(e) => {
+                        eprintln!("voice: {e}");
+                        *error.lock().unwrap() = Some(e);
+                    }
+                }
+            }
+            Cmd::Stop { id, cfg } => {
+                let Some((rec, started)) = current.take() else {
+                    fail(&hub, &error, &id, "capture did not start".into());
+                    continue;
+                };
+                hub.publish(Event::Voice { state: VoiceState::Transcribing, detail: None });
+                thread::sleep(TAIL);
+                let pcm = rec.finish();
+                if pcm.is_empty() {
+                    // The node may have changed (receiver re-plugged): look again next time.
+                    node = None;
+                    let held = started.elapsed().as_secs_f32();
+                    fail(&hub, &error, &id, format!("no audio captured in {held:.1} s"));
+                    continue;
+                }
+                let _ = clips.send(Clip { pcm, id, cfg });
+            }
+            Cmd::Discard => {
+                if let Some((rec, _)) = current.take() {
+                    rec.finish();
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Transcriber
+
+fn transcriber(rx: Receiver<Clip>, hub: Arc<Hub>, injector: Injector, error: Arc<Mutex<Option<String>>>) {
+    for clip in rx {
+        let id = clip.id.clone();
+        match transcribe_and_deliver(clip, &injector) {
+            Ok(Outcome::Delivered(text)) => {
+                *error.lock().unwrap() = None;
+                hub.publish(Event::Voice { state: VoiceState::Delivered, detail: Some(text) });
+                end_session(&hub, &id);
+            }
+            Ok(Outcome::Empty(why)) => {
+                eprintln!("voice: nothing typed: {why}");
+                hub.publish(Event::Voice { state: VoiceState::Empty, detail: Some(why) });
+                end_session(&hub, &id);
+            }
+            Err(e) => fail(&hub, &error, &id, e),
+        }
+    }
+}
+
+enum Outcome {
+    Delivered(String),
+    Empty(String),
+}
+
+fn transcribe_and_deliver(clip: Clip, injector: &Injector) -> Result<Outcome, String> {
+    let Clip { mut pcm, cfg, .. } = clip;
+    let secs = pcm.len() as f32 / RATE as f32;
+    if secs < cfg.min_duration.as_secs_f32() {
+        return Ok(Outcome::Empty(format!("{secs:.1} s is shorter than voice.min_ms")));
+    }
+    let level = rms_dbfs(&pcm);
+    if level < cfg.silence_dbfs {
+        return Ok(Outcome::Empty(format!(
+            "{secs:.1} s at {level:.0} dBFS is below voice.silence_dbfs ({:.0})",
+            cfg.silence_dbfs
+        )));
+    }
+    let gain = if cfg.normalize { normalize(&mut pcm) } else { 0.0 };
+    let wav = wav(&pcm);
+    let t = Instant::now();
+    let raw = match &cfg.stt {
+        Stt::Http { url, model, api_key_env } => http_transcribe(&cfg, url, model, api_key_env.as_deref(), &wav)?,
+        Stt::Command(cmd) => command_transcribe(&cfg, cmd, &wav)?,
+    };
+    let text = clean(&raw);
+    eprintln!(
+        "voice: {secs:.1} s at {level:.0} dBFS (+{gain:.0} dB) → {} characters in {:.1} s",
+        text.chars().count(),
+        t.elapsed().as_secs_f32()
+    );
+    if text.is_empty() {
+        return Ok(Outcome::Empty("no speech recognised".into()));
+    }
+    let mut out = text.clone();
+    if cfg.trailing_space {
+        out.push(' ');
+    }
+    match &cfg.deliver {
+        Deliver::Type => {
+            injector.send(Job::Type(out));
+            if cfg.submit {
+                let enter = keys::parse_combo("Return").expect("Return is a key");
+                injector.send(Job::Run {
+                    action: Action::Keys(vec![enter]),
+                    control: vibekey_api::Button::Key1,
+                    gesture: vibekey_api::Gesture::Release,
+                });
+            }
+        }
+        Deliver::Command(cmd) => deliver_command(cmd, &out)?,
+    }
+    Ok(Outcome::Delivered(text))
+}
+
+fn fail(hub: &Arc<Hub>, error: &Mutex<Option<String>>, id: &str, msg: String) {
+    eprintln!("voice: {msg}");
+    *error.lock().unwrap() = Some(msg.clone());
+    hub.publish(Event::Voice { state: VoiceState::Error, detail: Some(msg) });
+    hub.registry
+        .lock()
+        .unwrap()
+        .update("vibekey", id, AgentState::Error, None, Instant::now());
+    // Show the error briefly, then clear it. Session ids are unique per
+    // recording, so this never ends a newer one.
+    let (hub, id) = (hub.clone(), id.to_owned());
+    thread::spawn(move || {
+        thread::sleep(ERROR_SHOWN);
+        end_session(&hub, &id);
+    });
+}
+
+fn end_session(hub: &Hub, id: &str) {
+    hub.registry.lock().unwrap().end("vibekey", id);
+}
+
+// ---------------------------------------------------------------------------
+// Audio helpers (pure)
+
+/// RMS level in dBFS (-inf for digital silence, clamped to -120).
+pub fn rms_dbfs(pcm: &[i16]) -> f32 {
+    if pcm.is_empty() {
+        return -120.0;
+    }
+    let sum: f64 = pcm.iter().map(|&s| (s as f64) * (s as f64)).sum();
+    let rms = (sum / pcm.len() as f64).sqrt();
+    if rms < 1e-6 {
+        return -120.0;
+    }
+    (20.0 * (rms / 32768.0).log10()).max(-120.0) as f32
+}
+
+/// Scale so the peak sits at about -1 dBFS, by at most 30 dB. Returns the
+/// gain applied in dB.
+pub fn normalize(pcm: &mut [i16]) -> f32 {
+    let peak = pcm.iter().map(|s| (*s as i32).unsigned_abs()).max().unwrap_or(0);
+    if peak == 0 {
+        return 0.0;
+    }
+    let target = 32768.0 * 10f32.powf(-1.0 / 20.0);
+    let gain = (target / peak as f32).clamp(1.0, 10f32.powf(30.0 / 20.0));
+    for s in pcm.iter_mut() {
+        *s = (*s as f32 * gain).round().clamp(-32768.0, 32767.0) as i16;
+    }
+    20.0 * gain.log10()
+}
+
+/// 16-bit mono PCM WAV at [`RATE`].
+pub fn wav(pcm: &[i16]) -> Vec<u8> {
+    let data_len = (pcm.len() * 2) as u32;
+    let mut w = Vec::with_capacity(44 + data_len as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data_len).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&RATE.to_le_bytes());
+    w.extend_from_slice(&(RATE * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data_len.to_le_bytes());
+    for s in pcm {
+        w.extend_from_slice(&s.to_le_bytes());
+    }
+    w
+}
+
+/// Tidy a transcript: drop whisper's non-speech tags (`[BLANK_AUDIO]`,
+/// `(music)`, `*coughs*`), join lines, collapse spaces.
+pub fn clean(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut depth: Option<char> = None;
+    for c in raw.chars() {
+        match (depth, c) {
+            (None, '[') => depth = Some(']'),
+            (None, '(') => depth = Some(')'),
+            (None, '*') => depth = Some('*'),
+            (Some(close), c) if c == close => depth = None,
+            (Some(_), _) => {}
+            (None, c) => out.push(c),
+        }
+    }
+    // An unclosed tag: keep the text rather than lose it all.
+    if depth.is_some() {
+        out = raw.to_owned();
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// ---------------------------------------------------------------------------
+// Backends
+
+const BOUNDARY: &str = "vibekey-voice-7MA4YWxkTrZu0gW";
+
+fn multipart(fields: &[(&str, &str)], wav: &[u8]) -> Vec<u8> {
+    let mut b = Vec::with_capacity(wav.len() + 1024);
+    for (name, value) in fields {
+        write!(b, "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").unwrap();
+    }
+    write!(
+        b,
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+    )
+    .unwrap();
+    b.extend_from_slice(wav);
+    write!(b, "\r\n--{BOUNDARY}--\r\n").unwrap();
+    b
+}
+
+fn http_transcribe(cfg: &VoiceCfg, url: &str, model: &str, key_env: Option<&str>, wav: &[u8]) -> Result<String, String> {
+    let mut fields = vec![("model", model), ("response_format", "json"), ("temperature", "0")];
+    if let Some(l) = &cfg.language {
+        fields.push(("language", l));
+    }
+    if let Some(p) = &cfg.prompt {
+        fields.push(("prompt", p));
+    }
+    let body = multipart(&fields, wav);
+    let agent = ureq::AgentBuilder::new().timeout(cfg.timeout).build();
+    let mut req = agent.post(url).set("Content-Type", &format!("multipart/form-data; boundary={BOUNDARY}"));
+    if let Some(var) = key_env {
+        let key = std::env::var(var).map_err(|_| format!("voice.stt.api_key_env: ${var} is not set for vibekeyd"))?;
+        req = req.set("Authorization", &format!("Bearer {key}"));
+    }
+    let reply = match req.send_bytes(&body) {
+        Ok(r) => r.into_string().map_err(|e| format!("{url}: reading reply: {e}"))?,
+        Err(ureq::Error::Status(code, r)) => {
+            let text = r.into_string().unwrap_or_default();
+            return Err(format!("{url}: HTTP {code}: {}", text.chars().take(200).collect::<String>()));
+        }
+        Err(e) => return Err(format!("{url}: {e} (is the speech-to-text server running? see docs/VOICE.md)")),
+    };
+    let v: serde_json::Value =
+        serde_json::from_str(&reply).map_err(|e| format!("{url}: reply is not JSON ({e})"))?;
+    v.get("text")
+        .and_then(|t| t.as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{url}: reply has no \"text\" field"))
+}
+
+fn command_transcribe(cfg: &VoiceCfg, cmd: &str, wav: &[u8]) -> Result<String, String> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let path = dir.join(format!("vibekey-voice-{}.wav", std::process::id()));
+    std::fs::write(&path, wav).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let mut c = Command::new("sh");
+    c.arg("-c").arg(cmd).env("VIBEKEY_WAV", &path).stdin(Stdio::null()).stderr(Stdio::piped());
+    c.env("VIBEKEY_LANGUAGE", cfg.language.as_deref().unwrap_or("auto"));
+    c.env("VIBEKEY_PROMPT", cfg.prompt.as_deref().unwrap_or(""));
+    let result = run_with_timeout(c, cfg.timeout);
+    let _ = std::fs::remove_file(&path);
+    let out = result?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("voice.stt.command exited with {}: {}", out.status, err.trim().chars().take(200).collect::<String>()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn run_with_timeout(mut c: Command, timeout: Duration) -> Result<std::process::Output, String> {
+    let child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("cannot run voice.stt.command: {e}"))?;
+    let pid = child.id();
+    let (tx, rx) = channel();
+    thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(r) => r.map_err(|e| format!("voice.stt.command: {e}")),
+        Err(_) => {
+            // SAFETY: plain kill(2) on the child's pid.
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+            Err(format!("voice.stt.command took longer than voice.timeout_s ({} s)", timeout.as_secs()))
+        }
+    }
+}
+
+fn deliver_command(cmd: &str, text: &str) -> Result<(), String> {
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .env("VIBEKEY_TEXT", text)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("voice.deliver_command failed to start: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(text.as_bytes());
+    }
+    // Reap in the background; a clipboard tool may stay around.
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_and_normalize() {
+        assert_eq!(rms_dbfs(&[]), -120.0);
+        assert_eq!(rms_dbfs(&[0; 100]), -120.0);
+        let full: Vec<i16> = (0..1600).map(|i| if i % 2 == 0 { 32767 } else { -32767 }).collect();
+        assert!(rms_dbfs(&full).abs() < 0.01);
+        // -40 dBFS square wave: +30 dB max, so it ends at -10 dBFS.
+        let mut quiet: Vec<i16> = (0..1600).map(|i| if i % 2 == 0 { 328 } else { -328 }).collect();
+        let g = normalize(&mut quiet);
+        assert!((g - 30.0).abs() < 0.1, "gain {g}");
+        assert!((rms_dbfs(&quiet) + 10.0).abs() < 0.2);
+        // Already loud: never attenuated.
+        let mut loud = full.clone();
+        assert_eq!(normalize(&mut loud), 0.0);
+    }
+
+    #[test]
+    fn wav_header() {
+        let w = wav(&[1, -1]);
+        assert_eq!(&w[0..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes(w[4..8].try_into().unwrap()), 36 + 4);
+        assert_eq!(u32::from_le_bytes(w[24..28].try_into().unwrap()), 16000);
+        assert_eq!(&w[36..40], b"data");
+        assert_eq!(&w[44..], &[1, 0, 0xff, 0xff]);
+    }
+
+    #[test]
+    fn cleans_transcripts() {
+        assert_eq!(clean(" Hello world.\n"), "Hello world.");
+        assert_eq!(clean("[BLANK_AUDIO]"), "");
+        assert_eq!(clean(" (upbeat music) "), "");
+        assert_eq!(clean("Run the tests [BLANK_AUDIO] now"), "Run the tests now");
+        assert_eq!(clean("*coughs* okay"), "okay");
+        assert_eq!(clean("line one\nline two"), "line one line two");
+        assert_eq!(clean("f(x"), "f(x");
+    }
+
+    #[test]
+    fn finds_the_au05_node() {
+        let dump = serde_json::json!([
+            {"info": {"props": {"node.name": "alsa_output.usb-AU05_AU05-00.analog-stereo", "media.class": "Audio/Sink"}}},
+            {"info": {"props": {"node.name": "alsa_input.pci-0000.analog-stereo", "media.class": "Audio/Source"}}},
+            {"info": {"props": {"node.name": "alsa_input.usb-AU05_AU05_2026-00.analog-stereo", "media.class": "Audio/Source"}}},
+            {"info": null}
+        ]);
+        assert_eq!(au05_source_in(&dump).as_deref(), Some("alsa_input.usb-AU05_AU05_2026-00.analog-stereo"));
+        assert_eq!(au05_source_in(&serde_json::json!([])), None);
+    }
+
+    #[test]
+    fn multipart_body() {
+        let b = multipart(&[("model", "whisper-1")], b"RIFF");
+        let s = String::from_utf8_lossy(&b);
+        assert!(s.contains("name=\"model\"\r\n\r\nwhisper-1\r\n"));
+        assert!(s.contains("filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFF\r\n"));
+        assert!(s.ends_with(&format!("--{BOUNDARY}--\r\n")));
+    }
+}

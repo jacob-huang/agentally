@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
-use vibekey_api::{AgentState, Button, Event, Gesture, Mode, Status};
+use vibekey_api::{AgentState, Button, Event, Gesture, Mode, Status, VoiceState};
 use vibekey_config::Action as Bound;
 use vibekey_hid::{HidApi, InputWatch, Transport};
 
@@ -19,6 +19,7 @@ use crate::gesture::{Recognizer, Timing};
 use crate::hub::Hub;
 use crate::lights::Original;
 use crate::sessions::Timeouts;
+use crate::voice::Voice;
 
 const POLL: Duration = Duration::from_millis(20);
 const RETRY: Duration = Duration::from_secs(1);
@@ -32,10 +33,24 @@ pub struct Settings {
     pub idle_handoff_override: Option<Option<Duration>>,
 }
 
+/// Voice input as the device thread sees it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Mic {
+    Idle,
+    /// Capture started at key-down; the gesture is not known yet.
+    Primed { control: Button, since: Instant },
+    Recording { control: Button, hands_free: bool, since: Instant },
+}
+
 /// Turns key events into gestures and actions, and owns config reloads.
 struct Controls {
     rec: Recognizer,
     injector: Injector,
+    voice: Voice,
+    mic: Mic,
+    /// Session id showing the listening LEDs for the current recording.
+    voice_id: String,
+    voice_seq: u64,
     settings: Settings,
     config_stamp: Option<(SystemTime, u64)>,
     config_error: Option<String>,
@@ -91,6 +106,11 @@ impl Controls {
     /// Feed one engine event through the recognizer and act on gestures.
     fn on_event(&mut self, hub: &Hub, e: &Event, now: Instant) {
         let cfg = hub.config();
+        if let Event::Button { button, pressed: true } = e {
+            if self.mic_press(hub, &cfg, *button, now) {
+                return;
+            }
+        }
         let bound = |b: Button, g: Gesture| cfg.is_bound(b, g);
         let gestures = match e {
             Event::Button { button, pressed } => self.rec.button(*button, *pressed, now, &bound),
@@ -104,6 +124,18 @@ impl Controls {
 
     fn tick(&mut self, hub: &Hub, now: Instant) {
         let cfg = hub.config();
+        match self.mic {
+            // A tap that never became a voice gesture and was not resolved.
+            Mic::Primed { since, .. } if now.duration_since(since) > cfg.gestures.hold + cfg.gestures.double_tap * 2 + Duration::from_secs(2) => {
+                self.voice.discard();
+                self.mic = Mic::Idle;
+            }
+            Mic::Recording { since, .. } if now.duration_since(since) >= cfg.voice.max_duration => {
+                eprintln!("voice: stopped after voice.max_s");
+                self.mic_stop(hub);
+            }
+            _ => {}
+        }
         let bound = |b: Button, g: Gesture| cfg.is_bound(b, g);
         for (c, g) in self.rec.tick(now, &bound) {
             self.on_gesture(hub, c, g);
@@ -115,10 +147,102 @@ impl Controls {
         for (c, g) in self.rec.reset() {
             self.on_gesture(hub, c, g);
         }
+        match self.mic {
+            Mic::Primed { .. } => {
+                self.voice.discard();
+                self.mic = Mic::Idle;
+            }
+            Mic::Recording { .. } => self.mic_stop(hub),
+            Mic::Idle => {}
+        }
+    }
+
+    /// A raw key press, before the recognizer. Returns true if voice input
+    /// consumed it (stop or cancel a recording).
+    fn mic_press(&mut self, hub: &Hub, cfg: &vibekey_config::Config, b: Button, now: Instant) -> bool {
+        match self.mic {
+            Mic::Recording { control, hands_free, .. } => {
+                if hands_free && control == b {
+                    self.mic_stop(hub);
+                } else if cfg.voice.cancel == Some(b) && control != b {
+                    self.voice.discard();
+                    hub.registry.lock().unwrap().end("vibekey", &self.voice_id);
+                    hub.publish(Event::Voice { state: VoiceState::Cancelled, detail: None });
+                    eprintln!("voice: recording cancelled with {}", b.name());
+                    self.mic = Mic::Idle;
+                } else {
+                    return false;
+                }
+                self.rec.swallow(b);
+                true
+            }
+            Mic::Idle if cfg.voice_starts_on(b) => {
+                self.voice.start(&cfg.voice);
+                self.mic = Mic::Primed { control: b, since: now };
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Voice side of a gesture. Returns true if it was consumed.
+    fn mic_gesture(&mut self, hub: &Hub, control: Button, gesture: Gesture) -> bool {
+        let cfg = hub.config();
+        let action = cfg.action(control, gesture);
+        let starts = match (gesture, action) {
+            (Gesture::Hold, Bound::Voice) => Some(false),
+            (Gesture::Tap | Gesture::Double, Bound::VoiceToggle) => Some(true),
+            _ => None,
+        };
+        match (self.mic, starts) {
+            (Mic::Primed { control: c, .. }, Some(hands_free)) if c == control => {
+                self.mic_begin(hub, control, hands_free);
+                true
+            }
+            (Mic::Primed { control: c, .. }, None) if c == control => {
+                // Some other gesture on the voice key: not a recording after all.
+                self.voice.discard();
+                self.mic = Mic::Idle;
+                false
+            }
+            (Mic::Recording { control: c, hands_free: false, .. }, _) if c == control && gesture == Gesture::Release => {
+                self.mic_stop(hub);
+                true
+            }
+            (Mic::Idle, Some(hands_free)) => {
+                self.voice.start(&cfg.voice);
+                self.mic_begin(hub, control, hands_free);
+                true
+            }
+            (_, Some(_)) => true,
+            _ => false,
+        }
+    }
+
+    fn mic_begin(&mut self, hub: &Hub, control: Button, hands_free: bool) {
+        self.voice_seq += 1;
+        self.voice_id = format!("voice-{}", self.voice_seq);
+        let now = Instant::now();
+        hub.registry
+            .lock()
+            .unwrap()
+            .update("vibekey", &self.voice_id, AgentState::Listening, None, now);
+        hub.publish(Event::Voice { state: VoiceState::Recording, detail: None });
+        eprintln!("voice: recording ({})", if hands_free { "hands-free" } else { "push-to-talk" });
+        self.mic = Mic::Recording { control, hands_free, since: now };
+    }
+
+    /// Stop and hand the audio to the transcriber; it ends the session.
+    fn mic_stop(&mut self, hub: &Hub) {
+        self.voice.stop(self.voice_id.clone(), &hub.config().voice);
+        self.mic = Mic::Idle;
     }
 
     fn on_gesture(&mut self, hub: &Hub, control: Button, gesture: Gesture) {
         hub.publish(Event::Gesture { control, gesture });
+        if self.mic_gesture(hub, control, gesture) {
+            return;
+        }
         let listen_id = format!("listen-{}", control.name());
         if gesture == Gesture::Release {
             self.injector.send(Job::Release(control));
@@ -156,9 +280,14 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         eprintln!("found LED effects {p:?} saved by an unclean shutdown; will restore them on exit");
     }
     let mut engine = Engine::new(cfg, Instant::now(), saved);
+    let injector = Injector::spawn();
     let mut controls = Controls {
         rec: Recognizer::new(timing(&hub.config())),
-        injector: Injector::spawn(),
+        voice: Voice::spawn(hub.clone(), injector.clone()),
+        injector,
+        mic: Mic::Idle,
+        voice_id: String::new(),
+        voice_seq: 0,
         settings,
         config_stamp: None,
         config_error: None,
@@ -408,6 +537,7 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         config_path: controls.settings.config_path.as_ref().map(|p| p.display().to_string()),
         config_error: controls.config_error.clone(),
         injection_error: controls.injector.error.lock().unwrap().clone(),
+        voice_error: controls.voice.error.lock().unwrap().clone(),
     });
 }
 

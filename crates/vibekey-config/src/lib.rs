@@ -36,6 +36,11 @@ pub enum Action {
     Scroll(i32),
     /// Keep a shortcut pressed until the control is released (hold only).
     Hold { combo: Combo, listening: bool },
+    /// Push-to-talk: record while held, transcribe on release (hold only).
+    Voice,
+    /// Hands-free: start recording; the next press of the same control
+    /// stops it and transcribes (tap or double).
+    VoiceToggle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +78,47 @@ pub struct Device {
     pub drive_lights: bool,
 }
 
+/// Where the transcribed text goes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Deliver {
+    /// Typed on the virtual keyboard.
+    Type,
+    /// `sh -c` with the text on stdin and in `VIBEKEY_TEXT`.
+    Command(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stt {
+    /// OpenAI-compatible `POST …/audio/transcriptions` (multipart).
+    Http { url: String, model: String, api_key_env: Option<String> },
+    /// `sh -c` with the WAV path in `VIBEKEY_WAV`; prints the text.
+    Command(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Voice {
+    /// PipeWire node to record from; `None` means find the AU05 microphone.
+    pub source: Option<String>,
+    /// Custom capture command (raw s16le mono 16 kHz on stdout).
+    pub capture: Option<String>,
+    /// Pressing this control while recording discards the recording.
+    pub cancel: Option<Button>,
+    pub max_duration: Duration,
+    pub min_duration: Duration,
+    /// Recordings quieter than this (RMS, dBFS) count as silence.
+    pub silence_dbfs: f32,
+    /// Bring the peak up towards -1 dBFS (by at most 30 dB) before sending.
+    pub normalize: bool,
+    pub stt: Stt,
+    pub language: Option<String>,
+    pub prompt: Option<String>,
+    pub timeout: Duration,
+    pub deliver: Deliver,
+    pub trailing_space: bool,
+    /// Press Return after the text.
+    pub submit: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub gestures: Gestures,
@@ -80,6 +126,7 @@ pub struct Config {
     lights: HashMap<AgentState, StateLights>,
     pub sessions: Sessions,
     pub device: Device,
+    pub voice: Voice,
     hooks: HashMap<String, HashMap<String, HookOutcome>>,
 }
 
@@ -126,6 +173,15 @@ impl Config {
     /// bound `hold` ends a press as a hold rather than a tap).
     pub fn is_bound(&self, control: Button, gesture: Gesture) -> bool {
         !matches!(self.action(control, gesture), Action::None)
+    }
+
+    /// Whether a press of `control` may start a recording, so capture should
+    /// begin at key-down (before the gesture is known) to keep the first
+    /// syllable.
+    pub fn voice_starts_on(&self, control: Button) -> bool {
+        [Gesture::Tap, Gesture::Double, Gesture::Hold]
+            .iter()
+            .any(|g| matches!(self.action(control, *g), Action::Voice | Action::VoiceToggle))
     }
 
     pub fn lights(&self, state: AgentState) -> StateLights {
@@ -177,7 +233,38 @@ struct Raw {
     lights: BTreeMap<String, RawLights>,
     sessions: RawSessions,
     device: RawDevice,
+    voice: RawVoice,
     hooks: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVoice {
+    source: String,
+    capture: String,
+    cancel: String,
+    max_s: u64,
+    min_ms: u64,
+    silence_dbfs: f32,
+    normalize: bool,
+    language: String,
+    prompt: String,
+    timeout_s: u64,
+    deliver: String,
+    deliver_command: String,
+    trailing_space: bool,
+    submit: bool,
+    stt: RawStt,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawStt {
+    backend: String,
+    url: String,
+    model: String,
+    api_key_env: String,
+    command: String,
 }
 
 #[derive(Deserialize)]
@@ -251,6 +338,12 @@ fn validate(t: Table) -> Result<Config, String> {
             if matches!(action, Action::Hold { .. }) && gesture != Gesture::Hold {
                 return Err(format!("{at}: {{ hold = … }} only works on the hold gesture"));
             }
+            if action == Action::Voice && gesture != Gesture::Hold {
+                return Err(format!("{at}: \"voice\" (push-to-talk) only works on the hold gesture; use \"voice_toggle\""));
+            }
+            if action == Action::VoiceToggle && !matches!(gesture, Gesture::Tap | Gesture::Double) {
+                return Err(format!("{at}: \"voice_toggle\" only works on tap or double"));
+            }
             bindings.insert((button, gesture), action);
         }
     }
@@ -302,6 +395,7 @@ fn validate(t: Table) -> Result<Config, String> {
         hooks.insert(agent.clone(), m);
     }
 
+    let voice = validate_voice(&raw.voice)?;
     let s = &raw.sessions;
     let secs = Duration::from_secs;
     Ok(Config {
@@ -322,7 +416,67 @@ fn validate(t: Table) -> Result<Config, String> {
             idle_handoff: (raw.device.idle_handoff_s > 0).then(|| secs(raw.device.idle_handoff_s)),
             drive_lights: raw.device.drive_lights,
         },
+        voice,
         hooks,
+    })
+}
+
+fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
+    let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_owned());
+    let source = match v.source.trim() {
+        "" | "auto" => None,
+        s => Some(s.to_owned()),
+    };
+    let cancel = match v.cancel.as_str() {
+        "" | "none" => None,
+        c => Some(Button::parse(c).ok_or_else(|| format!("voice.cancel = {c:?} (key1, key2, key3, knob or \"none\")"))?),
+    };
+    if !(1..=600).contains(&v.max_s) {
+        return Err(format!("voice.max_s = {} (allowed 1-600)", v.max_s));
+    }
+    if v.min_ms > 5000 {
+        return Err(format!("voice.min_ms = {} (allowed 0-5000)", v.min_ms));
+    }
+    if !(-100.0..=0.0).contains(&v.silence_dbfs) {
+        return Err(format!("voice.silence_dbfs = {} (allowed -100 to 0)", v.silence_dbfs));
+    }
+    if !(1..=600).contains(&v.timeout_s) {
+        return Err(format!("voice.timeout_s = {} (allowed 1-600)", v.timeout_s));
+    }
+    let deliver = match v.deliver.as_str() {
+        "type" => Deliver::Type,
+        "command" => Deliver::Command(
+            opt(&v.deliver_command).ok_or("voice.deliver = \"command\" needs voice.deliver_command")?,
+        ),
+        d => return Err(format!("voice.deliver = {d:?} (\"type\" or \"command\")")),
+    };
+    let s = &v.stt;
+    let stt = match s.backend.as_str() {
+        "http" => {
+            let url = s.url.trim();
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                return Err(format!("voice.stt.url = {url:?} (must start with http:// or https://)"));
+            }
+            Stt::Http { url: url.to_owned(), model: s.model.clone(), api_key_env: opt(&s.api_key_env) }
+        }
+        "command" => Stt::Command(opt(&s.command).ok_or("voice.stt.backend = \"command\" needs voice.stt.command")?),
+        b => return Err(format!("voice.stt.backend = {b:?} (\"http\" or \"command\")")),
+    };
+    Ok(Voice {
+        source,
+        capture: opt(&v.capture),
+        cancel,
+        max_duration: Duration::from_secs(v.max_s),
+        min_duration: Duration::from_millis(v.min_ms),
+        silence_dbfs: v.silence_dbfs,
+        normalize: v.normalize,
+        stt,
+        language: opt(&v.language).filter(|l| l != "auto"),
+        prompt: opt(&v.prompt),
+        timeout: Duration::from_secs(v.timeout_s),
+        deliver,
+        trailing_space: v.trailing_space,
+        submit: v.submit,
     })
 }
 
@@ -330,6 +484,8 @@ fn parse_action(v: &Value) -> Result<Action, String> {
     match v {
         Value::String(s) if s == "none" => Ok(Action::None),
         Value::String(s) if s == "ack" => Ok(Action::Ack),
+        Value::String(s) if s == "voice" => Ok(Action::Voice),
+        Value::String(s) if s == "voice_toggle" => Ok(Action::VoiceToggle),
         Value::String(s) => Ok(Action::Keys(vec![keys::parse_combo(s)?])),
         Value::Table(t) => {
             let only = |name: &str, allowed: &[&str]| -> Result<(), String> {
@@ -382,7 +538,7 @@ fn parse_action(v: &Value) -> Result<Action, String> {
                 Err("expected one of keys, text, command, scroll, hold".into())
             }
         }
-        _ => Err("expected a string (\"none\", \"ack\", a shortcut) or a table".into()),
+        _ => Err("expected a string (\"none\", \"ack\", \"voice\", \"voice_toggle\", a shortcut) or a table".into()),
     }
 }
 
@@ -397,6 +553,13 @@ mod tests {
         assert_eq!(c.action(Button::Key3, Gesture::Tap), &Action::Keys(vec![keys::parse_combo("Escape").unwrap()]));
         assert_eq!(c.action(Button::Knob, Gesture::Right), &Action::Keys(vec![keys::parse_combo("Down").unwrap()]));
         assert!(!c.is_bound(Button::Key1, Gesture::Tap));
+        assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice);
+        assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle);
+        assert!(c.voice_starts_on(Button::Key1));
+        assert!(!c.voice_starts_on(Button::Key2));
+        assert_eq!(c.voice.cancel, Some(Button::Key3));
+        assert_eq!(c.voice.deliver, Deliver::Type);
+        assert!(matches!(&c.voice.stt, Stt::Http { url, .. } if url.ends_with("/v1/audio/transcriptions")));
         assert_eq!(c.lights(AgentState::Waiting), StateLights { pattern: [0, 2, 2, 2], steady: true });
         assert_eq!(c.lights(AgentState::Idle), StateLights { pattern: [0, 0, 0, 1], steady: false });
         assert_eq!(c.hook("claude", "Stop", None), HookOutcome::State(AgentState::Done));
@@ -464,6 +627,11 @@ mod tests {
         assert!(err("[hooks.claude]\nStop = \"finished\"").contains("hooks.claude.Stop"));
         assert!(err("[gestures]\nhold_ms = 10").contains("hold_ms"));
         assert!(err("[sesions]\nforget_s = 1").contains("sesions"));
+        assert!(err("[bindings.key2]\ntap = \"voice\"").contains("push-to-talk"));
+        assert!(err("[bindings.key2]\nhold = \"voice_toggle\"").contains("tap or double"));
+        assert!(err("[voice]\ndeliver = \"command\"").contains("deliver_command"));
+        assert!(err("[voice.stt]\nurl = \"localhost:1\"").contains("voice.stt.url"));
+        assert!(err("[voice]\ncancel = \"key9\"").contains("voice.cancel"));
         assert!(err("not toml [").contains("expected") || !err("not toml [").is_empty());
     }
 }

@@ -253,6 +253,9 @@ pub enum Event {
     Agent { state: AgentState },
     /// A gesture was recognised (whether or not an action is bound to it).
     Gesture { control: Button, gesture: Gesture },
+    /// Voice input progress: recording, transcribing, delivered (with the
+    /// text), empty, cancelled or error (with the reason).
+    Voice { state: VoiceState, detail: Option<String> },
     /// Connection, key-unit presence or mode changed.
     Device {
         connected: bool,
@@ -293,6 +296,35 @@ pub struct Status {
     pub config_error: Option<String>,
     /// Key actions need /dev/uinput; set when it cannot be opened.
     pub injection_error: Option<String>,
+    /// Last voice input failure (capture or speech-to-text), cleared by the
+    /// next success.
+    #[serde(default)]
+    pub voice_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceState {
+    Recording,
+    Transcribing,
+    Delivered,
+    /// Nothing heard, or the recording was too short.
+    Empty,
+    Cancelled,
+    Error,
+}
+
+impl VoiceState {
+    pub fn name(self) -> &'static str {
+        match self {
+            VoiceState::Recording => "recording",
+            VoiceState::Transcribing => "transcribing",
+            VoiceState::Delivered => "delivered",
+            VoiceState::Empty => "empty",
+            VoiceState::Cancelled => "cancelled",
+            VoiceState::Error => "error",
+        }
+    }
 }
 
 #[cfg(test)]

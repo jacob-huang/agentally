@@ -275,6 +275,10 @@ fn describe(e: &Event) -> String {
         Event::Knob { delta } => format!("knob  {delta:+}"),
         Event::Agent { state } => format!("agent state → {}", state.name()),
         Event::Gesture { control, gesture } => format!("gesture {} {}", control.name(), gesture.name()),
+        Event::Voice { state, detail } => match detail {
+            Some(d) => format!("voice {}: {d}", state.name()),
+            None => format!("voice {}", state.name()),
+        },
         Event::Battery { battery } => format!(
             "battery {}% {} mV{}",
             battery.percent.map_or("?".into(), |p| p.to_string()),
@@ -361,6 +365,9 @@ fn print_status(s: &Status) {
     }
     if let Some(e) = &s.injection_error {
         println!("key actions       {e}");
+    }
+    if let Some(e) = &s.voice_error {
+        println!("voice input       last attempt failed: {e}");
     }
     println!("subscribers       {}", s.subscribers);
 }

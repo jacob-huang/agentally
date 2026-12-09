@@ -126,6 +126,13 @@ impl Recognizer {
         out
     }
 
+    /// The caller consumed a press (it was not fed in): ignore its release
+    /// and forget any half-finished gesture on this control.
+    pub fn swallow(&mut self, b: Button) {
+        self.states.insert(b, State::Up { released: None });
+        self.ignore_release.insert(b, true);
+    }
+
     /// Device gone or handed back: end holds so held shortcuts are released.
     pub fn reset(&mut self) -> Vec<(Button, Gesture)> {
         let mut out: Vec<_> = self
@@ -204,6 +211,19 @@ mod tests {
         // Turning cancels the hold and the tap.
         assert!(r.tick(ms(t0, 900), ALL).is_empty());
         assert!(r.button(Knob, false, ms(t0, 1000), ALL).is_empty());
+    }
+
+    #[test]
+    fn swallowed_press_yields_nothing() {
+        let (mut r, t0) = rec();
+        r.button(Key1, true, t0, ALL);
+        r.button(Key1, false, ms(t0, 50), ALL);
+        // A press handled elsewhere: not fed in, then swallowed.
+        r.swallow(Key1);
+        assert!(r.button(Key1, false, ms(t0, 150), ALL).is_empty());
+        assert!(r.tick(ms(t0, 1000), ALL).is_empty());
+        r.button(Key1, true, ms(t0, 1100), NOTHING);
+        assert_eq!(r.button(Key1, false, ms(t0, 1150), NOTHING), vec![(Key1, Tap)]);
     }
 
     #[test]

@@ -155,6 +155,8 @@ If Ulanzi Studio was ever installed on the Mac, remove its Claude Code and Codex
 
 Delivering text without pressing Enter is the default, so a misheard command is never submitted unseen.
 
+As implemented in Phase 3 (details in [docs/VOICE.md](docs/VOICE.md)): capture starts at key-down with `pw-record` so the 500 ms hold threshold does not clip the first word; the two backends are an OpenAI-compatible HTTP endpoint (default: a local whisper.cpp server, `packaging/linux/whisper-setup.sh`) and a per-recording command, rather than an in-process model; text is typed on the uinput keyboard (or handed to a command). A terminal enables bracketed paste only for its own clipboard paste, so key injection cannot produce it; Orca delivery is still open.
+
 ### Orca
 
 Orca already tracks agent state as `working`, `waiting`, `blocked` and `done`, fed by hooks it installs into each agent's own settings while preserving user-added commands. The vibekey hooks can therefore sit beside Orca's in Claude Code's settings.

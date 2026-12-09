@@ -33,7 +33,7 @@ wins). Default patterns (`[lights.<state>]` in the config):
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | waiting | An agent needs approval or an answer | off | breathe | breathe | breathe | yes | yes, 2026-12-08 |
 | 2 | error | A turn failed | off | off | solid | breathe | yes | not yet |
-| 3 | listening | Voice key held, recording | solid | off | off | solid | yes | not yet (no voice input until Phase 3) |
+| 3 | listening | Voice input recording or transcribing ([VOICE.md](VOICE.md)) | solid | off | off | solid | yes | not yet |
 | 4 | working | Tools running or model generating | off | off | off | breathe | yes | yes, 2026-12-08 |
 | 5 | done | Turn finished, not yet acknowledged | off | solid | off | solid | yes | yes, 2026-12-08 |
 | 6 | idle | Nothing active, or no sessions | off | off | off | solid | no: dims after a few seconds | knob solid yes; dimming inferred from the work-time test |
@@ -162,9 +162,9 @@ to half a second.
 
 ## Not done yet
 
-- Seeing error and listening on the unit. Listening comes from a
-  `{ hold = …, listening = true }` binding (push-to-talk) until voice input
-  lands in Phase 3.
+- Seeing error and listening on the unit. Listening is set by voice input
+  (`vibekey/voice-N` sessions) and by `{ hold = …, listening = true }`
+  bindings; a voice failure shows error for 4 seconds.
 - Brightness or breathing speed per state (both are per-LED fields the
   firmware accepts; unused so far).
 - Default hook tables for Codex and other agents (add your own

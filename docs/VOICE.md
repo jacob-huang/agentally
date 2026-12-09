@@ -1,0 +1,126 @@
+# Voice input
+
+Speak into the AU05 and the text is typed where the cursor is, without
+pressing Return, so a misheard command is never submitted unseen.
+
+| Gesture (default) | What happens |
+| --- | --- |
+| Hold the top key (key1) | Push-to-talk: speak while holding, release to transcribe and type |
+| Double-tap the top key | Hands-free: speak; press the top key once more to finish |
+| Bottom key (key3) while recording | Throw the recording away; nothing is typed and Escape is not sent |
+
+While recording and transcribing the top key and knob are solid (the
+`listening` state, [LIGHTS.md](LIGHTS.md)). A failure shows the `error`
+pattern for 4 seconds and the reason in `vibekey status`.
+
+All of this is configurable (`[voice]`, `[voice.stt]` and the `voice` /
+`voice_toggle` actions, see [CONFIG.md](CONFIG.md#voice-input)).
+
+## Setup
+
+vibekey records and types; a speech-to-text service turns the audio into
+text. The default is a local [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+server, so audio never leaves the machine:
+
+    sudo apt install git cmake g++             # build tools, once
+    packaging/linux/whisper-setup.sh           # or: whisper-setup.sh base.en
+
+The script builds whisper.cpp under `~/.local/src/whisper.cpp`, downloads the
+model to `~/.local/share/vibekey/models/` and starts the systemd user service
+`vibekey-whisper`, which listens on `127.0.0.1:8178`. vibekeyd itself needs
+no restart; it talks to whatever answers at `voice.stt.url`.
+
+| Model | Size | 11 s clip on a Ryzen 7 255, 8 threads | Notes |
+| --- | --- | --- | --- |
+| `base.en` | 142 MB | 0.6 s with model load | Fast, slightly weaker on punctuation and jargon |
+| `small.en` | 466 MB | 1.8 s with model load, 1.2 s from the running server | Default; about 730 MB resident |
+
+Other models (`medium.en`, `large-v3-turbo`, multilingual ones without `.en`)
+work the same way: `whisper-setup.sh large-v3-turbo`, and set
+`voice.language` if you do not speak English.
+
+### Other services
+
+Any OpenAI-compatible transcription endpoint works (multipart `POST` with
+`file`, `model`, `language`, `prompt`, `response_format=json`; reply
+`{"text": …}`): faster-whisper servers such as speaches, a whisper server
+elsewhere on the network, or OpenAI:
+
+    [voice.stt]
+    url = "https://api.openai.com/v1/audio/transcriptions"
+    model = "whisper-1"
+    api_key_env = "OPENAI_API_KEY"      # set in vibekeyd's environment
+
+Or run a program per recording:
+
+    [voice.stt]
+    backend = "command"
+    command = "whisper-cli -m ~/.local/share/vibekey/models/ggml-base.en.bin -nt -np -f \"$VIBEKEY_WAV\""
+
+## How it works
+
+1. **Key down.** If the key has a voice binding, vibekeyd starts
+   `pw-record` on the AU05 microphone straight away (found by name in
+   `pw-dump`; `voice.source` overrides). The hold is only recognised after
+   `gestures.hold_ms` (500 ms), and starting at key-down keeps the first
+   syllable. If the press turns out to be something else (a tap), the audio is
+   thrown away.
+2. **Hold recognised** (or double-tap): the `listening` LEDs come on.
+3. **Release** (or the second press in hands-free mode): capture continues
+   for 250 ms, then stops. The recording is checked: shorter than
+   `voice.min_ms` or quieter than `voice.silence_dbfs` is dropped, because
+   whisper models invent sentences for silence. Otherwise it is raised towards
+   -1 dBFS (the AU05 mic is quiet: speech around -40 dBFS) and sent as a
+   16 kHz mono WAV.
+4. **Text.** Non-speech tags (`[BLANK_AUDIO]`, `(music)`) are removed, lines
+   joined, and the text typed on the virtual keyboard, followed by a space.
+   Curly quotes, dashes and ellipses become ASCII; other characters the US
+   layout cannot type are left out (and counted in the journal).
+
+The microphone is open only while a voice key is down or a recording runs.
+Transcripts are not written to the journal (only their length); `vibekey
+monitor` shows them as `voice delivered: …` events.
+
+## Checking
+
+    vibekey monitor          # voice recording / transcribing / delivered: … / empty / error
+    vibekey status           # "voice input  last attempt failed: …" after a failure
+    journalctl --user -u vibekeyd -f
+    journalctl --user -u vibekey-whisper -f
+
+Journal lines for one dictation:
+
+    voice: recording (push-to-talk)
+    voice: 3.4 s at -41 dBFS (+18 dB) → 52 characters in 0.7 s
+
+Test the service alone:
+
+    curl -s http://127.0.0.1:8178/v1/audio/transcriptions \
+      -F file=@$HOME/.local/src/whisper.cpp/samples/jfk.wav -F model=whisper-1
+
+| Symptom | Cause |
+| --- | --- |
+| `error: … Connection refused (is the speech-to-text server running?)` | `systemctl --user status vibekey-whisper` |
+| `empty: … below voice.silence_dbfs` | Speaking too far away or the capture level is very low; lower `silence_dbfs` or raise the AU05 capture volume (`wpctl set-volume <id> 1.0`) |
+| `error: no audio captured` | The AU05 source vanished (re-plugged); the next press looks it up again |
+| Nothing typed but `delivered` | Key actions are disabled: see `key actions` in `vibekey status` |
+| Accented letters missing | Typing goes through a US-layout virtual keyboard; use `deliver = "command"` with a clipboard tool |
+
+## Tested on the unit (2026-12-09, small.en)
+
+| Test | Result |
+| --- | --- |
+| Hold, speak 7.9 s, release | Typed at the Claude Code prompt 1.5 s after release (transcription 1.3 s) |
+| Double-tap, speak 11.1 s, press again | Typed, transcription 1.3 s |
+| Hold, speak, bottom key | Discarded: nothing typed, no Escape |
+| Product names | "Ulanzi Vibe Key" heard as "ULEZY, WAPKEY" until it was added to `voice.prompt`; then "Ulanzi, vibekey, al05" |
+
+Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
++26 dB). Names whisper does not know are best fixed with `voice.prompt`.
+
+## Not done yet
+
+- Delivery per target, such as `orca terminal send` for Orca terminals.
+- Confirm-hold to submit the dictated text (bind key2 `hold = "Return"`
+  yourself meanwhile).
+- macOS capture (Phase 5).

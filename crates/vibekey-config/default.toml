@@ -28,6 +28,10 @@
 #   "none"                       do nothing (the gesture is still published on
 #                                the socket for other programs)
 #   "ack"                        mark finished agent turns as seen
+#   "voice"                      hold only: push-to-talk; record while held,
+#                                transcribe and type the text on release
+#   "voice_toggle"               tap or double: hands-free; record until the
+#                                next press of the same control
 #   "Return", "ctrl+shift+t"     press a key or shortcut
 #   { keys = ["Down", "Return"] }       several shortcuts in a row
 #   { text = "yes\n" }                  type text (US layout, ASCII)
@@ -58,14 +62,15 @@ debounce_ms = 30
 
 # Defaults for working with Claude Code in a terminal: the knob moves through
 # menu options (permission prompts) and prompt history, the middle key
-# confirms and the bottom key cancels. The top key is left free for voice
-# input (planned); try { hold = "F13", listening = true } with a dictation
-# app bound to F13.
+# confirms and the bottom key cancels. The top key is voice input: hold to
+# talk, or double-tap to dictate hands-free until the next press (see
+# [voice] below). To use an external dictation app instead, try
+# hold = { hold = "F13", listening = true } with the app bound to F13.
 
 [bindings.key1]
 tap = "none"
-double = "none"
-hold = "none"
+double = "voice_toggle"
+hold = "voice"
 
 [bindings.key2]
 tap = "Return"
@@ -111,7 +116,7 @@ key3 = "solid"
 knob = "breathe"
 steady = true
 
-[lights.listening]    # push-to-talk held
+[lights.listening]    # voice input recording or transcribing
 key1 = "solid"
 key2 = "off"
 key3 = "off"
@@ -159,6 +164,72 @@ ack_on_any_key = true
 idle_handoff_s = 300
 # Drive the LEDs from agent state. false leaves them as the unit has them.
 drive_lights = true
+
+# ---------------------------------------------------------------------------
+# Voice input
+#
+# The "voice" and "voice_toggle" actions record from the microphone,
+# send the audio to a speech-to-text service and type the text where the
+# cursor is, without pressing Return. Capture starts at key-down, so the
+# first syllable is kept even though a hold is only recognised after
+# hold_ms. `vibekey monitor` shows each step; failures appear in
+# `vibekey status`. See docs/VOICE.md for setting up a local whisper.cpp
+# server.
+# ---------------------------------------------------------------------------
+
+[voice]
+# PipeWire node to record from. "auto" finds the AU05 microphone; see
+# `pw-record --list-targets` for names.
+source = "auto"
+# Custom capture command instead of pw-record. It must write raw signed
+# 16-bit little-endian mono 16 kHz audio to stdout until killed, e.g.
+# "arecord -q -D plughw:AU05 -f S16_LE -r 16000 -c 1 -t raw".
+capture = ""
+# Pressing this control while recording throws the recording away (and does
+# nothing else). "none" to disable.
+cancel = "key3"
+# Recording stops by itself after this long.
+max_s = 120
+# Shorter recordings are dropped (an accidental hold).
+min_ms = 400
+# A recording whose loudness (RMS) stays below this is treated as silence and
+# not sent (whisper models invent text for silence). Room noise on the AU05
+# is about -60 dBFS, normal speech about -40.
+silence_dbfs = -55.0
+# Raise quiet recordings (the AU05 mic is low) before sending.
+normalize = true
+# Spoken language (ISO 639-1, e.g. "en", "de"), or "auto" to detect.
+language = "en"
+# Words to bias recognition towards: names and jargon you dictate.
+prompt = "Ulanzi Vibe Key AU05, vibekey, Claude Code, Codex, git, cargo, Rust, TypeScript, JSON, TOML, API, CLI."
+# Seconds to wait for the speech-to-text service.
+timeout_s = 60
+# "type": type the text on the virtual keyboard (US layout; characters it
+# cannot type, such as accented letters, are dropped).
+# "command": run deliver_command (sh -c) with the text on stdin and in
+# $VIBEKEY_TEXT, e.g. "wl-copy" to put it on the clipboard instead.
+deliver = "type"
+deliver_command = ""
+# Add a space after the text, so consecutive dictations read as one.
+trailing_space = true
+# Press Return after typing (submits to an agent without review).
+submit = false
+
+[voice.stt]
+# "http": any OpenAI-compatible transcription endpoint (multipart POST with
+#   file, model, language, prompt; JSON reply with "text"). The default URL is
+#   a local whisper.cpp server (docs/VOICE.md). For OpenAI itself use
+#   url = "https://api.openai.com/v1/audio/transcriptions", model =
+#   "whisper-1" and api_key_env = "OPENAI_API_KEY".
+# "command": run `command` (sh -c) with the WAV file path in $VIBEKEY_WAV
+#   (and $VIBEKEY_LANGUAGE, $VIBEKEY_PROMPT); its stdout is the text, e.g.
+#   "whisper-cli -m ~/models/ggml-base.en.bin -nt -np -f \"$VIBEKEY_WAV\"".
+backend = "http"
+url = "http://127.0.0.1:8178/v1/audio/transcriptions"
+model = "whisper-1"
+# Name of an environment variable (of vibekeyd) holding a bearer token.
+api_key_env = ""
+command = ""
 
 # ---------------------------------------------------------------------------
 # Agent hooks: event name -> session state

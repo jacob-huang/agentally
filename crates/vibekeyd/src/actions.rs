@@ -17,6 +17,9 @@ pub enum Job {
     Run { action: Action, control: Button, gesture: Gesture },
     /// Release whatever `{ hold = … }` holds for this control.
     Release(Button),
+    /// Type dictated text; characters with no US-layout key are replaced
+    /// by a close ASCII equivalent or dropped.
+    Type(String),
 }
 
 #[derive(Clone)]
@@ -86,7 +89,8 @@ impl Worker {
 
     fn run(&mut self, action: Action, control: Button, gesture: Gesture) {
         match action {
-            Action::None | Action::Ack => {}
+            // Voice actions are carried out by the device thread and `voice`.
+            Action::None | Action::Ack | Action::Voice | Action::VoiceToggle => {}
             Action::Keys(list) => self.with_kb(|kb| {
                 for c in &list {
                     kb.tap(&c.mods, c.key)?;
@@ -138,6 +142,32 @@ impl Worker {
     }
 }
 
+/// Map typographic characters whisper likes to plain ASCII; drop what the
+/// virtual keyboard cannot type. Returns the text and how many were dropped.
+pub fn typeable(text: &str) -> (String, usize) {
+    let mut out = String::with_capacity(text.len());
+    let mut dropped = 0;
+    for c in text.chars() {
+        let mapped: &str = match c {
+            '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{2032}' => "'",
+            '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{2033}' => "\"",
+            '\u{2013}' | '\u{2014}' | '\u{2212}' => "-",
+            '\u{2026}' => "...",
+            '\u{00A0}' | '\u{2009}' | '\u{202F}' | '\t' | '\n' | '\r' => " ",
+            _ => {
+                if keys::char_key(c).is_some() {
+                    out.push(c);
+                } else {
+                    dropped += 1;
+                }
+                continue;
+            }
+        };
+        out.push_str(mapped);
+    }
+    (out, dropped)
+}
+
 fn run(rx: Receiver<Job>, error: Arc<Mutex<Option<String>>>) {
     let mut w = Worker { kb: None, error, last_attempt: None, held: HashMap::new() };
     // Open early so the first key press is not delayed by device creation.
@@ -146,6 +176,33 @@ fn run(rx: Receiver<Job>, error: Arc<Mutex<Option<String>>>) {
         match job {
             Job::Run { action, control, gesture } => w.run(action, control, gesture),
             Job::Release(control) => w.release(control),
+            Job::Type(text) => {
+                let (text, dropped) = typeable(&text);
+                if dropped > 0 {
+                    eprintln!("voice: {dropped} characters have no key on the US layout and were left out");
+                }
+                w.with_kb(|kb| {
+                    for ch in text.chars() {
+                        if let Some((key, shift)) = keys::char_key(ch) {
+                            let mods: &[u16] = if shift { &[keys::KEY_LEFTSHIFT] } else { &[] };
+                            kb.type_key(mods, key)?;
+                        }
+                    }
+                    Ok(())
+                });
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typeable;
+
+    #[test]
+    fn typeable_maps_and_drops() {
+        assert_eq!(typeable("It\u{2019}s \u{201C}fine\u{201D}\u{2026}"), ("It's \"fine\"...".into(), 0));
+        assert_eq!(typeable("caf\u{e9} \u{2014} ok"), ("caf - ok".into(), 1));
+        assert_eq!(typeable("a\nb"), ("a b".into(), 0));
     }
 }

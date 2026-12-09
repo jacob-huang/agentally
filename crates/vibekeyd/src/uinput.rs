@@ -128,6 +128,26 @@ impl Keyboard {
         self.up(mods, key)
     }
 
+    /// Type one key quickly (for dictated text): one report per transition,
+    /// 1 ms apart, no separate report for absent modifiers.
+    pub fn type_key(&mut self, mods: &[u16], key: u16) -> io::Result<()> {
+        let pause = Duration::from_millis(1);
+        for m in mods {
+            self.emit(EV_KEY, *m, 1)?;
+        }
+        for (value, last) in [(1, false), (0, true)] {
+            self.emit(EV_KEY, key, value)?;
+            if last {
+                for m in mods.iter().rev() {
+                    self.emit(EV_KEY, *m, 0)?;
+                }
+            }
+            self.emit(EV_SYN, SYN_REPORT, 0)?;
+            sleep(pause);
+        }
+        Ok(())
+    }
+
     pub fn wheel(&mut self, steps: i32) -> io::Result<()> {
         let one = steps.signum();
         for _ in 0..steps.unsigned_abs() {
