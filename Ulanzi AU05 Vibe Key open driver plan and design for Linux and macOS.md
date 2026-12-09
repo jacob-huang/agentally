@@ -161,20 +161,21 @@ As implemented in Phase 3 (details in [docs/VOICE.md](docs/VOICE.md)): capture s
 
 Orca already tracks agent state as `working`, `waiting`, `blocked` and `done`, fed by hooks it installs into each agent's own settings while preserving user-added commands. The vibekey hooks can therefore sit beside Orca's in Claude Code's settings.
 
-- **State in:** the adapter polls `orca terminal list --json` and `orca worktree ps --json` every one to two seconds and registers each terminal as a session. This covers Codex and other agents with no hooks of their own. `blocked` maps to `waiting`.
+- **State in:** the adapter polls `orca agent list --json` (and `orca terminal list --json` for handles) every 5 s, since each call costs about 0.3 s of CPU, and registers each agent as a session. This covers Codex and other agents with no hooks of their own. `blocked` maps to `waiting`.
 - **Actions out:** `orca terminal send --terminal <handle>` delivers dictated text to the chosen agent; the knob selects the handle.
-- **Deduplication:** a Claude Code session seen through both its hook and Orca is merged on working directory.
-- **Open point:** the CLI command that brings a given terminal to the front was not confirmed. A Raycast extension for Orca does switch to a terminal, so a route exists; find it in the CLI reference or that extension's source.
+- **Deduplication:** a Claude Code session seen through both its hook and Orca is merged on its Orca terminal handle (hooks report `ORCA_TERMINAL_HANDLE`); the hook session wins.
+- **Focus:** `orca terminal switch --terminal <handle>` brings a terminal forward; the knob uses it.
+- **CLI path:** never run `orca` from PATH, which on GNOME is the screen reader; use `ORCA_CLI_COMMAND` from a hook, `orca.cli`, or Orca's Linux shim.
 
 ## Phased plan
 
 Each phase ends with something that runs. Linux comes first because raw HID access, capture tooling and input grabbing are simplest there.
 
-1. **Phase 0: verify (one or two evenings).** Pair the unit once in Ulanzi Studio. Run steps 1 to 4 of protocol discovery. Build halokey and run its CLI against your unit. *Exit:* merged `PROTOCOL.md`, descriptor dumps, decrypted fixture frames, and a go or no-go on reusing halokey's crates.
-2. **Phase 1: daemon core on Linux (one weekend).** Transport, codec, keepalive, heartbeat, battery, key and knob events, voice key from raw HID, udev rule, systemd user unit, socket API and `vibekey monitor`. *Exit:* every control shows up as an event on the socket and the dongle stays connected for 24 hours.
-3. **Phase 2: lights and Claude Code (one weekend).** Capture Studio's status path (discovery steps 5 and 6), implement LED commands, session registry and LED policy, ship the hook snippet. *Exit:* the lights follow a live Claude Code session through working, waiting and done, with two sessions resolving by priority.
-4. **Phase 3: actions and voice (one weekend).** Input grab, uinput injection, gestures, TOML profiles, audio capture, both speech-to-text backends, paste delivery. *Exit:* hold the voice key, speak, and the text appears at the Claude Code prompt; confirm and cancel work on permission prompts.
-5. **Phase 4: Orca adapter (a few evenings).** State polling, session merge, knob-driven terminal selection, `terminal send` delivery. *Exit:* with three agents in Orca, the knob reaches the waiting one and dictated text lands in its terminal. *Status (2026-12-09):* `terminal send` delivery done and tested; polling (`orca agent list` every 5 s, hook sessions win), session merge and knob tap `orca_next` tested on the unit (taps step through the agents while the pick is current; the first design's 8 s window was too short).
+1. **Phase 0: verify (one or two evenings).** Pair the unit once in Ulanzi Studio. Run steps 1 to 4 of protocol discovery. Build halokey and run its CLI against your unit. *Exit:* merged `PROTOCOL.md`, descriptor dumps, decrypted fixture frames, and a go or no-go on reusing halokey's crates. *Status (2026-12-08):* done; go on halokey's codec crates, see `docs/PROTOCOL.md`.
+2. **Phase 1: daemon core on Linux (one weekend).** Transport, codec, keepalive, heartbeat, battery, key and knob events, voice key from raw HID, udev rule, systemd user unit, socket API and `vibekey monitor`. *Exit:* every control shows up as an event on the socket and the dongle stays connected for 24 hours. *Status (2026-12-09):* every control arrives on the socket. The 24-hour run is in progress on the current build (from 12:45 on 2026-12-09, receiver on a ser9max port); an earlier overnight run failed when the KVM's USB hub lost power, and the 10:22 run was stopped after 2 h with no disconnects to install the current build.
+3. **Phase 2: lights and Claude Code (one weekend).** Capture Studio's status path (discovery steps 5 and 6), implement LED commands, session registry and LED policy, ship the hook snippet. *Exit:* the lights follow a live Claude Code session through working, waiting and done, with two sessions resolving by priority. *Status (2026-12-09):* done on the unit; `idle_prompt` notifications are ignored so a finished turn is not shown as waiting. Key 1's LED cannot be lit from the host (see `docs/LIGHTS.md`).
+4. **Phase 3: actions and voice (one weekend).** Input grab, uinput injection, gestures, TOML profiles, audio capture, both speech-to-text backends, paste delivery. *Exit:* hold the voice key, speak, and the text appears at the Claude Code prompt; confirm and cancel work on permission prompts. *Status (2026-12-09):* done on the unit with whisper.cpp small.en (about 1 s per 6 s of speech); delivery per gesture as typing, paste or Orca. Input grab and wake-press handling after the idle handoff tested the same day. Macros and `voice.replace` are written and unit-tested, not yet used on the unit.
+5. **Phase 4: Orca adapter (a few evenings).** State polling, session merge, knob-driven terminal selection, `terminal send` delivery. *Exit:* with three agents in Orca, the knob reaches the waiting one and dictated text lands in its terminal. *Status (2026-12-09):* `terminal send` delivery done and tested; polling (`orca agent list` every 5 s, hook sessions win), session merge and knob tap `orca_next` tested on the unit (taps step through the agents while the pick is current; the first design's 8 s window was too short). Exit test passed on 2026-12-09: with this Claude Code session, a Codex terminal agent (no vibekey hooks, seen only through polling) and a Syncthing session, the knob reached Codex and dictated text landed and was submitted in its terminal.
 6. **Phase 5: macOS port (one to two weekends).** IOKit transport on hardware, device seize, CGEvent injection, CoreAudio capture, launchd agent, permission prompts, signing. *Exit:* Phases 1 to 4 exit tests pass on a Mac.
 7. **Phase 6: harden and share.** Codec tests from fixtures, firmware version check with a refusal on unknown versions, sleep and resume handling, packaging, and upstream contributions for anything fixed in borrowed code.
 
@@ -196,12 +197,12 @@ Reverse engineering for interoperability with hardware you own is generally perm
 
 ### Open questions
 
-- [ ] Does the microphone stream continuously or only while the voice key is held?
-- [ ] Which Work-mode commands does Studio send for each Claude Code event, and can colours be set?
-- [ ] Do key events arrive on the vendor channel once the heartbeat is running?
-- [ ] Do slot writes survive a power cycle?
-- [ ] Which Orca CLI command focuses a terminal?
-- [ ] Does Orca expose its agent-status stream to outside subscribers, which would replace polling?
+- [x] Does the microphone stream continuously or only while the voice key is held? Continuously; the key does not gate it (`docs/PROTOCOL.md`).
+- [x] Which Work-mode commands does Studio send for each Claude Code event, and can colours be set? Only per-LED effect writes for keys 2, 3 and the knob, chosen by whether any session waits; no colour or state command exists (`docs/PROTOCOL.md`).
+- [x] Do key events arrive on the vendor channel once the heartbeat is running? Yes, as `8b 10 <action> <state> <index>`, and the native reports stop.
+- [ ] Do slot writes survive a power cycle? Still open; vibekeyd reads the table and never writes it, so this matters only for a future on-device remapping feature.
+- [x] Which Orca CLI command focuses a terminal? `orca terminal switch --terminal <handle>`.
+- [ ] Does Orca expose its agent-status stream to outside subscribers, which would replace polling? Not found in the CLI; vibekeyd polls `orca agent list` every 5 s.
 
 ## Sources
 
