@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use vibekey_api::{AgentState, SessionInfo};
+use vibekey_api::{AgentState, OrcaTerminal, SessionInfo};
 
 #[derive(Debug, Clone)]
 pub struct Timeouts {
@@ -31,6 +31,7 @@ impl Default for Timeouts {
 struct Session {
     state: AgentState,
     cwd: Option<String>,
+    orca: Option<OrcaTerminal>,
     updated: Instant,
 }
 
@@ -55,13 +56,34 @@ impl Registry {
         let entry = self
             .sessions
             .entry((source.to_owned(), id.to_owned()))
-            .or_insert(Session { state, cwd: None, updated: now });
+            .or_insert(Session { state, cwd: None, orca: None, updated: now });
         entry.state = state;
         entry.updated = now;
         if cwd.is_some() {
             entry.cwd = cwd;
         }
         prev
+    }
+
+    /// Remember the Orca terminal a session runs in.
+    pub fn set_orca(&mut self, source: &str, id: &str, orca: OrcaTerminal) {
+        if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
+            s.orca = Some(orca);
+        }
+    }
+
+    /// Where Orca voice delivery goes: among sessions in an Orca terminal,
+    /// one that waits for the user (waiting, error) first, otherwise the most
+    /// recently updated.
+    pub fn orca_target(&self) -> Option<OrcaTerminal> {
+        self.sessions
+            .values()
+            .filter(|s| s.orca.is_some())
+            .min_by_key(|s| {
+                let needs_user = matches!(s.state, AgentState::Waiting | AgentState::Error);
+                (!needs_user, std::cmp::Reverse(s.updated))
+            })
+            .and_then(|s| s.orca.clone())
     }
 
     pub fn end(&mut self, source: &str, id: &str) -> bool {
@@ -123,6 +145,7 @@ impl Registry {
                 id: id.clone(),
                 state: s.state,
                 cwd: s.cwd.clone(),
+                orca: s.orca.as_ref().map(|o| o.handle.clone()),
                 updated_ms_ago: now.duration_since(s.updated).as_millis() as u64,
             })
             .collect();
@@ -135,6 +158,27 @@ impl Registry {
 mod tests {
     use super::*;
     use AgentState::*;
+
+    #[test]
+    fn orca_target_prefers_waiting_then_recent() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let term = |h: &str| OrcaTerminal { handle: h.into(), cli: None };
+        let mut r = Registry::default();
+        assert_eq!(r.orca_target(), None);
+        r.update("claude", "a", Done, None, s(1));
+        r.set_orca("claude", "a", term("ta"));
+        r.update("claude", "b", Working, None, s(2));
+        r.set_orca("claude", "b", term("tb"));
+        r.update("claude", "c", Waiting, None, s(3));
+        // Most recent without an Orca terminal is never chosen.
+        assert_eq!(r.orca_target().unwrap().handle, "tb");
+        r.set_orca("claude", "c", term("tc"));
+        r.update("claude", "b", Working, None, s(4));
+        assert_eq!(r.orca_target().unwrap().handle, "tc");
+        r.update("claude", "c", Working, None, s(3));
+        assert_eq!(r.orca_target().unwrap().handle, "tb");
+    }
 
     #[test]
     fn most_urgent_session_wins() {

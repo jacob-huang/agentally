@@ -2,15 +2,16 @@
 
 Speak into the AU05 and the text is typed where the cursor is, without
 pressing Return, so a misheard command is never submitted unseen. To send it
-straight away, finish with a middle-key hold instead. A middle-key *tap*
-is plain Return and is sent at once, before text still being transcribed.
+straight away, finish with the middle key instead: it waits for the text,
+then presses Return. Outside dictation the middle key is a plain Return.
 
 | Gesture (default) | What happens |
 | --- | --- |
 | Hold the top key (key1) | Push-to-talk: speak while holding, release to transcribe and type |
 | Double-tap the top key | Hands-free: speak; press the top key once more to finish |
-| Hold the middle key (key2) while recording | Finish and submit: the text is typed, then Return |
-| Hold the middle key just after releasing the top key | Return once the text being transcribed is typed |
+| Middle key (key2, tap or hold) while recording | Finish and submit: the text is typed, then Return |
+| Middle key just after releasing the top key | Return once the text being transcribed is typed |
+| Middle key within 30 s of a dictation sent to Orca | Enter in that Orca terminal, not the focused window |
 | Bottom key (key3) while recording | Throw the recording away; nothing is typed and Escape is not sent |
 
 While recording and transcribing the middle key, bottom key and knob are
@@ -61,6 +62,24 @@ Or run a program per recording:
     [voice.stt]
     backend = "command"
     command = "whisper-cli -m ~/.local/share/vibekey/models/ggml-base.en.bin -nt -np -f \"$VIBEKEY_WAV\""
+
+## Orca
+
+With `deliver = "orca"` the text goes to an agent's Orca terminal through
+`orca terminal send`, whether or not Orca is the focused window:
+
+    [voice]
+    deliver = "orca"
+
+- The vibekey hook runs inside the agent's terminal and reports
+  `ORCA_TERMINAL_HANDLE` and `ORCA_CLI_COMMAND`; `vibekey sessions` shows
+  `[orca term_…]` for such sessions.
+- Target: a session that waits for you (`waiting` or `error`) first,
+  otherwise the most recently active session with an Orca terminal.
+- The text is written to the terminal as is (no keyboard layout, so accented
+  letters work). A submit (`voice_submit`, `voice.submit`) uses `--enter`:
+  Orca pastes the prompt and presses Enter.
+- With no session in an Orca terminal, the text is typed as usual.
 
 ## How it works
 
@@ -122,11 +141,12 @@ Test the service alone:
 | Listening LEDs during a dictation started while an agent was waiting | Middle, bottom and knob solid while held, back to waiting after the text |
 | Double-tap, speak 6.8 s, hold the middle key | Typed and submitted 1.3 s after the hold (`voice_submit`) |
 | Hold the top key, speak 5 s, release, hold the middle key at once (hold registered 0.8 s after release, before the text) | Return waited for the text and followed it |
+| `deliver = "orca"`, Chrome focused: hold, speak, release | Text in the Orca prompt of this session, nothing typed in Chrome |
+| `deliver = "orca"`, Chrome focused: double-tap, speak, tap the middle key | Sent to the Orca session with Enter 2.2 s after the tap |
 
 Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
 +26 dB). Names whisper does not know are best fixed with `voice.prompt`.
 
 ## Not done yet
 
-- Delivery per target, such as `orca terminal send` for Orca terminals.
 - macOS capture (Phase 5).

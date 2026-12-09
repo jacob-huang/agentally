@@ -47,7 +47,13 @@ struct Clip {
 struct Flight {
     pending: HashSet<String>,
     submit: HashSet<String>,
+    /// Last dictation sent to Orca without Enter: (when, cli, handle).
+    last_orca: Option<(Instant, String, String)>,
 }
+
+/// A submit this soon after an unsubmitted Orca delivery goes to that
+/// terminal rather than to the focused window.
+const ORCA_SUBMIT_WINDOW: Duration = Duration::from_secs(30);
 
 type Flights = Arc<Mutex<Flight>>;
 
@@ -110,6 +116,20 @@ impl Voice {
         }
         let ids: Vec<String> = f.pending.iter().cloned().collect();
         f.submit.extend(ids);
+        true
+    }
+
+    /// Enter in the Orca terminal that got the last dictation, if that was
+    /// recent and not submitted. Runs in the background. False if not.
+    pub fn submit_recent_orca(&self) -> bool {
+        let last = self.flights.lock().unwrap().last_orca.take();
+        let Some((_, cli, handle)) = last.filter(|(at, ..)| at.elapsed() < ORCA_SUBMIT_WINDOW) else {
+            return false;
+        };
+        thread::spawn(move || match orca_send(&cli, &handle, "\r", false, Duration::from_secs(10)) {
+            Ok(()) => eprintln!("voice: submitted in Orca terminal {handle}"),
+            Err(e) => eprintln!("voice: {e}"),
+        });
         true
     }
 
@@ -249,7 +269,7 @@ fn transcriber(
 ) {
     for clip in rx {
         let id = clip.id.clone();
-        let result = transcribe_and_deliver(clip, &injector, &flights);
+        let result = transcribe_and_deliver(clip, &hub, &injector, &flights);
         // Typed text has landed already; drop empty or failed ones (no Return).
         land(&flights, &id);
         match result {
@@ -273,7 +293,7 @@ enum Outcome {
     Empty(String),
 }
 
-fn transcribe_and_deliver(clip: Clip, injector: &Injector, flights: &Flights) -> Result<Outcome, String> {
+fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &Flights) -> Result<Outcome, String> {
     let Clip { mut pcm, cfg, id } = clip;
     let secs = pcm.len() as f32 / RATE as f32;
     if secs < cfg.min_duration.as_secs_f32() {
@@ -306,14 +326,39 @@ fn transcribe_and_deliver(clip: Clip, injector: &Injector, flights: &Flights) ->
     if cfg.trailing_space {
         out.push(' ');
     }
+    let orca = match &cfg.deliver {
+        Deliver::Orca { cli } => {
+            let target = hub.registry.lock().unwrap().orca_target();
+            if target.is_none() {
+                eprintln!("voice: no agent session in an Orca terminal; typing instead");
+            }
+            target.map(|t| (cli.clone().or(t.cli).unwrap_or_else(|| "orca".into()), t.handle))
+        }
+        _ => None,
+    };
     // Decide on Return and queue the text under the flight lock, so a submit
     // request racing with delivery either lands here or finds nothing pending
     // and queues its own Return after this text.
     let mut f = flights.lock().unwrap();
     f.pending.remove(&id);
     let submit = f.submit.remove(&id) || cfg.submit;
-    match &cfg.deliver {
-        Deliver::Type => {
+    f.last_orca = None;
+    match (&cfg.deliver, orca) {
+        (Deliver::Command(cmd), _) => {
+            drop(f);
+            deliver_command(cmd, &out)?;
+        }
+        (Deliver::Orca { .. }, Some((cli, handle))) => {
+            if !submit {
+                f.last_orca = Some((Instant::now(), cli.clone(), handle.clone()));
+            }
+            drop(f);
+            // With Enter, Orca bracket-pastes the prompt and submits it; a
+            // trailing space would only end up in the prompt.
+            orca_send(&cli, &handle, if submit { &text } else { &out }, submit, cfg.timeout)?;
+            eprintln!("voice: sent to Orca terminal {handle}");
+        }
+        _ => {
             injector.send(Job::Type(out));
             if submit {
                 let enter = keys::parse_combo("Return").expect("Return is a key");
@@ -323,10 +368,6 @@ fn transcribe_and_deliver(clip: Clip, injector: &Injector, flights: &Flights) ->
                     gesture: vibekey_api::Gesture::Release,
                 });
             }
-        }
-        Deliver::Command(cmd) => {
-            drop(f);
-            deliver_command(cmd, &out)?;
         }
     }
     if submit {
@@ -502,21 +543,46 @@ fn command_transcribe(cfg: &VoiceCfg, cmd: &str, wav: &[u8]) -> Result<String, S
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn run_with_timeout(mut c: Command, timeout: Duration) -> Result<std::process::Output, String> {
-    let child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("cannot run voice.stt.command: {e}"))?;
+fn run_with_timeout(c: Command, timeout: Duration) -> Result<std::process::Output, String> {
+    run_timed(c, timeout, "voice.stt.command", "voice.timeout_s")
+}
+
+fn run_timed(mut c: Command, timeout: Duration, what: &str, limit: &str) -> Result<std::process::Output, String> {
+    let child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("cannot run {what}: {e}"))?;
     let pid = child.id();
     let (tx, rx) = channel();
     thread::spawn(move || {
         let _ = tx.send(child.wait_with_output());
     });
     match rx.recv_timeout(timeout) {
-        Ok(r) => r.map_err(|e| format!("voice.stt.command: {e}")),
+        Ok(r) => r.map_err(|e| format!("{what}: {e}")),
         Err(_) => {
             // SAFETY: plain kill(2) on the child's pid.
             unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-            Err(format!("voice.stt.command took longer than voice.timeout_s ({} s)", timeout.as_secs()))
+            Err(format!("{what} took longer than {limit} ({} s)", timeout.as_secs()))
         }
     }
+}
+
+/// `orca terminal send --terminal <handle> --text <text> [--enter] --json`.
+fn orca_send(cli: &str, handle: &str, text: &str, enter: bool, timeout: Duration) -> Result<(), String> {
+    let mut c = Command::new(cli);
+    c.args(["terminal", "send", "--terminal", handle, "--text", text, "--json"]);
+    if enter {
+        c.arg("--enter");
+    }
+    c.stdin(Stdio::null()).stderr(Stdio::piped());
+    let out = run_timed(c, timeout, "orca terminal send", "voice.timeout_s")?;
+    let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+    if out.status.success() && reply.get("ok").and_then(|v| v.as_bool()) != Some(false) {
+        return Ok(());
+    }
+    let why = reply
+        .pointer("/error/message")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| String::from_utf8_lossy(&out.stderr).trim().chars().take(200).collect());
+    Err(format!("orca terminal send to {handle} failed: {why}"))
 }
 
 fn deliver_command(cmd: &str, text: &str) -> Result<(), String> {

@@ -34,8 +34,9 @@
 #                                next press of the same control
 #   "voice_submit"               submit dictation: finish a running recording
 #                                and press Return after its text (or after the
-#                                text still being transcribed); otherwise just
-#                                press Return
+#                                text still being transcribed, or in the Orca
+#                                terminal that got a dictation in the last
+#                                30 s); otherwise just press Return
 #   "Return", "ctrl+shift+t"     press a key or shortcut
 #   { keys = ["Down", "Return"] }       several shortcuts in a row
 #   { text = "yes\n" }                  type text (US layout, ASCII)
@@ -68,8 +69,8 @@ debounce_ms = 30
 # menu options (permission prompts) and prompt history, the middle key
 # confirms and the bottom key cancels. The top key is voice input: hold to
 # talk, or double-tap to dictate hands-free until the next press (see
-# [voice] below). Holding the middle key submits: it finishes a recording and
-# presses Return once the text is typed. To use an external dictation app
+# [voice] below). The middle key submits: during dictation it finishes the
+# recording and presses Return once the text is typed. To use an external dictation app
 # instead, try
 # hold = { hold = "F13", listening = true } with the app bound to F13.
 
@@ -79,7 +80,9 @@ double = "voice_toggle"
 hold = "voice"
 
 [bindings.key2]
-tap = "Return"
+# voice_submit is a plain Return unless dictation is under way (or was just
+# sent to Orca), in which case it finishes and submits the dictation.
+tap = "voice_submit"
 double = "none"
 hold = "voice_submit"
 
@@ -216,8 +219,16 @@ timeout_s = 60
 # cannot type, such as accented letters, are dropped).
 # "command": run deliver_command (sh -c) with the text on stdin and in
 # $VIBEKEY_TEXT, e.g. "wl-copy" to put it on the clipboard instead.
+# "orca": send it with `orca terminal send` to the Orca terminal of the agent
+# that waits for you, or else the most recently active one, whether or not
+# Orca is focused. Needs the vibekey hooks running inside Orca terminals
+# (they report ORCA_TERMINAL_HANDLE); falls back to "type" when no session
+# has one. Any character works (no keyboard layout involved).
 deliver = "type"
 deliver_command = ""
+# Path of the orca CLI for deliver = "orca"; empty uses the path the hook
+# reported (ORCA_CLI_COMMAND), else "orca" on PATH.
+orca_cli = ""
 # Add a space after the text, so consecutive dictations read as one.
 trailing_space = true
 # Press Return after typing (submits to an agent without review).

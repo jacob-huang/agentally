@@ -148,6 +148,9 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
         session_id: field("session_id").unwrap_or_else(|| "default".into()),
         cwd: field("cwd"),
         detail: field("notification_type"),
+        orca: std::env::var("ORCA_TERMINAL_HANDLE").ok().filter(|h| !h.is_empty()).map(|handle| {
+            vibekey_api::OrcaTerminal { handle, cli: std::env::var("ORCA_CLI_COMMAND").ok().filter(|c| !c.is_empty()) }
+        }),
     };
     if let Ok(mut s) = UnixStream::connect(path) {
         let _ = s.set_write_timeout(Some(Duration::from_millis(100)));
@@ -192,12 +195,13 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 }
                 for s in sessions {
                     println!(
-                        "{:<9} {:<8} {:<38} {:>6.0}s ago  {}",
+                        "{:<9} {:<8} {:<38} {:>6.0}s ago  {}{}",
                         s.state.name(),
                         s.source,
                         s.id,
                         s.updated_ms_ago as f64 / 1000.0,
-                        s.cwd.unwrap_or_default()
+                        s.cwd.unwrap_or_default(),
+                        s.orca.map(|h| format!("  [orca {h}]")).unwrap_or_default()
                     );
                 }
             }

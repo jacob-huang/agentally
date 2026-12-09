@@ -89,6 +89,10 @@ pub enum Deliver {
     Type,
     /// `sh -c` with the text on stdin and in `VIBEKEY_TEXT`.
     Command(String),
+    /// `orca terminal send` to the Orca terminal of the agent that needs the
+    /// user (or the most recent one); typed instead if none is known.
+    /// `cli` overrides the path the hook reported.
+    Orca { cli: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -256,6 +260,7 @@ struct RawVoice {
     timeout_s: u64,
     deliver: String,
     deliver_command: String,
+    orca_cli: String,
     trailing_space: bool,
     submit: bool,
     stt: RawStt,
@@ -452,7 +457,8 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
         "command" => Deliver::Command(
             opt(&v.deliver_command).ok_or("voice.deliver = \"command\" needs voice.deliver_command")?,
         ),
-        d => return Err(format!("voice.deliver = {d:?} (\"type\" or \"command\")")),
+        "orca" => Deliver::Orca { cli: opt(&v.orca_cli) },
+        d => return Err(format!("voice.deliver = {d:?} (\"type\", \"orca\" or \"command\")")),
     };
     let s = &v.stt;
     let stt = match s.backend.as_str() {
@@ -554,7 +560,7 @@ mod tests {
     #[test]
     fn builtin_defaults_are_valid_and_match_docs() {
         let c = Config::builtin();
-        assert_eq!(c.action(Button::Key2, Gesture::Tap), &Action::Keys(vec![keys::parse_combo("Return").unwrap()]));
+        assert_eq!(c.action(Button::Key2, Gesture::Tap), &Action::VoiceSubmit);
         assert_eq!(c.action(Button::Key3, Gesture::Tap), &Action::Keys(vec![keys::parse_combo("Escape").unwrap()]));
         assert_eq!(c.action(Button::Knob, Gesture::Right), &Action::Keys(vec![keys::parse_combo("Down").unwrap()]));
         assert!(!c.is_bound(Button::Key1, Gesture::Tap));

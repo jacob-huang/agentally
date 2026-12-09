@@ -70,7 +70,7 @@ Timing (`[gestures]`): `hold_ms` (default 500), `double_tap_ms` (300),
 | `"ack"` | Mark finished agent turns as seen (`done` → idle) |
 | `"voice"` | On `hold` only: push-to-talk. Record while held, type the transcript on release ([VOICE.md](VOICE.md)) |
 | `"voice_toggle"` | On `tap` or `double`: hands-free. Record until the next press of the same key |
-| `"voice_submit"` | Submit dictation: finish a running recording and press Return after its text, or press Return after the text still being transcribed; otherwise just Return |
+| `"voice_submit"` | Submit dictation: finish a running recording and press Return after its text, or press Return after the text still being transcribed, or Enter in the Orca terminal that got a dictation in the last 30 s; otherwise just Return |
 | `"Return"`, `"ctrl+shift+t"` | Press a key or shortcut |
 | `{ keys = ["Down", "Return"] }` | Several shortcuts in a row |
 | `{ text = "yes\n" }` | Type text (US layout, ASCII; `\n` is Enter) |
@@ -106,8 +106,7 @@ Set up for Claude Code in a terminal:
 | key1 | hold | `voice` | Push-to-talk: speak while holding, the text is typed on release |
 | key1 | double | `voice_toggle` | Hands-free dictation until the next press of key1 |
 | key1 | tap | none | Free (a bound `double` delays it by `double_tap_ms`) |
-| key2 | tap | `Return` | Confirm: accept a permission prompt or submit |
-| key2 | hold | `voice_submit` | Finish dictating and send it: Return once the text is typed |
+| key2 | tap, hold | `voice_submit` | Confirm: Return (accept a permission prompt or submit); during dictation, finish it and send it once the text is in |
 | key3 | tap | `Escape` | Cancel: interrupt or reject |
 | knob | left / right | `Up` / `Down` | Move through menu options and prompt history |
 | knob | press_left / press_right | `PageUp` / `PageDown` | Faster scrolling |
@@ -164,7 +163,8 @@ and where the text goes. Setup and troubleshooting are in
 | `voice.language` | `"en"` | Spoken language, or `"auto"` |
 | `voice.prompt` | jargon list | Words to bias recognition towards |
 | `voice.timeout_s` | 60 | How long to wait for the service |
-| `voice.deliver` | `"type"` | `"type"` on the virtual keyboard, or `"command"` |
+| `voice.deliver` | `"type"` | `"type"` on the virtual keyboard, `"orca"` (send to the agent's Orca terminal, see [VOICE.md](VOICE.md#orca)) or `"command"` |
+| `voice.orca_cli` | `""` | Path of the `orca` CLI for `deliver = "orca"`; empty uses the one the hook reported |
 | `voice.deliver_command` | `""` | With `deliver = "command"`: `sh -c`, text on stdin and in `VIBEKEY_TEXT` |
 | `voice.trailing_space` | true | Add a space after the text |
 | `voice.submit` | false | Press Return after typing |
@@ -189,5 +189,3 @@ and where the text goes. Setup and troubleshooting are in
 
 - Profiles or layers (for example a different knob mapping per application).
 - LED brightness and breathing speed per state.
-- Delivery per application (for example `orca terminal send` for Orca
-  terminals and typing elsewhere).

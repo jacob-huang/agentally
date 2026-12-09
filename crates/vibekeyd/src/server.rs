@@ -72,9 +72,14 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 update_session(hub, &source, &id, state, cwd, event.as_deref().unwrap_or("manual"));
                 Message::Ok
             }
-            Ok(Request::Hook { agent, event, session_id, cwd, detail }) => {
+            Ok(Request::Hook { agent, event, session_id, cwd, detail, orca }) => {
                 match hub.config().hook(&agent, &event, detail.as_deref()) {
-                    HookOutcome::State(state) => update_session(hub, &agent, &session_id, state, cwd, &event),
+                    HookOutcome::State(state) => {
+                        update_session(hub, &agent, &session_id, state, cwd, &event);
+                        if let Some(o) = orca {
+                            hub.registry.lock().unwrap().set_orca(&agent, &session_id, o);
+                        }
+                    }
                     HookOutcome::End => {
                         if hub.registry.lock().unwrap().end(&agent, &session_id) {
                             let short: String = session_id.chars().take(8).collect();

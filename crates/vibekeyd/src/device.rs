@@ -254,6 +254,8 @@ impl Controls {
             self.mic_finish(hub, true);
         } else if self.voice.submit_pending() {
             eprintln!("voice: will submit once the text is typed");
+        } else if self.voice.submit_recent_orca() {
+            // Enter went to the Orca terminal that got the last dictation.
         } else {
             let enter = vibekey_config::keys::parse_combo("Return").expect("Return is a key");
             self.injector.send(Job::Run { action: Bound::Keys(vec![enter]), control, gesture });

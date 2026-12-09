@@ -106,6 +106,9 @@ pub enum Request {
         /// Event subtype, e.g. Claude Code's `notification_type`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        /// The Orca terminal the agent runs in, if any (for voice delivery).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        orca: Option<OrcaTerminal>,
     },
     /// List sessions.
     Sessions,
@@ -117,8 +120,21 @@ pub struct SessionInfo {
     pub id: String,
     pub state: AgentState,
     pub cwd: Option<String>,
+    /// Orca terminal handle, if the agent runs in one.
+    #[serde(default)]
+    pub orca: Option<String>,
     /// Milliseconds since the last update.
     pub updated_ms_ago: u64,
+}
+
+/// An Orca-managed terminal, as seen from inside it
+/// (`ORCA_TERMINAL_HANDLE`, `ORCA_CLI_COMMAND`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrcaTerminal {
+    pub handle: String,
+    /// Path of the `orca` CLI; it is often not on the daemon's PATH.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<String>,
 }
 
 /// Daemon → client.
