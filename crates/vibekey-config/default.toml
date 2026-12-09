@@ -99,8 +99,9 @@ double = "none"
 hold = "none"
 
 [bindings.knob]
-# Show the most urgent agent's Orca terminal; tap again within a few seconds
-# for the next one. Dictation follows the agent you land on.
+# Show the most urgent agent's Orca terminal; tap again for the next one
+# (a more urgent agent that turns up comes first). Dictation follows the
+# agent you land on.
 tap = "orca_next"
 # Switch dictation between typing at the cursor and Orca (notification shows
 # which).

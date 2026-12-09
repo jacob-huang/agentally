@@ -19,10 +19,6 @@ pub struct Timeouts {
     pub select: Duration,
 }
 
-/// Presses of `orca_next` closer together than this step through the list;
-/// a later press starts again at the most urgent agent.
-pub const CYCLE: Duration = Duration::from_secs(8);
-
 /// An agent picked by `next_target`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
@@ -63,11 +59,14 @@ pub struct Registry {
     timeouts: Timeouts,
     /// Terminal handle picked with `next_target`, and when.
     selected: Option<(String, Instant)>,
+    /// The most urgent terminal at that pick; a different one on top at the
+    /// next tap has turned up since.
+    top_at_pick: Option<String>,
 }
 
 impl Registry {
     pub fn new(timeouts: Timeouts) -> Registry {
-        Registry { sessions: HashMap::new(), timeouts, selected: None }
+        Registry { sessions: HashMap::new(), timeouts, selected: None, top_at_pick: None }
     }
 
     /// Returns the previous state (`None` for a new session).
@@ -173,17 +172,25 @@ impl Registry {
         v.into_iter().map(|(_, s, l)| (s, l)).collect()
     }
 
-    /// `orca_next`: the most urgent agent, or within `CYCLE` of the last
-    /// pick the one after it. It becomes the Orca dictation target.
+    /// `orca_next`: the most urgent agent; while the last pick is current
+    /// (`select`), the one after it, unless a more urgent agent has turned
+    /// up since. The pick becomes the Orca dictation target.
     pub fn next_target(&mut self, now: Instant) -> Option<Target> {
         let list = self.targets();
-        let after = match &self.selected {
-            Some((h, at)) if now.duration_since(*at) < CYCLE => {
+        let current = match &self.selected {
+            Some((h, at)) if now.duration_since(*at) < self.timeouts.select => {
                 list.iter().position(|(s, _)| &s.orca.as_ref().unwrap().handle == h)
             }
             _ => None,
         };
-        let i = after.map_or(0, |p| (p + 1) % list.len().max(1));
+        let handle = |i: usize| list[i].0.orca.as_ref().unwrap().handle.clone();
+        let new_top = list.first().map(|_| handle(0)) != self.top_at_pick;
+        let i = match current {
+            // Something new needs you more than the agent you are on.
+            Some(p) if p > 0 && new_top && list[0].0.state < list[p].0.state => 0,
+            Some(p) => (p + 1) % list.len(),
+            None => 0,
+        };
         let (s, label) = list.get(i)?;
         let t = Target {
             terminal: s.orca.clone().unwrap(),
@@ -192,6 +199,7 @@ impl Registry {
             index: i + 1,
             of: list.len(),
         };
+        self.top_at_pick = Some(handle(0));
         self.selected = Some((t.terminal.handle.clone(), now));
         Some(t)
     }
@@ -311,20 +319,23 @@ mod tests {
 
         let pick = |r: &mut Registry, n| r.next_target(s(n)).map(|t| (t.terminal.handle, t.label, t.index, t.of));
         assert_eq!(pick(&mut r, 100), Some(("tb".into(), "beta".into(), 1, 3)));
-        assert_eq!(pick(&mut r, 102), Some(("tc".into(), "claude/c".into(), 2, 3)));
-        assert_eq!(pick(&mut r, 104), Some(("ta".into(), "alpha".into(), 3, 3)));
+        // Taps far apart (reading the popup in between) still step on.
+        assert_eq!(pick(&mut r, 130), Some(("tc".into(), "claude/c".into(), 2, 3)));
+        assert_eq!(pick(&mut r, 190), Some(("ta".into(), "alpha".into(), 3, 3)));
         // Dictation follows the pick even though b is waiting.
-        assert_eq!(r.orca_target(s(105)).unwrap().handle, "ta");
-        assert_eq!(pick(&mut r, 106), Some(("tb".into(), "beta".into(), 1, 3)));
-        // A pause starts over at the most urgent.
-        assert_eq!(pick(&mut r, 107), Some(("tc".into(), "claude/c".into(), 2, 3)));
-        assert_eq!(pick(&mut r, 120).unwrap().0, "tb");
+        assert_eq!(r.orca_target(s(191)).unwrap().handle, "ta");
+        assert_eq!(pick(&mut r, 200), Some(("tb".into(), "beta".into(), 1, 3)));
+        assert_eq!(pick(&mut r, 210).unwrap().0, "tc");
+        // A more urgent agent turns up: the next tap goes there first.
+        r.update("claude", "a", Waiting, Some("/p/alpha".into()), s(215));
+        assert_eq!(pick(&mut r, 220).unwrap().0, "ta");
+        // After `select` without a tap, start over at the most urgent.
         r.set_timeouts(Timeouts { select: Duration::from_secs(60), ..Timeouts::default() });
-        r.next_target(s(121));
-        r.next_target(s(122)); // tb, tc, then ta picked at 122
-        assert_eq!(r.orca_target(s(181)).unwrap().handle, "ta");
+        assert_eq!(pick(&mut r, 300).unwrap().0, "ta");
+        assert_eq!(r.orca_target(s(359)).unwrap().handle, "ta");
+        r.update("claude", "a", Done, Some("/p/alpha".into()), s(360));
         // After `select` the usual rule (waiting first) applies again.
-        assert_eq!(r.orca_target(s(183)).unwrap().handle, "tb");
+        assert_eq!(r.orca_target(s(361)).unwrap().handle, "tb");
     }
 
     #[test]

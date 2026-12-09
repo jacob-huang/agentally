@@ -99,7 +99,7 @@ Timing (`[gestures]`): `hold_ms` (default 500), `double_tap_ms` (300),
 | `{ voice = "hold", deliver = "orca" }` | Push-to-talk with its own delivery (`"type"`, `"orca"` or `"command"`) |
 | `{ voice = "toggle", deliver = "type" }` | Hands-free with its own delivery |
 | `"voice_deliver_toggle"` | Switch dictation between typing and Orca until vibekeyd restarts; a desktop notification says which |
-| `"orca_next"` | Show the most urgent agent's Orca terminal; pressed again within 8 s, the next one. The agent shown becomes the Orca dictation target for `orca.select_s`. A notification names it (`project: waiting (1/3)`) |
+| `"orca_next"` | Show the most urgent agent's Orca terminal; pressed again while that pick is current (`orca.select_s`), the next one, unless a more urgent agent has turned up since. The agent shown becomes the Orca dictation target for `orca.select_s`. A notification names it (`project: waiting (1/3)`) |
 | `"voice_submit"` | Submit dictation: finish a running recording and press Return after its text, or press Return after the text still being transcribed, or Enter in the Orca terminal that got a dictation in the last 30 s; otherwise just Return |
 | `"Return"`, `"ctrl+shift+t"` | Press a key or shortcut |
 | `{ keys = ["Down", "Return"] }` | Several shortcuts in a row |
