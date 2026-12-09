@@ -103,6 +103,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>) {
                 r.aggregate()
             };
             if last_agent != Some(agent) {
+                eprintln!("agent state {} → LEDs {:?}", agent.name(), lights::pattern(agent));
                 hub.publish(Event::Agent { state: agent });
                 last_agent = Some(agent);
             }
@@ -153,7 +154,9 @@ fn execute(actions: Vec<Action>, transport: &mut Transport, hub: &Hub) -> bool {
             Action::Emit(e) => {
                 if matches!(e, Event::Button { pressed: true, .. }) {
                     // Touching the device counts as having seen finished turns.
-                    hub.registry.lock().unwrap().acknowledge();
+                    if hub.registry.lock().unwrap().acknowledge() {
+                        eprintln!("key press: finished turns acknowledged");
+                    }
                 }
                 hub.publish(e)
             }
