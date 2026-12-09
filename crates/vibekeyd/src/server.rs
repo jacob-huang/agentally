@@ -8,6 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 
+use std::time::Instant;
+
 use vibekey_api::{Event, Message, Request, PROTOCOL_VERSION};
 
 use crate::hub::{now_ms, Hub};
@@ -65,6 +67,17 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 daemon: env!("CARGO_PKG_VERSION").into(),
             },
             Ok(Request::Status) => Message::Status { status: hub.status() },
+            Ok(Request::SessionUpdate { source, id, state, cwd }) => {
+                hub.registry.lock().unwrap().update(&source, &id, state, cwd, Instant::now());
+                Message::Ok
+            }
+            Ok(Request::SessionEnd { source, id }) => {
+                hub.registry.lock().unwrap().end(&source, &id);
+                Message::Ok
+            }
+            Ok(Request::Sessions) => Message::Sessions {
+                sessions: hub.registry.lock().unwrap().list(Instant::now()),
+            },
             Ok(Request::Subscribe) => {
                 let rx = hub.subscribe();
                 send(&mut out, &Message::Subscribed)?;

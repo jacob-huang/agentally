@@ -9,12 +9,22 @@
 //!   `idle_handoff` without input we send host-online `00`, stop the heartbeat
 //!   and let the firmware drive the keys natively;
 //! - any report on the standard interface while handed back means the user
-//!   touched the unit: resume vendor mode.
+//!   touched the unit: resume vendor mode;
+//! - lights: the caller sets a desired [`Pattern`]; the engine reads the
+//!   lighting record, writes only the per-LED effect fields that differ (as
+//!   Ulanzi Studio does), and restores the original effects on shutdown.
 
 use std::time::{Duration, Instant};
 
 use vibekey_api::{Battery, Button, Event, Mode};
-use vibekey_proto::{settings, status, Control, VendorKeyEvent};
+use vibekey_proto::{settings, status, Control, Lighting, VendorKeyEvent};
+
+use crate::lights::Pattern;
+
+/// Minimum spacing between lighting write bursts (coalesces rapid hook events).
+const LIGHT_WRITE_SPACING: Duration = Duration::from_millis(250);
+/// Native reports this soon after resuming are the wake press itself.
+const RESUME_GRACE: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -46,6 +56,9 @@ pub enum Action {
     Emit(Event),
     /// Diagnostic line for the journal.
     Log(String),
+    /// Persist (Some) or clear (None) the user's original LED effects, so a
+    /// crash does not lose them.
+    SaveOriginal(Option<Pattern>),
 }
 
 #[derive(Debug)]
@@ -65,10 +78,19 @@ pub struct Engine {
     idle_since: Instant,
     last_echo: Option<Instant>,
     heartbeats_sent: u64,
+    lighting: Option<Lighting>,
+    original: Option<Pattern>,
+    desired: Option<Pattern>,
+    next_light_write: Instant,
+    mode_warned: bool,
+    resumed_at: Option<Instant>,
 }
 
 impl Engine {
-    pub fn new(cfg: Config, now: Instant) -> Engine {
+    /// `saved_original`: LED effects persisted by an earlier run that did not
+    /// shut down cleanly; they are restored instead of whatever is on the
+    /// device now.
+    pub fn new(cfg: Config, now: Instant, saved_original: Option<Pattern>) -> Engine {
         Engine {
             cfg,
             connected: false,
@@ -84,7 +106,18 @@ impl Engine {
             idle_since: now,
             last_echo: None,
             heartbeats_sent: 0,
+            lighting: None,
+            original: saved_original,
+            desired: None,
+            next_light_write: now,
+            mode_warned: false,
+            resumed_at: None,
         }
+    }
+
+    /// Desired LED effects; applied on the next tick when possible.
+    pub fn set_pattern(&mut self, p: Pattern) {
+        self.desired = Some(p);
     }
 
     /// Receiver opened: take control and ask for versions and presence.
@@ -107,6 +140,7 @@ impl Engine {
         }
         self.connected = false;
         self.key_unit_online = None;
+        self.lighting = None;
         vec![self.device_event_inner(None)]
     }
 
@@ -115,11 +149,24 @@ impl Engine {
         if !self.connected || self.mode == Mode::Native {
             return vec![];
         }
+        let mut out = vec![];
+        if let (Some(orig), Some(cur)) = (self.original, self.lighting.clone()) {
+            let mut want = cur.clone();
+            for (l, k) in want.lights.iter_mut().zip(orig) {
+                l.kind = k;
+            }
+            if want != cur {
+                if let Ok(writes) = settings::lighting_writes(&want, &cur) {
+                    out.extend(writes.into_iter().map(Action::Send));
+                    out.push(Action::Log(format!("restored LED effects {orig:?}")));
+                }
+            }
+            out.push(Action::SaveOriginal(None));
+        }
         self.mode = Mode::Native;
-        vec![
-            Action::Send(status::software_online(false).to_vec()),
-            Action::Log("handing control back to firmware".into()),
-        ]
+        out.push(Action::Send(status::software_online(false).to_vec()));
+        out.push(Action::Log("handing control back to firmware".into()));
+        out
     }
 
     /// Any report on the standard HID interface.
@@ -130,6 +177,7 @@ impl Engine {
                 out.extend(self.enter_vendor(now));
                 out
             }
+            Mode::Vendor if self.resumed_at.is_some_and(|t| now.duration_since(t) < RESUME_GRACE) => vec![],
             // Vendor mode should silence interface 2; if it does not, the
             // firmware fell back (watchdog, unit reboot). Re-assert.
             Mode::Vendor => vec![
@@ -167,10 +215,26 @@ impl Engine {
         if now >= self.next_online_poll {
             out.push(Action::Send(status::ONLINE_REQUEST.to_vec()));
             self.next_online_poll = now + self.cfg.online_poll;
+            // A version query sent while the receiver was still settling can
+            // go unanswered; retry with the presence poll until we have one.
+            if self.receiver_firmware.is_none() {
+                out.push(Action::Send(settings::DONGLE_VERSION_REQUEST.to_vec()));
+            }
+            if self.key_unit_online == Some(true) && self.key_unit_firmware.is_none() {
+                out.push(Action::Send(settings::FIRMWARE_VERSION_REQUEST.to_vec()));
+            }
+            if self.key_unit_online == Some(true) && self.lighting.is_none() {
+                out.push(Action::Send(settings::LIGHTING_REQUEST.to_vec()));
+            }
         }
         if self.key_unit_online == Some(true) && now >= self.next_battery_poll {
             out.push(Action::Send(status::BATTERY_REQUEST.to_vec()));
+            // Re-read lighting on the same slow cadence to catch drift.
+            out.push(Action::Send(settings::LIGHTING_REQUEST.to_vec()));
             self.next_battery_poll = now + self.cfg.battery_poll;
+        }
+        if self.mode == Mode::Vendor && self.key_unit_online == Some(true) && now >= self.next_light_write {
+            out.extend(self.light_writes(now));
         }
         out
     }
@@ -206,6 +270,7 @@ impl Engine {
                     self.key_unit_online = Some(online);
                     out.push(self.device_event());
                     if online {
+                        out.push(Action::Send(settings::LIGHTING_REQUEST.to_vec()));
                         out.push(Action::Send(settings::FIRMWARE_VERSION_REQUEST.to_vec()));
                         out.push(Action::Send(status::BATTERY_REQUEST.to_vec()));
                         self.next_battery_poll = now + self.cfg.battery_poll;
@@ -230,6 +295,15 @@ impl Engine {
                     charging,
                 }));
             }
+        } else if settings::is_lighting_reply(f) {
+            if let Ok(l) = settings::parse_lighting(f) {
+                if self.original.is_none() {
+                    let orig: Pattern = [l.lights[0].kind, l.lights[1].kind, l.lights[2].kind, l.lights[3].kind];
+                    self.original = Some(orig);
+                    out.push(Action::SaveOriginal(Some(orig)));
+                }
+                self.lighting = Some(l);
+            }
         } else if settings::is_dongle_version_reply(f) {
             if let Ok(v) = settings::parse_version(f) {
                 self.receiver_firmware = Some(format!("{}.{}.{}", v.0, v.1, v.2));
@@ -248,7 +322,40 @@ impl Engine {
         out
     }
 
+    fn light_writes(&mut self, now: Instant) -> Vec<Action> {
+        let (Some(want), Some(cur)) = (self.desired, self.lighting.clone()) else {
+            return vec![];
+        };
+        if cur.mode != 2 {
+            if !self.mode_warned {
+                self.mode_warned = true;
+                return vec![Action::Log(format!(
+                    "lighting mode is {} (not Active); leaving LEDs alone",
+                    cur.mode
+                ))];
+            }
+            return vec![];
+        }
+        self.mode_warned = false;
+        let mut next = cur.clone();
+        for (l, k) in next.lights.iter_mut().zip(want) {
+            l.kind = k;
+        }
+        if next == cur {
+            return vec![];
+        }
+        match settings::lighting_writes(&next, &cur) {
+            Ok(writes) => {
+                self.lighting = Some(next);
+                self.next_light_write = now + LIGHT_WRITE_SPACING;
+                writes.into_iter().map(Action::Send).collect()
+            }
+            Err(e) => vec![Action::Log(format!("lighting write refused: {e}"))],
+        }
+    }
+
     fn enter_vendor(&mut self, now: Instant) -> Vec<Action> {
+        self.resumed_at = Some(now);
         self.mode = Mode::Vendor;
         self.idle_since = now;
         self.heartbeats_sent += 1;
@@ -309,6 +416,14 @@ impl Engine {
     pub fn last_input(&self) -> Option<Instant> {
         self.last_input
     }
+    pub fn lights(&self) -> Option<Pattern> {
+        self.lighting
+            .as_ref()
+            .map(|l| [l.lights[0].kind, l.lights[1].kind, l.lights[2].kind, l.lights[3].kind])
+    }
+    pub fn lighting_mode(&self) -> Option<u8> {
+        self.lighting.as_ref().map(|l| l.mode)
+    }
 }
 
 #[cfg(test)]
@@ -341,7 +456,7 @@ mod tests {
             idle_handoff: idle.map(Duration::from_secs),
             ..Config::default()
         };
-        (Engine::new(cfg, t0), t0)
+        (Engine::new(cfg, t0, None), t0)
     }
 
     const ONLINE_ON: [u8; 5] = [0x06, 0x03, 0x0A, 0x11, 0x01];
@@ -355,9 +470,10 @@ mod tests {
         assert!(s.contains(&status::software_online(true).to_vec()));
         assert!(s.contains(&status::HEARTBEAT.to_vec()));
         assert_eq!(e.mode(), Some(Mode::Vendor));
-        // First tick polls presence but does not heartbeat again yet.
+        // First tick polls presence (and retries the unanswered receiver
+        // version query) but does not heartbeat again yet.
         let s = sends(&e.tick(t0 + Duration::from_millis(10)));
-        assert_eq!(s, vec![status::ONLINE_REQUEST.to_vec()]);
+        assert_eq!(s, vec![status::ONLINE_REQUEST.to_vec(), settings::DONGLE_VERSION_REQUEST.to_vec()]);
         let s = sends(&e.tick(t0 + Duration::from_millis(810)));
         assert_eq!(s, vec![status::HEARTBEAT.to_vec()]);
     }
@@ -439,6 +555,78 @@ mod tests {
         assert!(emits(&e.on_frame(&notice, t0)).is_empty());
         assert_eq!(e.battery().unwrap().millivolts, 4111);
         assert_eq!(e.battery().unwrap().charging, Some(true));
+    }
+
+    /// Lighting GET reply from our unit (Phase 0): mode 2, brightness 7,
+    /// effects [breathe, breathe, breathe, solid].
+    const LIGHTING: [u8; 28] = [
+        0x81, 0x0B, 0x88, 0x11, 0, 0, 2, 7, 2, 10, 2, 7, 7, 2, 10, 2, 7, 7, 2, 10, 2, 7, 7, 1, 10, 2, 7, 7,
+    ];
+
+    fn online_with_lighting(lighting: &[u8]) -> (Engine, Instant, Vec<Action>) {
+        let (mut e, t0) = engine(None);
+        e.on_connect(t0);
+        e.on_frame(&ONLINE_ON, t0);
+        let a = e.on_frame(lighting, t0);
+        (e, t0, a)
+    }
+
+    #[test]
+    fn writes_only_changed_led_effects_and_restores_on_shutdown() {
+        let (mut e, t0, a) = online_with_lighting(&LIGHTING);
+        assert!(a.contains(&Action::SaveOriginal(Some([2, 2, 2, 1]))));
+        e.set_pattern([0, 2, 2, 2]);
+        let w = sends(&e.tick(t0 + Duration::from_millis(1)));
+        let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
+        // Key 1 breathe→off and knob solid→breathe: two work-type writes.
+        assert_eq!(w.len(), 2);
+        assert_eq!((w[0][4], w[0][5], w[0][8]), (0x04, 0, 0));
+        assert_eq!((w[1][4], w[1][5], w[1][8 + 15]), (0x04, 3, 2));
+        assert_eq!(e.lights(), Some([0, 2, 2, 2]));
+        // Same pattern again: nothing to write.
+        let again = sends(&e.tick(t0 + Duration::from_secs(1)));
+        assert!(again.iter().all(|f| f[..4] != [0x01, 0x0B, 0x88, 0x04]));
+        let a = e.on_shutdown();
+        let restore: Vec<_> = sends(&a).into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
+        assert_eq!(restore.len(), 2);
+        assert!(a.contains(&Action::SaveOriginal(None)));
+        assert_eq!(sends(&a).last().unwrap(), &status::software_online(false).to_vec());
+    }
+
+    #[test]
+    fn leaves_leds_alone_outside_active_mode() {
+        let mut always_on = LIGHTING;
+        always_on[6] = 1;
+        let (mut e, t0, _) = online_with_lighting(&always_on);
+        e.set_pattern([0, 0, 0, 2]);
+        let a = e.tick(t0 + Duration::from_millis(1));
+        assert!(sends(&a).iter().all(|f| f[..4] != [0x01, 0x0B, 0x88, 0x04]));
+        assert!(a.iter().any(|x| matches!(x, Action::Log(l) if l.contains("not Active"))));
+    }
+
+    #[test]
+    fn saved_original_from_a_crash_wins_over_device_state() {
+        let t0 = Instant::now();
+        let mut e = Engine::new(Config::default(), t0, Some([2, 2, 2, 1]));
+        e.on_connect(t0);
+        e.on_frame(&ONLINE_ON, t0);
+        let mut left_by_crash = LIGHTING;
+        left_by_crash[8] = 0; // key 1 off, as a crashed run left it
+        let a = e.on_frame(&left_by_crash, t0);
+        assert!(!a.iter().any(|x| matches!(x, Action::SaveOriginal(_))));
+        let restore = sends(&e.on_shutdown());
+        assert!(restore.iter().any(|f| f[..6] == [0x01, 0x0B, 0x88, 0x04, 0x04, 0] && f[8] == 2));
+    }
+
+    #[test]
+    fn wake_press_release_is_not_a_fallback() {
+        let (mut e, t0) = engine(Some(300));
+        e.on_connect(t0);
+        e.tick(t0 + Duration::from_secs(300));
+        assert_eq!(e.mode(), Some(Mode::Native));
+        e.on_native_report(t0 + Duration::from_secs(400));
+        // The wake press's release arrives right after resuming.
+        assert!(e.on_native_report(t0 + Duration::from_millis(400_300)).is_empty());
     }
 
     #[test]

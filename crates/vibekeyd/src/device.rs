@@ -6,18 +6,26 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use vibekey_api::Status;
+use std::path::PathBuf;
+
+use vibekey_api::{AgentState, Event, Status};
 use vibekey_hid::{HidApi, InputWatch, Transport};
 
 use crate::engine::{Action, Config, Engine};
 use crate::hub::Hub;
+use crate::lights::{self, Pattern};
 
 const POLL: Duration = Duration::from_millis(20);
 const RETRY: Duration = Duration::from_secs(1);
 const STATUS_EVERY: Duration = Duration::from_millis(500);
 
 pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>) {
-    let mut engine = Engine::new(cfg, Instant::now());
+    let saved = load_original();
+    if let Some(p) = saved {
+        eprintln!("found LED effects {p:?} saved by an unclean shutdown; will restore them on exit");
+    }
+    let mut engine = Engine::new(cfg, Instant::now(), saved);
+    let mut last_agent: Option<AgentState> = None;
     let mut api: Option<HidApi> = None;
     let mut waiting_logged = false;
     publish_status(&hub, &engine, None);
@@ -89,6 +97,16 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>) {
                     break;
                 }
             }
+            let agent = {
+                let mut r = hub.registry.lock().unwrap();
+                r.expire(now);
+                r.aggregate()
+            };
+            if last_agent != Some(agent) {
+                hub.publish(Event::Agent { state: agent });
+                last_agent = Some(agent);
+            }
+            engine.set_pattern(lights::pattern(agent));
             if let Some(w) = watch.as_mut() {
                 match w.saw_activity(Duration::ZERO) {
                     Ok(true) => ok &= execute(engine.on_native_report(now), &mut transport, &hub),
@@ -131,15 +149,59 @@ fn execute(actions: Vec<Action>, transport: &mut Transport, hub: &Hub) -> bool {
                     return false;
                 }
             }
-            Action::Emit(e) => hub.publish(e),
+            Action::Emit(e) => {
+                if matches!(e, Event::Button { pressed: true, .. }) {
+                    // Touching the device counts as having seen finished turns.
+                    hub.registry.lock().unwrap().acknowledge();
+                }
+                hub.publish(e)
+            }
             Action::Log(line) => eprintln!("{line}"),
+            Action::SaveOriginal(p) => save_original(p),
         }
     }
     true
 }
 
+/// `$XDG_STATE_HOME/vibekey/original-lights.json` (default `~/.local/state`).
+fn original_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+    Some(base.join("vibekey").join("original-lights.json"))
+}
+
+fn load_original() -> Option<Pattern> {
+    let text = std::fs::read_to_string(original_path()?).ok()?;
+    let p: Pattern = serde_json::from_str(&text).ok()?;
+    p.iter().all(|k| *k <= 2).then_some(p)
+}
+
+fn save_original(p: Option<Pattern>) {
+    let Some(path) = original_path() else { return };
+    let result = match p {
+        Some(p) => path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| std::fs::write(&path, serde_json::to_string(&p).unwrap())),
+        None => match std::fs::remove_file(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        },
+    };
+    if let Err(e) = result {
+        eprintln!("cannot update {}: {e}", path.display());
+    }
+}
+
 fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>) {
     let ago = |t: Option<Instant>| t.map(|t| t.elapsed().as_millis() as u64);
+    // Take the registry lock once and release it before set_status: two
+    // `lock()` temporaries in one expression would deadlock.
+    let (agent_state, sessions) = {
+        let r = hub.registry.lock().unwrap();
+        (r.aggregate(), r.len())
+    };
     hub.set_status(Status {
         daemon: env!("CARGO_PKG_VERSION").into(),
         connected: e.connected(),
@@ -153,6 +215,10 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>) {
         last_echo_ms_ago: ago(e.last_echo()),
         last_input_ms_ago: ago(e.last_input()),
         subscribers: 0,
+        agent_state: Some(agent_state),
+        sessions,
+        lights: e.lights(),
+        lighting_mode: e.lighting_mode(),
     });
 }
 

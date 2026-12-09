@@ -3,4 +3,6 @@
 pub mod device;
 pub mod engine;
 pub mod hub;
+pub mod lights;
 pub mod server;
+pub mod sessions;

@@ -22,7 +22,7 @@ fn records(name: &str) -> Vec<serde_json::Value> {
 #[test]
 fn heartbeat_capture_decodes_identically_and_yields_expected_events() {
     let t0 = Instant::now();
-    let mut engine = Engine::new(Config { idle_handoff: None, ..Config::default() }, t0);
+    let mut engine = Engine::new(Config { idle_handoff: None, ..Config::default() }, t0, None);
     engine.on_connect(t0);
     let mut events = vec![];
     let mut frames = 0;
@@ -61,7 +61,7 @@ fn heartbeat_capture_decodes_identically_and_yields_expected_events() {
 #[test]
 fn native_capture_has_no_vendor_key_events() {
     let t0 = Instant::now();
-    let mut engine = Engine::new(Config::default(), t0);
+    let mut engine = Engine::new(Config::default(), t0, None);
     engine.on_connect(t0);
     for r in records("2026-12-08-passA-no-heartbeat.jsonl") {
         if r["kind"] != "if3" {

@@ -7,6 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vibekey_api::{Event, Message, Status};
 
+use crate::sessions::Registry;
+
 /// Lines buffered per subscriber before it is considered stuck and dropped.
 const SUBSCRIBER_BACKLOG: usize = 256;
 
@@ -14,6 +16,8 @@ const SUBSCRIBER_BACKLOG: usize = 256;
 pub struct Hub {
     subscribers: Mutex<Vec<SyncSender<String>>>,
     status: Mutex<Status>,
+    /// Agent sessions reported by hooks; read by the device thread.
+    pub registry: Mutex<Registry>,
 }
 
 impl Hub {
@@ -50,6 +54,10 @@ impl Hub {
     pub fn status(&self) -> Status {
         let mut s = self.status.lock().unwrap().clone();
         s.subscribers = self.subscribers.lock().unwrap().len();
+        // Sessions change between device-thread snapshots; read them live.
+        let r = self.registry.lock().unwrap();
+        s.agent_state = Some(r.aggregate());
+        s.sessions = r.len();
         s
     }
 }

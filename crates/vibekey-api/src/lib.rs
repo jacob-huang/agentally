@@ -26,6 +26,51 @@ pub fn socket_path() -> PathBuf {
         .join("vibekeyd.sock")
 }
 
+/// Agent state, most urgent first: the derived `Ord` is the LED priority
+/// (`Waiting < Error < …`), so the minimum across sessions wins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentState {
+    /// An agent needs approval or an answer.
+    Waiting,
+    /// A turn failed.
+    Error,
+    /// Voice key held, recording.
+    Listening,
+    /// Tools running or model generating.
+    Working,
+    /// Turn finished and not yet acknowledged.
+    Done,
+    /// Nothing active.
+    Idle,
+}
+
+impl AgentState {
+    pub const ALL: [AgentState; 6] = [
+        AgentState::Waiting,
+        AgentState::Error,
+        AgentState::Listening,
+        AgentState::Working,
+        AgentState::Done,
+        AgentState::Idle,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AgentState::Waiting => "waiting",
+            AgentState::Error => "error",
+            AgentState::Listening => "listening",
+            AgentState::Working => "working",
+            AgentState::Done => "done",
+            AgentState::Idle => "idle",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<AgentState> {
+        AgentState::ALL.into_iter().find(|a| a.name() == s)
+    }
+}
+
 /// Client → daemon.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -33,6 +78,30 @@ pub enum Request {
     Ping,
     Status,
     Subscribe,
+    /// Create or update one agent session (e.g. from a Claude Code hook).
+    #[serde(rename = "session.update")]
+    SessionUpdate {
+        source: String,
+        id: String,
+        state: AgentState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    /// Forget one session.
+    #[serde(rename = "session.end")]
+    SessionEnd { source: String, id: String },
+    /// List sessions.
+    Sessions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    pub source: String,
+    pub id: String,
+    pub state: AgentState,
+    pub cwd: Option<String>,
+    /// Milliseconds since the last update.
+    pub updated_ms_ago: u64,
 }
 
 /// Daemon → client.
@@ -42,6 +111,9 @@ pub enum Message {
     Pong { protocol: u32, daemon: String },
     Status { status: Status },
     Subscribed,
+    /// Request accepted (session updates).
+    Ok,
+    Sessions { sessions: Vec<SessionInfo> },
     /// `t_ms`: Unix time in milliseconds when the daemon saw the event.
     Event { t_ms: u64, event: Event },
     Error { message: String },
@@ -88,6 +160,8 @@ pub enum Event {
     Knob { delta: i32 },
     /// Battery level or charging state changed.
     Battery { battery: Battery },
+    /// The most urgent state across all sessions changed.
+    Agent { state: AgentState },
     /// Connection, key-unit presence or mode changed.
     Device {
         connected: bool,
@@ -114,6 +188,14 @@ pub struct Status {
     /// Milliseconds since the last button or knob event.
     pub last_input_ms_ago: Option<u64>,
     pub subscribers: usize,
+    /// Most urgent state across sessions.
+    pub agent_state: Option<AgentState>,
+    pub sessions: usize,
+    /// Light effect per LED as last written or read: 0 off, 1 solid, 2 breathing
+    /// (key 1, key 2, key 3, knob).
+    pub lights: Option<[u8; 4]>,
+    /// Global lighting mode: 0 always off, 1 always on, 2 active (work).
+    pub lighting_mode: Option<u8>,
 }
 
 #[cfg(test)]
@@ -135,6 +217,21 @@ mod tests {
             serde_json::to_string(&m).unwrap(),
             r#"{"type":"event","t_ms":1,"event":{"kind":"button","button":"key1","pressed":true}}"#
         );
+        let u: Request = serde_json::from_str(
+            r#"{"cmd":"session.update","source":"claude","id":"s1","state":"waiting"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            u,
+            Request::SessionUpdate {
+                source: "claude".into(),
+                id: "s1".into(),
+                state: AgentState::Waiting,
+                cwd: None
+            }
+        );
+        assert!(AgentState::Waiting < AgentState::Idle);
+        assert_eq!(AgentState::parse("done"), Some(AgentState::Done));
         let k = Event::Knob { delta: -1 };
         assert_eq!(
             serde_json::to_string(&k).unwrap(),
