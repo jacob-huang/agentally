@@ -275,6 +275,15 @@ model = "whisper-1"
 api_key_env = ""
 command = ""
 
+# Fixes for words the speech model keeps getting wrong, applied to every
+# transcript: whole words or phrases, any letter case, longest first. Try
+# adding the word to `prompt` first; it often fixes the spelling at the
+# source. Example:
+#   [voice.replace]
+#   "vibe key d" = "vibekeyd"
+#   "al05" = "AU05"
+[voice.replace]
+
 # ---------------------------------------------------------------------------
 # Agent hooks: event name -> session state
 #

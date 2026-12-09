@@ -174,7 +174,26 @@ Test the service alone:
 | Knob double-tap, repeatedly | Delivery flips type ↔ orca at the gesture; the notification replaces the previous one at once (it queued for seconds before `--replace-id`) |
 
 Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
-+26 dB). Names whisper does not know are best fixed with `voice.prompt`.
++26 dB). Names whisper does not know are best fixed with `voice.prompt`;
+what is still wrong after that goes in `[voice.replace]`.
+
+### small.en or large-v3-turbo (2026-12-09)
+
+The same 80 s recording (three sentences read twice) sent to both models
+on the ser9max (8 threads, CPU only), with the quantised
+`large-v3-turbo-q5_0`:
+
+| | small.en | large-v3-turbo |
+| --- | --- | --- |
+| 6 s of speech | 1.0 s | 6.4 s |
+| 30 s of speech | 2.7 s | 13.3 s |
+| With the default prompt | "vibekey D", "knob tab", "OkaNext" | "Vibe Key D", "knob tab", "ORCA next", and an invented "Thank you." |
+| With "vibekeyd, GitHub, Orca, knob tap, crate" added to the prompt | "vibekeyd", "GitHub", "knob tap", "OrcaNext" | "Vibe Key D", "knob tap", "Orca next", "Thank you." |
+
+large-v3-turbo takes about as long as the speech on this CPU and adds
+words; extending `voice.prompt` gained more than the bigger model. It also
+transcribed a desktop text-to-speech voice in the background that small.en
+ignored. small.en stays the default.
 
 ## Not done yet
 

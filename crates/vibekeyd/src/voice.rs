@@ -313,7 +313,7 @@ fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &
         Stt::Http { url, model, api_key_env } => http_transcribe(&cfg, url, model, api_key_env.as_deref(), &wav)?,
         Stt::Command(cmd) => command_transcribe(&cfg, cmd, &wav)?,
     };
-    let text = clean(&raw);
+    let text = replace_words(&clean(&raw), &cfg.replace);
     eprintln!(
         "voice: {secs:.1} s at {level:.0} dBFS (+{gain:.0} dB) → {} characters in {:.1} s",
         text.chars().count(),
@@ -452,6 +452,40 @@ pub fn wav(pcm: &[i16]) -> Vec<u8> {
 
 /// Tidy a transcript: drop whisper's non-speech tags (`[BLANK_AUDIO]`,
 /// `(music)`, `*coughs*`), join lines, collapse spaces.
+/// Apply `voice.replace`: each phrase matches whole words, ignoring ASCII
+/// letter case; `rules` is longest first, and replaced text is not matched
+/// again.
+pub fn replace_words(text: &str, rules: &[(String, String)]) -> String {
+    if rules.is_empty() {
+        return text.to_owned();
+    }
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    'scan: while i < text.len() {
+        let before = text[..i].chars().next_back();
+        if !word(before) || !text[i..].chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            for (from, to) in rules {
+                let end = i + from.len();
+                if end <= text.len()
+                    && text.is_char_boundary(end)
+                    && text.as_bytes()[i..end].eq_ignore_ascii_case(from.as_bytes())
+                    && !(word(from.chars().next()) && word(before))
+                    && !(word(from.chars().next_back()) && word(text[end..].chars().next()))
+                {
+                    out.push_str(to);
+                    i = end;
+                    continue 'scan;
+                }
+            }
+        }
+        let c = text[i..].chars().next().unwrap();
+        out.push(c);
+        i += c.len_utf8();
+    }
+    out
+}
+
 pub fn clean(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut depth: Option<char> = None;
@@ -645,6 +679,24 @@ mod tests {
         assert_eq!(clean("line one\nline two"), "line one line two");
         assert_eq!(clean("f(x"), "f(x");
         assert_eq!(clean("-ulanzi, vibekey"), "ulanzi, vibekey");
+    }
+
+    #[test]
+    fn replaces_whole_words_any_case_longest_first() {
+        let r = |pairs: &[(&str, &str)]| {
+            let mut v: Vec<(String, String)> = pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+            v.sort_by_key(|(f, _)| std::cmp::Reverse(f.len()));
+            v
+        };
+        let rules = r(&[("vibe key d", "vibekeyd"), ("vibe key", "vibekey"), ("al05", "AU05"), ("test1", "test 1")]);
+        assert_eq!(replace_words("Run Vibe Key D, then vibe key.", &rules), "Run vibekeyd, then vibekey.");
+        assert_eq!(replace_words("AL05 test1", &rules), "AU05 test 1");
+        // Not inside other words.
+        assert_eq!(replace_words("ral05 test12 contest1", &rules), "ral05 test12 contest1");
+        // Replacements are not matched again.
+        assert_eq!(replace_words("a", &r(&[("a", "a a")])), "a a");
+        assert_eq!(replace_words("naïve al05", &rules), "naïve AU05");
+        assert_eq!(replace_words("unchanged", &[]), "unchanged");
         assert_eq!(clean(" - Hello - world"), "Hello - world");
     }
 

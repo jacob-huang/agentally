@@ -168,6 +168,9 @@ pub struct Voice {
     pub trailing_space: bool,
     /// Press Return after the text.
     pub submit: bool,
+    /// Whole-word, case-insensitive fixes applied to every transcript,
+    /// longest phrase first.
+    pub replace: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -309,6 +312,8 @@ struct RawVoice {
     trailing_space: bool,
     submit: bool,
     stt: RawStt,
+    #[serde(default)]
+    replace: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -568,6 +573,18 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
         orca_cli,
         trailing_space: v.trailing_space,
         submit: v.submit,
+        replace: {
+            let mut r: Vec<(String, String)> = Vec::new();
+            for (from, to) in &v.replace {
+                let from = from.trim();
+                if from.is_empty() {
+                    return Err("voice.replace: empty phrase".into());
+                }
+                r.push((from.to_owned(), to.clone()));
+            }
+            r.sort_by_key(|(f, _)| std::cmp::Reverse(f.chars().count()));
+            r
+        },
     })
 }
 
