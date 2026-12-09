@@ -149,7 +149,9 @@ it on several controls, or write it inline in a binding.
 | `{ wait_ms = 300 }` | Pause, 1-10000 ms |
 
 At most 64 steps and 10 s of waits per macro: actions run one at a time,
-so a long macro delays the next key press. Macros cannot contain voice or
+so a long macro delays the next key press. On knob turns every detent runs
+the whole macro and they queue, so keep waits out of macros bound there.
+Macros cannot contain voice or
 other macros. The step list is olanzi's macro model without app switching
 (use a `command` step, e.g. `wmctrl -a Firefox`).
 

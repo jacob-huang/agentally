@@ -119,6 +119,11 @@ pub struct Engine {
     /// something else (Ulanzi Studio on another computer) changed it, and
     /// that becomes the setting to restore.
     left_behind: Option<([u8; 4], [u8; 4])>,
+    /// Every (effect, work time) this run has written to each LED. A value
+    /// read after a reconnect that is one of these is ours (a write that
+    /// landed after our last read, or one we thought lost), never the
+    /// user's.
+    written: [Vec<(u8, u8)>; 4],
 }
 
 impl Engine {
@@ -157,6 +162,7 @@ impl Engine {
             wake: None,
             wake_open: false,
             left_behind: None,
+            written: Default::default(),
         }
     }
 
@@ -210,10 +216,15 @@ impl Engine {
         self.cfg.untested_firmware = allow;
     }
 
-    /// Whether LED writes are allowed: the key unit's firmware is known and
-    /// tested, or untested firmware is allowed.
+    /// Whether the key unit's firmware is one we tested; `None` until read.
     pub fn firmware_tested(&self) -> Option<bool> {
         self.key_unit_firmware.as_deref().map(|v| vibekey_api::TESTED_FIRMWARE.contains(&v))
+    }
+
+    /// LED writes are allowed on tested firmware, or on any (even unread)
+    /// firmware when `untested_firmware` is set.
+    fn leds_allowed(&self) -> bool {
+        self.cfg.untested_firmware || self.firmware_tested() == Some(true)
     }
 
     pub fn set_idle_handoff(&mut self, d: Option<Duration>) {
@@ -265,7 +276,13 @@ impl Engine {
         self.stopped = true;
         let was_vendor = self.mode == Mode::Vendor;
         let mut out = vec![];
-        if let (Some(orig), Some(cur)) = (self.original, self.lighting.clone()) {
+        let leds_allowed = self.leds_allowed();
+        if !leds_allowed && self.original.is_some() {
+            // Untested firmware: we wrote nothing; keep any saved original
+            // for a later run that is allowed to restore it.
+            out.push(Action::Log("untested key unit firmware: leaving LEDs as they are".into()));
+        }
+        if let (true, Some(orig), Some(cur)) = (leds_allowed, self.original, self.lighting.clone()) {
             let mut want = cur.clone();
             for (i, l) in want.lights.iter_mut().enumerate() {
                 l.kind = orig.kinds[i];
@@ -495,16 +512,23 @@ impl Engine {
             if let Ok(l) = settings::parse_lighting(f) {
                 let kinds = [l.lights[0].kind, l.lights[1].kind, l.lights[2].kind, l.lights[3].kind];
                 let work = [l.lights[0].work_time, l.lights[1].work_time, l.lights[2].work_time, l.lights[3].work_time];
-                // First read after a reconnect: a record that is not what we
-                // left was changed elsewhere; restore that one on exit.
-                let changed_elsewhere = self.left_behind.take().is_some_and(|left| left != (kinds, work));
-                if changed_elsewhere && self.original.is_some() {
+                // First read after a reconnect: an LED that differs from what
+                // we left, with a value we never wrote, was changed elsewhere
+                // (Ulanzi Studio on another computer). Adopt it, field by
+                // field, as the setting to restore on exit; keep the rest.
+                let left = self.left_behind.take();
+                let adopted = match (left, self.original) {
+                    (Some(left), Some(o)) => self.changed_elsewhere(left, kinds, work, o),
+                    _ => None,
+                };
+                if let Some(o) = adopted {
                     out.push(Action::Log(format!(
-                        "LED settings changed while away (Ulanzi Studio?): restoring {kinds:?} on exit"
+                        "LED settings changed while away (Ulanzi Studio?): restoring {:?} on exit",
+                        o.kinds
                     )));
                 }
                 let updated = match self.original {
-                    _ if changed_elsewhere => Some(Original { kinds, work_times: Some(work) }),
+                    _ if adopted.is_some() => adopted,
                     None => Some(Original { kinds, work_times: Some(work) }),
                     Some(o) if o.work_times.is_none() => Some(Original { work_times: Some(work), ..o }),
                     Some(_) => None,
@@ -542,6 +566,31 @@ impl Engine {
         out
     }
 
+    /// The original with each LED field that changed while away, if any.
+    /// A read value counts only if it differs from what we left there and
+    /// is not something this run wrote; steady work time (ours) never counts.
+    fn changed_elsewhere(&self, left: ([u8; 4], [u8; 4]), kinds: [u8; 4], work: [u8; 4], o: Original) -> Option<Original> {
+        let mut next = o;
+        let mut next_work = o.work_times.unwrap_or(work);
+        let mut any = false;
+        for i in 0..4 {
+            let ours = self.written[i].contains(&(kinds[i], work[i]));
+            if ours || (kinds[i], work[i]) == (left.0[i], left.1[i]) {
+                continue;
+            }
+            if kinds[i] != left.0[i] && kinds[i] != next.kinds[i] {
+                next.kinds[i] = kinds[i];
+                any = true;
+            }
+            if work[i] != left.1[i] && work[i] != WORK_TIME_STEADY && work[i] != next_work[i] {
+                next_work[i] = work[i];
+                any = true;
+            }
+        }
+        next.work_times = Some(next_work);
+        any.then_some(next)
+    }
+
     fn light_writes(&mut self, now: Instant) -> Vec<Action> {
         let Some(cur) = self.lighting.clone() else {
             return vec![];
@@ -550,9 +599,10 @@ impl Engine {
             return vec![];
         };
         match self.firmware_tested() {
+            _ if self.cfg.untested_firmware => {}
             // Version not read yet (it is asked for when the unit comes online).
             None => return vec![],
-            Some(false) if !self.cfg.untested_firmware => {
+            Some(false) => {
                 if !self.firmware_warned {
                     self.firmware_warned = true;
                     return vec![Action::Log(format!(
@@ -599,6 +649,11 @@ impl Engine {
                 for (i, (n, c)) in next.lights.iter().zip(cur.lights.iter()).enumerate() {
                     if n.kind != OFF && n.kind == c.kind && (relight || n.work_time != c.work_time) {
                         writes.push(settings::lighting_write_frame(&next, 0x04, i as u8));
+                    }
+                }
+                for (i, l) in next.lights.iter().enumerate() {
+                    if !self.written[i].contains(&(l.kind, l.work_time)) {
+                        self.written[i].push((l.kind, l.work_time));
                     }
                 }
                 self.lighting = Some(next);
@@ -1086,6 +1141,61 @@ mod tests {
         e.tick(t0 + Duration::from_secs(300));
         let a = e.on_native_reports(&[hex("03 00 00 29 00 00 00 00 00")], t0 + Duration::from_secs(400));
         assert!(emits(&a).iter().all(|x| !matches!(x, Event::Button { .. })));
+    }
+
+    /// A lighting reply with the given effects and work times.
+    fn lighting_reply(kinds: [u8; 4], work: [u8; 4]) -> [u8; 28] {
+        let mut r = LIGHTING;
+        for i in 0..4 {
+            r[8 + 5 * i] = kinds[i];
+            r[9 + 5 * i] = work[i];
+        }
+        r
+    }
+
+    #[test]
+    fn partial_change_elsewhere_adopts_only_that_led() {
+        let (mut e, t0) = engine(None);
+        e.on_connect(t0);
+        e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
+        e.on_frame(&LIGHTING, t0); // user's own: [2, 2, 2, 1], work 10
+        e.set_pattern([0, 2, 2, 2]);
+        e.set_steady(true);
+        let w = e.tick(t0 + Duration::from_millis(1)); // ours: [0, 2, 2, 2], lit LEDs at 255
+        assert!(sends(&w).iter().any(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]));
+        e.on_disconnect();
+        // Studio elsewhere changed only key 1 to solid; the rest still show our pattern.
+        e.on_connect(t0 + Duration::from_secs(10));
+        e.on_frame(&ONLINE_ON, t0 + Duration::from_secs(10));
+        e.on_frame(&FW_TESTED, t0 + Duration::from_secs(10));
+        e.on_frame(&lighting_reply([1, 2, 2, 2], [10, 255, 255, 255]), t0 + Duration::from_secs(10));
+        let o = e.original.unwrap();
+        assert_eq!(o.kinds, [1, 2, 2, 1], "only key 1 adopted; knob keeps the user's solid");
+        assert_eq!(o.work_times, Some([10; 4]), "our steady 255 never becomes the original");
+    }
+
+    #[test]
+    fn a_write_that_landed_unseen_is_not_taken_for_a_change() {
+        let (mut e, t0) = engine(None);
+        e.on_connect(t0);
+        e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
+        e.on_frame(&LIGHTING, t0);
+        e.set_pattern([0, 1, 0, 1]); // done-like, not steady
+        e.tick(t0 + Duration::from_millis(1));
+        e.set_pattern([0, 0, 0, 2]);
+        let w = e.tick(t0 + Duration::from_secs(1)); // we think this is on the LEDs
+        assert!(sends(&w).iter().any(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]));
+        assert_eq!(e.lighting.as_ref().unwrap().lights.map(|l| l.kind), [0, 0, 0, 2]);
+        e.on_disconnect();
+        // ...but only the first pattern landed.
+        e.on_connect(t0 + Duration::from_secs(10));
+        e.on_frame(&ONLINE_ON, t0 + Duration::from_secs(10));
+        e.on_frame(&FW_TESTED, t0 + Duration::from_secs(10));
+        let a = e.on_frame(&lighting_reply([0, 1, 0, 1], [10; 4]), t0 + Duration::from_secs(10));
+        assert!(!a.iter().any(|x| matches!(x, Action::SaveOriginal(_))));
+        assert_eq!(e.original.unwrap().kinds, [2, 2, 2, 1]);
     }
 
     #[test]

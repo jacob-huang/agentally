@@ -34,7 +34,13 @@ st=$(vibekey status 2>&1)
 echo "device"
 echo "$st" | grep -q "receiver *connected" && pass "receiver connected" || fail "receiver not connected"
 echo "$st" | grep -q "key unit *online" && pass "key unit online" || fail "key unit offline (press a key to wake it)"
-echo "$st" | grep -q "vendor mode" && pass "vendor mode" || fail "not in vendor mode"
+if echo "$st" | grep -q "vendor mode"; then
+    pass "vendor mode"
+elif echo "$st" | grep -q "handed back to firmware"; then
+    note "handed back to the firmware after idle (normal); press a key, then re-run for the full check"
+else
+    fail "not in vendor mode"
+fi
 echo "$st" | grep -E "^battery" | sed 's/^/  --    /'
 if echo "$st" | grep -q "input devices *held"; then
     pass "input devices held"
@@ -52,11 +58,14 @@ fi
 
 echo "orca"
 jl=$(journalctl --user -u vibekeyd --since "$since" --no-pager 2>/dev/null)
-if echo "$jl" | grep -q "orca: cannot read agent states"; then
-    note "polling failed: $(echo "$jl" | grep 'orca: cannot read' | tail -1 | sed 's/.*(\(.*\)); retrying.*/\1/')"
+last_orca=$(echo "$jl" | grep -E "orca: (cannot read agent states|polling agent states again|no Orca CLI known)" | tail -1)
+if echo "$last_orca" | grep -q "no Orca CLI known"; then
+    note "no Orca CLI known: set orca.cli, or open a Claude Code session in Orca"
+elif echo "$last_orca" | grep -q "cannot read agent states"; then
+    note "polling failed: $(echo "$last_orca" | sed 's/.*(\(.*\)); retrying.*/\1/')"
     note "(expected if Orca is not running)"
 else
-    n=$(vibekey sessions 2>/dev/null | grep -c "orca/")
+    n=$(vibekey sessions 2>/dev/null | awk '$2 == "orca"' | wc -l)
     if [ "$n" -gt 0 ]; then
         pass "polling; $n agent(s) from Orca"
     else

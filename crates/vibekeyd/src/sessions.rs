@@ -62,11 +62,14 @@ pub struct Registry {
     /// The most urgent terminal at that pick; a different one on top at the
     /// next tap has turned up since.
     top_at_pick: Option<String>,
+    /// Terminals already shown in this round of taps; the list reorders as
+    /// agents work, so stepping by position could skip one forever.
+    visited: Vec<String>,
 }
 
 impl Registry {
     pub fn new(timeouts: Timeouts) -> Registry {
-        Registry { sessions: HashMap::new(), timeouts, selected: None, top_at_pick: None }
+        Registry { sessions: HashMap::new(), timeouts, selected: None, top_at_pick: None, visited: Vec::new() }
     }
 
     /// Returns the previous state (`None` for a new session).
@@ -185,11 +188,26 @@ impl Registry {
         };
         let handle = |i: usize| list[i].0.orca.as_ref().unwrap().handle.clone();
         let new_top = list.first().map(|_| handle(0)) != self.top_at_pick;
+        let mut new_round = false;
         let i = match current {
             // Something new needs you more than the agent you are on.
-            Some(p) if p > 0 && new_top && list[0].0.state < list[p].0.state => 0,
-            Some(p) => (p + 1) % list.len(),
-            None => 0,
+            Some(p) if p > 0 && new_top && list[0].0.state < list[p].0.state => {
+                new_round = true;
+                0
+            }
+            // The most urgent agent not yet shown this round; once all have
+            // been, start a new round (skipping the one in front).
+            Some(p) => match (0..list.len()).find(|&i| !self.visited.contains(&handle(i))) {
+                Some(i) => i,
+                None => {
+                    new_round = true;
+                    usize::from(p == 0 && list.len() > 1)
+                }
+            },
+            None => {
+                new_round = true;
+                0
+            }
         };
         let (s, label) = list.get(i)?;
         let t = Target {
@@ -199,7 +217,12 @@ impl Registry {
             index: i + 1,
             of: list.len(),
         };
-        self.top_at_pick = Some(handle(0));
+        let top = handle(0);
+        if new_round {
+            self.visited.clear();
+        }
+        self.top_at_pick = Some(top);
+        self.visited.push(t.terminal.handle.clone());
         self.selected = Some((t.terminal.handle.clone(), now));
         Some(t)
     }
@@ -329,13 +352,19 @@ mod tests {
         // A more urgent agent turns up: the next tap goes there first.
         r.update("claude", "a", Waiting, Some("/p/alpha".into()), s(215));
         assert_eq!(pick(&mut r, 220).unwrap().0, "ta");
+        // Reordering between taps (an agent runs a tool) does not skip anyone.
+        r.update("claude", "c", Working, None, s(221)); // c is now the newest working agent
+        assert_eq!(pick(&mut r, 222).unwrap().0, "tb");
+        r.update("orca", "b", Waiting, Some("/p/beta/".into()), s(223)); // b moves up again
+        assert_eq!(pick(&mut r, 224).unwrap().0, "tc");
         // After `select` without a tap, start over at the most urgent.
         r.set_timeouts(Timeouts { select: Duration::from_secs(60), ..Timeouts::default() });
-        assert_eq!(pick(&mut r, 300).unwrap().0, "ta");
-        assert_eq!(r.orca_target(s(359)).unwrap().handle, "ta");
-        r.update("claude", "a", Done, Some("/p/alpha".into()), s(360));
-        // After `select` the usual rule (waiting first) applies again.
-        assert_eq!(r.orca_target(s(361)).unwrap().handle, "tb");
+        assert_eq!(pick(&mut r, 300).unwrap().0, "tb"); // b waiting, newest
+        r.update("orca", "b", Done, Some("/p/beta/".into()), s(301));
+        // The pick stays the dictation target while current, even once done...
+        assert_eq!(r.orca_target(s(359)).unwrap().handle, "tb");
+        // ...and after `select` the usual rule (waiting first) applies again.
+        assert_eq!(r.orca_target(s(361)).unwrap().handle, "ta");
     }
 
     #[test]

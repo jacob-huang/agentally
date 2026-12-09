@@ -368,7 +368,7 @@ fn print_status(s: &Status) {
     let or = |v: &Option<String>| v.clone().unwrap_or_else(|| "?".into());
     println!("receiver          connected, serial {}, firmware {}", or(&s.serial), or(&s.receiver_firmware));
     let untested = match s.key_unit_firmware.as_deref() {
-        Some(v) if !TESTED_FIRMWARE.contains(&v) => " (untested: LEDs left alone unless device.untested_firmware)",
+        Some(v) if !TESTED_FIRMWARE.contains(&v) => " (untested; LEDs driven only with device.untested_firmware = true)",
         _ => "",
     };
     println!("key unit          {}, firmware {}{untested}", online(s.key_unit_online), or(&s.key_unit_firmware));
