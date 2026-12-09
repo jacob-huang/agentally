@@ -195,6 +195,25 @@ words; extending `voice.prompt` gained more than the bigger model. It also
 transcribed a desktop text-to-speech voice in the background that small.en
 ignored. small.en stays the default.
 
+### Parakeet TDT v3 (2026-12-09)
+
+NVIDIA's Parakeet TDT 0.6B v3 (the model behind Orca's built-in dictation)
+runs with whisper.cpp's `parakeet-cli` and `ggml-parakeet-tdt-0.6b-v3-q8_0.bin`
+from `ggml-org/parakeet-GGUF` (Orca's own GGUF does not load: "bad magic").
+Same recordings, timings include loading the model on every run:
+
+| | Parakeet TDT v3 | small.en + extended prompt |
+| --- | --- | --- |
+| 6 s of speech | 0.6 s, "In the LiveKey D, create…" | 1.1 s, "Create and push the branch to GitHub." |
+| 30 s of speech | 1.7 s, "Olen Z vibe key AU05 WiPKey test one… WiPey D… knob tab to Oka Next" | 2.7 s, "Ulanzi Vibe Key AU05, vibekey, test1… vibekeyd… knob tap to OrcaNext" |
+| 80 s of speech | 4.8 s, no punctuation, "AU zero five", "T O M L" | 4.8 s, punctuated, "AU05" |
+
+Parakeet is faster but takes no prompt, so product names come out
+differently wrong in every take, too varied for `[voice.replace]`. For
+dictation full of tool and project names small.en with `voice.prompt`
+wins. It would be used through `[voice.stt] backend = "command"` with
+`parakeet-cli -m … -t 8 -np -f "$VIBEKEY_WAV"`.
+
 ## Not done yet
 
 - macOS capture (Phase 5).
