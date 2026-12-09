@@ -204,6 +204,10 @@ writing from Linux):
 - LED 0 (key 1) ignores effect writes from the host while the heartbeat
   runs: never lit for solid or breathing at work time 10 or 255 (OURS,
   2026-12-09). It breathed under Studio from its stored record.
+  Hooks mode 1 (`01 0b 89 04 01`, Studio's Agent Sync) does not change
+  that: with it set, key 1 stayed dark for solid and breathing (OURS,
+  2026-12-09). Write ack is `81 0b 89 10 <value>`; the GET still replies
+  empty. Restored to 0 afterwards.
 - **Stuck lights again** (2026-12-09): after the USB hub carrying the
   receiver lost power overnight (key unit on battery), no LED lit at all
   although writes were acknowledged and read back correctly. Power-cycling
@@ -256,6 +260,6 @@ on and by effect (off, solid, breathing), brightness and timing.
 | Noise reduction | `01 01 90 04 <level> 40 06 e8 03` | halokey read-back verified |
 | Standby delay | `01 01 2c 02 <u32le>` | vibekey-elements |
 | Sleep delay | `01 01 42 02 <u32le>` | vibekey-elements |
-| Hooks mode | `01 0b 89 04 <0/1>` | save and restore original value |
+| Hooks mode | `01 0b 89 04 <0/1>` | exercised 2026-12-09: acked `81 0b 89 10 <v>`, no visible effect on key 1; restored to 0 |
 | Reboot | `01 01 0c 00` | vibekey-elements |
 | Firmware (`0x1E`/`0x1F`), image (`0x15`) | - | never send |
