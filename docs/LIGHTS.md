@@ -158,6 +158,11 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   `~/.local/state`) and puts them back when it stops, including when it was
   handed back. If it crashed, the next start restores from that file. Our
   unit's originals: key 1–3 breathing, knob solid, work time 10 on all four.
+  When the receiver comes back after an unplug, the daemon compares the
+  record with what it last wrote: the same means its own pattern was left
+  on the LEDs and your saved settings stay; anything else means you changed
+  the lighting elsewhere (Ulanzi Studio on a Mac), and that becomes what is
+  restored on exit.
 - **Stuck lights.** Once the unit showed no light at all, even in Always On at
   full brightness, while every write was acknowledged. Unplugging the USB-C
   cable and power-cycling the key unit fixed it. The read-back cannot detect

@@ -110,6 +110,11 @@ pub struct Engine {
     /// reports within `RESUME_GRACE` may still name it (a combo's key
     /// report follows its modifier report).
     wake_open: bool,
+    /// LED effects and work times as we last knew them when the receiver
+    /// went away. If the record reads differently after reconnecting,
+    /// something else (Ulanzi Studio on another computer) changed it, and
+    /// that becomes the setting to restore.
+    left_behind: Option<([u8; 4], [u8; 4])>,
 }
 
 impl Engine {
@@ -146,6 +151,7 @@ impl Engine {
             keys_read_at: None,
             wake: None,
             wake_open: false,
+            left_behind: None,
         }
     }
 
@@ -225,7 +231,9 @@ impl Engine {
         }
         self.connected = false;
         self.key_unit_online = None;
-        self.lighting = None;
+        if let Some(l) = self.lighting.take() {
+            self.left_behind = Some((l.lights.map(|x| x.kind), l.lights.map(|x| x.work_time)));
+        }
         // Another receiver or unit may come next.
         self.keys = Default::default();
         self.keys_read_at = None;
@@ -469,7 +477,16 @@ impl Engine {
             if let Ok(l) = settings::parse_lighting(f) {
                 let kinds = [l.lights[0].kind, l.lights[1].kind, l.lights[2].kind, l.lights[3].kind];
                 let work = [l.lights[0].work_time, l.lights[1].work_time, l.lights[2].work_time, l.lights[3].work_time];
+                // First read after a reconnect: a record that is not what we
+                // left was changed elsewhere; restore that one on exit.
+                let changed_elsewhere = self.left_behind.take().is_some_and(|left| left != (kinds, work));
+                if changed_elsewhere && self.original.is_some() {
+                    out.push(Action::Log(format!(
+                        "LED settings changed while away (Ulanzi Studio?): restoring {kinds:?} on exit"
+                    )));
+                }
                 let updated = match self.original {
+                    _ if changed_elsewhere => Some(Original { kinds, work_times: Some(work) }),
                     None => Some(Original { kinds, work_times: Some(work) }),
                     Some(o) if o.work_times.is_none() => Some(Original { work_times: Some(work), ..o }),
                     Some(_) => None,
@@ -1027,6 +1044,46 @@ mod tests {
         e.tick(t0 + Duration::from_secs(300));
         let a = e.on_native_reports(&[hex("03 00 00 29 00 00 00 00 00")], t0 + Duration::from_secs(400));
         assert!(emits(&a).iter().all(|x| !matches!(x, Event::Button { .. })));
+    }
+
+    #[test]
+    fn led_settings_changed_elsewhere_become_the_ones_restored() {
+        let (mut e, t0) = engine(None);
+        e.on_connect(t0);
+        e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&LIGHTING, t0); // user's own: breathing, breathing, breathing, solid
+        e.set_pattern([0, 2, 2, 2]);
+        e.tick(t0 + Duration::from_millis(1)); // our pattern written
+        let ours = e.lighting.clone().unwrap();
+
+        // Unplugged and back with our pattern still on the LEDs: keep the original.
+        e.on_disconnect();
+        e.on_connect(t0 + Duration::from_secs(10));
+        e.on_frame(&ONLINE_ON, t0 + Duration::from_secs(10));
+        let mut reply = LIGHTING;
+        for (i, l) in ours.lights.iter().enumerate() {
+            reply[8 + 5 * i] = l.kind;
+            reply[9 + 5 * i] = l.work_time;
+        }
+        let a = e.on_frame(&reply, t0 + Duration::from_secs(10));
+        assert!(!a.iter().any(|x| matches!(x, Action::SaveOriginal(_))));
+        assert_eq!(e.original.unwrap().kinds, [2, 2, 2, 1]);
+
+        // Unplugged, Studio sets every LED solid, back again: adopt that.
+        e.on_disconnect();
+        e.on_connect(t0 + Duration::from_secs(20));
+        e.on_frame(&ONLINE_ON, t0 + Duration::from_secs(20));
+        let mut studio = LIGHTING;
+        for i in 0..4 {
+            studio[8 + 5 * i] = 1;
+        }
+        let a = e.on_frame(&studio, t0 + Duration::from_secs(20));
+        assert!(a.contains(&Action::SaveOriginal(Some(Original { kinds: [1, 1, 1, 1], work_times: Some([10; 4]) }))));
+        // Later reads (our own writes) do not replace it again.
+        e.set_pattern([0, 2, 2, 2]);
+        e.tick(t0 + Duration::from_secs(21));
+        e.on_frame(&reply, t0 + Duration::from_secs(25));
+        assert_eq!(e.original.unwrap().kinds, [1, 1, 1, 1]);
     }
 
     #[test]
