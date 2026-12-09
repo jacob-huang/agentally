@@ -106,6 +106,10 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 hub.registry.lock().unwrap().end(&source, &id);
                 Message::Ok
             }
+            Ok(Request::Focus { app, names }) => {
+                hub.set_focus(&app, &names);
+                Message::Ok
+            }
             Ok(Request::KeysRefresh) => {
                 hub.keys_refresh.store(true, std::sync::atomic::Ordering::Relaxed);
                 Message::Ok

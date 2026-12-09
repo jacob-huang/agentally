@@ -188,7 +188,7 @@ Each phase ends with something that runs. Linux comes first because raw HID acce
 | Bad write to device memory | Wrong bindings, or worse | Back up the table before every write, read back, roll back on mismatch; never touch firmware frames |
 | macOS permissions and signing | Input Monitoring and Accessibility prompts; unsigned builds are awkward | Ship as a signed app bundle hosting the daemon; document the two prompts |
 | Ulanzi Studio running at the same time | It takes the device's replies and re-pushes its own profile on connect | Detect Studio and stop with a clear message |
-| Wayland restrictions | No global focus tracking for per-app profiles | Use uinput for injection; drive profile switching from Claude Code and Orca state instead of window focus |
+| Wayland restrictions | No global focus tracking for per-app profiles | Use uinput for injection; a small GNOME Shell extension reports the focused app to vibekeyd (done 2026-12-09), `vibekey focus` for other desktops |
 | Borrowed code is pre-alpha | Bugs in the foundation | Phase 0 go or no-go; the codec is small enough to rewrite from the notes |
 
 ### Legal note

@@ -265,11 +265,43 @@ with `orca_next`. `vibekey sessions` lists polled agents as `orca/…`.
 When Orca is not running the poll fails; vibekeyd logs it once and tries
 again every 30 s.
 
+## Per-application profiles
+
+A profile changes some bindings while a given application has the focus:
+
+    [profiles.browser]
+    match = ["firefox", "org.mozilla.firefox", "google-chrome"]
+    [profiles.browser.bindings.knob]
+    left = "Ctrl+Shift+Tab"
+    right = "Ctrl+Tab"
+
+    [profiles.terminal]
+    match = ["org.gnome.Ptyxis", "kitty"]
+    [profiles.terminal.bindings.key3]
+    double = "Ctrl+C"
+
+- **Overrides, not replacements.** A profile's bindings are laid over
+  `[bindings]`; every gesture it leaves out keeps its usual binding.
+  Bindings take the same values as in `[bindings]`, macros included.
+- **Matching.** `match` lists application ids or window classes; letter case
+  and a trailing `.desktop` are ignored. Profiles are tried in name order and
+  the first match wins. No match: the usual bindings.
+- **Who reports the focus.** On GNOME, the extension in
+  `packaging/gnome-shell/` (install with `packaging/gnome-shell/install.sh`,
+  then log out and back in once). It sends the window class, application id
+  and sandboxed app id of the focused window, never its title, to
+  vibekeyd's socket, and re-sends it every minute so a restarted daemon
+  catches up. On other desktops call `vibekey focus <app> [--name <other>]`
+  from a window-manager hook; `vibekey focus` alone means no application.
+- **Finding the names.** `vibekey status` shows the focused application
+  (`bindings ... (focus: firefox)`), and `vibekey monitor` prints each change.
+  The extra names (application id and so on) are matched too; the window
+  class is the one shown.
+
 ## Not configurable yet
 
-- Profiles or layers (for example a different knob mapping per application,
-  or olanzi-style momentary layers). `vibekeyd --config PATH` selects
-  another whole file.
+- Layers (olanzi-style momentary layers), and profiles chosen by anything
+  other than the focused application (per-application profiles: above).
 - App-switch macro steps that wait until the app is in front, and
   olanzi's QMK-style macro text form.
 - Repeat counts (olanzi's "burst" output).

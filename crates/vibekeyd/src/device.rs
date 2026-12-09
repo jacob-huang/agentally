@@ -682,6 +682,8 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         // Filled in live by Hub::status.
         voice_deliver: None,
         voice_deliver_switched: false,
+        focus_app: None,
+        profile: None,
         key_table: key_slots(e.key_table()),
         key_table_age_ms: ago(e.key_table_read_at()),
         input_grabbed: controls.grabbed,

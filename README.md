@@ -22,6 +22,9 @@ planned. Unaffiliated with Ulanzi; see [Licence and notices](#licence-and-notice
   turns with and without the knob pressed, shortcuts, commands and macros, all
   from one TOML file that reloads live ([docs/CONFIG.md](docs/CONFIG.md)). The
   on-device key table is read, never written.
+- **Per-application profiles.** Different bindings while a given app has
+  the focus, e.g. the knob switches browser tabs in Firefox and scrolls
+  elsewhere; a small GNOME Shell extension reports the focused app.
 - **Plays nice with the firmware.** After 5 idle minutes the keys go back to
   the firmware so the key unit can sleep; the next press wakes vibekey and
   still counts. Stopping the daemon restores your own LED settings.
@@ -48,6 +51,7 @@ Needs Rust (cargo), and for voice input git, cmake and a C++ compiler.
     packaging/linux/whisper-setup.sh   # local speech-to-text server for voice input
     vibekey hooks install              # Claude Code hooks → LEDs (`vibekey hooks uninstall` removes them)
     packaging/linux/check.sh           # read-only checks: service, udev, device, keys, voice
+    packaging/gnome-shell/install.sh   # optional: per-application profiles on GNOME (log out and in once)
 
 The udev rule gives your desktop session access to the receiver, its input
 devices and `/dev/uinput`. Quit Ulanzi Studio on the same machine first; it

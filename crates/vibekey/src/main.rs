@@ -65,6 +65,17 @@ enum Cmd {
         #[arg(long)]
         refresh: bool,
     },
+    /// Tell the daemon which application has the focus, for `[profiles]`.
+    /// The GNOME Shell extension does this by itself; use this on other
+    /// desktops (from a window-manager hook) or to try a profile.
+    /// No argument: no application (base bindings).
+    Focus {
+        /// Application id or window class, e.g. `firefox`.
+        app: Option<String>,
+        /// More names to match profiles against.
+        #[arg(long = "name")]
+        names: Vec<String>,
+    },
     /// Voice input settings at runtime.
     Voice {
         #[command(subcommand)]
@@ -197,6 +208,16 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         Cmd::Hook { .. } => unreachable!("handled in main"),
         Cmd::Config { action } => config_cmd(action)?,
         Cmd::Keys { refresh } => keys_cmd(path, refresh)?,
+        Cmd::Focus { app, names } => {
+            match simple(path, &Request::Focus { app: app.unwrap_or_default(), names })? {
+                Message::Ok => {}
+                Message::Error { message } => return Err(message),
+                other => return Err(format!("unexpected reply {other:?}")),
+            }
+            if let Message::Status { status } = simple(path, &Request::Status)? {
+                println!("{}", profile_line(&status));
+            }
+        }
         Cmd::Voice { action: VoiceAction::Deliver { mode } } => {
             if let Some(mode) = mode {
                 match simple(path, &Request::VoiceDeliver { mode })? {
@@ -319,6 +340,11 @@ fn describe(e: &Event) -> String {
         Event::Agent { state } => format!("agent state → {}", state.name()),
         Event::Gesture { control, gesture } => format!("gesture {} {}", control.name(), gesture.name()),
         Event::VoiceDeliver { mode } => format!("voice delivery → {mode}"),
+        Event::Profile { name, app } => format!(
+            "bindings → {} (focus: {})",
+            name.as_deref().map_or("base".to_owned(), |p| format!("profile {p}")),
+            app.as_deref().unwrap_or("none")
+        ),
         Event::Voice { state, detail } => match detail {
             Some(d) => format!("voice {}: {d}", state.name()),
             None => format!("voice {}", state.name()),
@@ -422,6 +448,9 @@ fn print_status(s: &Status) {
     if let Some(d) = &s.voice_deliver {
         println!("voice delivery    {d}{}", if s.voice_deliver_switched { " (switched at runtime)" } else { "" });
     }
+    if s.focus_app.is_some() || s.profile.is_some() {
+        println!("{}", profile_line(s));
+    }
     if let Some(e) = &s.voice_error {
         println!("voice input       last attempt failed: {e}");
     }
@@ -464,6 +493,14 @@ fn config_cmd(action: ConfigAction) -> Result<(), String> {
         },
     }
     Ok(())
+}
+
+fn profile_line(s: &Status) -> String {
+    format!(
+        "bindings          {} (focus: {})",
+        s.profile.as_deref().map_or("base".to_owned(), |p| format!("profile {p}")),
+        s.focus_app.as_deref().unwrap_or("none")
+    )
 }
 
 fn keys_cmd(path: &std::path::PathBuf, refresh: bool) -> Result<(), String> {

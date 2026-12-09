@@ -102,6 +102,14 @@ pub enum Request {
     /// Read the on-device key table again.
     #[serde(rename = "keys.refresh")]
     KeysRefresh,
+    /// The focused application changed (from the GNOME Shell extension or
+    /// `vibekey focus`). `app` is its id or window class; `names` are more
+    /// names to match profiles against (e.g. both). Empty `app`: none.
+    Focus {
+        app: String,
+        #[serde(default)]
+        names: Vec<String>,
+    },
     /// A raw agent hook event; the daemon maps it to a session state using
     /// the `[hooks.<agent>]` table of its config.
     Hook {
@@ -285,6 +293,9 @@ pub enum Event {
     Gesture { control: Button, gesture: Gesture },
     /// Dictation delivery switched (runtime): "type", "orca" or "command".
     VoiceDeliver { mode: String },
+    /// The bindings profile changed with the focused application; `None`
+    /// means the base bindings.
+    Profile { name: Option<String>, app: Option<String> },
     /// Voice input progress: recording, transcribing, delivered (with the
     /// text), empty, cancelled or error (with the reason).
     Voice { state: VoiceState, detail: Option<String> },
@@ -338,6 +349,12 @@ pub struct Status {
     /// `voice_deliver` comes from a runtime switch, not the config.
     #[serde(default)]
     pub voice_deliver_switched: bool,
+    /// Focused application as last reported, if any.
+    #[serde(default)]
+    pub focus_app: Option<String>,
+    /// Bindings profile in effect for it; `None` = base bindings.
+    #[serde(default)]
+    pub profile: Option<String>,
     /// The on-device key table (what the firmware types when vibekeyd is
     /// not driving the keys); empty until read.
     #[serde(default)]
@@ -391,6 +408,14 @@ impl VoiceState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_request_from_the_gnome_extension_parses() {
+        let r: Request = serde_json::from_str(r#"{"cmd":"focus","app":"firefox","names":["org.mozilla.firefox.desktop","Navigator"]}"#).unwrap();
+        assert_eq!(r, Request::Focus { app: "firefox".into(), names: vec!["org.mozilla.firefox.desktop".into(), "Navigator".into()] });
+        let r: Request = serde_json::from_str(r#"{"cmd":"focus","app":""}"#).unwrap();
+        assert_eq!(r, Request::Focus { app: String::new(), names: vec![] });
+    }
 
     #[test]
     fn listening_outranks_waiting() {

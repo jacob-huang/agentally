@@ -11,6 +11,47 @@ use vibekey_config::{Config, DeliverMode};
 
 use crate::sessions::Registry;
 
+/// The loaded config and the one in effect for the focused application.
+struct Configs {
+    base: Arc<Config>,
+    effective: Arc<Config>,
+    /// Focused application as reported, and every name to match it by.
+    app: Option<String>,
+    names: Vec<String>,
+    profile: Option<String>,
+}
+
+impl Configs {
+    fn new(c: Config) -> Configs {
+        let base = Arc::new(c);
+        Configs { effective: base.clone(), base, app: None, names: Vec::new(), profile: None }
+    }
+
+    fn set_base(&mut self, c: Config) -> bool {
+        self.base = Arc::new(c);
+        self.recompute()
+    }
+
+    fn set_focus(&mut self, app: Option<String>, names: Vec<String>) -> bool {
+        self.app = app;
+        self.names = names;
+        self.recompute()
+    }
+
+    /// Re-derive the effective config; true if the profile changed.
+    fn recompute(&mut self) -> bool {
+        let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
+        let (effective, profile) = match self.base.profile_for(&names) {
+            Some(p) => (Arc::new(self.base.with_profile(p)), Some(p.name.clone())),
+            None => (self.base.clone(), None),
+        };
+        self.effective = effective;
+        let changed = profile != self.profile;
+        self.profile = profile;
+        changed
+    }
+}
+
 /// Lines buffered per subscriber before it is considered stuck and dropped.
 const SUBSCRIBER_BACKLOG: usize = 256;
 
@@ -19,8 +60,9 @@ pub struct Hub {
     status: Mutex<Status>,
     /// Agent sessions reported by hooks; read by the device thread.
     pub registry: Mutex<Registry>,
-    /// Current config; replaced on reload by the device thread.
-    config: Mutex<Arc<Config>>,
+    /// Current config (base and, for the focused application, effective);
+    /// replaced on reload by the device thread.
+    config: Mutex<Configs>,
     /// Runtime delivery switch (CLI or `voice_deliver_toggle`); wins over
     /// `voice.deliver`, loses to a binding's own `deliver`.
     deliver_override: Mutex<Option<DeliverMode>>,
@@ -34,7 +76,7 @@ impl Hub {
             subscribers: Mutex::default(),
             status: Mutex::default(),
             registry: Mutex::default(),
-            config: Mutex::new(Arc::new(config)),
+            config: Mutex::new(Configs::new(config)),
             deliver_override: Mutex::new(None),
             keys_refresh: Default::default(),
         }
@@ -62,12 +104,40 @@ impl Hub {
         Ok(now)
     }
 
+    /// The config in effect: the base config with the focused
+    /// application's profile laid over it.
     pub fn config(&self) -> Arc<Config> {
-        self.config.lock().unwrap().clone()
+        self.config.lock().unwrap().effective.clone()
     }
 
     pub fn set_config(&self, c: Config) {
-        *self.config.lock().unwrap() = Arc::new(c);
+        let changed = self.config.lock().unwrap().set_base(c);
+        self.profile_changed(changed);
+    }
+
+    /// The focused application changed. `app` empty: no application.
+    pub fn set_focus(&self, app: &str, names: &[String]) {
+        let mut all: Vec<String> = names.to_vec();
+        if !app.is_empty() {
+            all.insert(0, app.to_owned());
+        }
+        let changed = self.config.lock().unwrap().set_focus((!app.is_empty()).then(|| app.to_owned()), all);
+        self.profile_changed(changed);
+    }
+
+    fn profile_changed(&self, changed: bool) {
+        if !changed {
+            return;
+        }
+        let (name, app) = {
+            let c = self.config.lock().unwrap();
+            (c.profile.clone(), c.app.clone())
+        };
+        match &name {
+            Some(n) => eprintln!("profile {n} (focus: {})", app.as_deref().unwrap_or("?")),
+            None => eprintln!("base bindings (focus: {})", app.as_deref().unwrap_or("none")),
+        }
+        self.publish(Event::Profile { name, app });
     }
 
     pub fn publish(&self, event: Event) {
@@ -106,6 +176,11 @@ impl Hub {
         drop(r);
         s.voice_deliver = Some(self.deliver_mode().name().into());
         s.voice_deliver_switched = self.deliver_override.lock().unwrap().is_some();
+        {
+            let c = self.config.lock().unwrap();
+            s.focus_app = c.app.clone();
+            s.profile = c.profile.clone();
+        }
         s
     }
 }
@@ -116,4 +191,41 @@ pub fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+    use vibekey_api::{Button, Gesture};
+    use vibekey_config::Action;
+
+    const PROFILES: &str = "[profiles.browser]\nmatch = [\"firefox\"]\n[profiles.browser.bindings.knob]\nright = \"Ctrl+Tab\"\n";
+
+    fn right(h: &Hub) -> Action {
+        h.config().action(Button::Knob, Gesture::Right).clone()
+    }
+
+    #[test]
+    fn focus_selects_the_profile_and_survives_reloads() {
+        let h = Hub::new(Config::parse(Some(PROFILES)).unwrap());
+        let base = right(&h);
+        h.set_focus("org.gnome.Nautilus", &[]);
+        assert_eq!(right(&h), base);
+        assert_eq!(h.status().profile, None);
+        h.set_focus("Firefox", &["org.mozilla.firefox".into()]);
+        assert_ne!(right(&h), base);
+        assert_eq!(h.status().profile.as_deref(), Some("browser"));
+        assert_eq!(h.status().focus_app.as_deref(), Some("Firefox"));
+        // A config reload keeps the focus and re-applies the profile.
+        h.set_config(Config::parse(Some(PROFILES)).unwrap());
+        assert_ne!(right(&h), base);
+        // Profile removed from the config: back to the base bindings.
+        h.set_config(Config::builtin());
+        assert_eq!(right(&h), base);
+        assert_eq!(h.status().profile, None);
+        h.set_config(Config::parse(Some(PROFILES)).unwrap());
+        h.set_focus("", &[]);
+        assert_eq!(right(&h), base);
+        assert_eq!(h.status().focus_app, None);
+    }
 }

@@ -193,10 +193,29 @@ pub struct Voice {
     pub replace: Vec<(String, String)>,
 }
 
+/// Bindings that apply while a matching application has the focus.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profile {
+    pub name: String,
+    /// Application ids or window classes, normalised by `app_key`.
+    apps: Vec<String>,
+    bindings: HashMap<(Button, Gesture), Action>,
+}
+
+/// Lower case, without a trailing `.desktop`, so `org.mozilla.firefox.desktop`,
+/// `firefox` and `Firefox` compare as their ids.
+pub fn app_key(app: &str) -> String {
+    let a = app.trim().to_ascii_lowercase();
+    a.strip_suffix(".desktop").map(str::to_owned).unwrap_or(a)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub gestures: Gestures,
     bindings: HashMap<(Button, Gesture), Action>,
+    /// In config order (by name); the first that matches the focused
+    /// application applies.
+    profiles: Vec<Profile>,
     lights: HashMap<AgentState, StateLights>,
     pub sessions: Sessions,
     pub device: Device,
@@ -240,6 +259,27 @@ impl Config {
         toml::to_string(&base).map_err(|e| e.to_string())
     }
 
+    /// The profile for the focused application, given as any of its names
+    /// (application id, window class); the first profile listing one wins.
+    pub fn profile_for(&self, names: &[&str]) -> Option<&Profile> {
+        let keys: Vec<String> = names.iter().map(|n| app_key(n)).collect();
+        self.profiles.iter().find(|p| p.apps.iter().any(|a| keys.contains(a)))
+    }
+
+    pub fn profile_names(&self) -> impl Iterator<Item = &str> {
+        self.profiles.iter().map(|p| p.name.as_str())
+    }
+
+    /// This config with `profile`'s bindings laid over the base bindings
+    /// (gestures the profile does not set keep their base binding).
+    pub fn with_profile(&self, profile: &Profile) -> Config {
+        let mut c = self.clone();
+        for (k, a) in &profile.bindings {
+            c.bindings.insert(*k, a.clone());
+        }
+        c
+    }
+
     pub fn action(&self, control: Button, gesture: Gesture) -> &Action {
         self.bindings.get(&(control, gesture)).unwrap_or(&Action::None)
     }
@@ -281,12 +321,46 @@ impl Config {
     }
 }
 
+fn parse_bindings(
+    raw: &BTreeMap<String, BTreeMap<String, Value>>,
+    macros: &HashMap<String, Vec<Step>>,
+    prefix: &str,
+) -> Result<HashMap<(Button, Gesture), Action>, String> {
+    let mut bindings = HashMap::new();
+    for (control, gestures) in raw {
+        let button = Button::parse(control)
+            .ok_or_else(|| format!("{prefix}.{control}: unknown control (key1, key2, key3, knob)"))?;
+        for (gname, value) in gestures {
+            let at = format!("{prefix}.{control}.{gname}");
+            let gesture = Gesture::parse(gname)
+                .filter(|g| *g != Gesture::Release)
+                .ok_or_else(|| format!("{at}: unknown gesture (tap, double, hold, left, right, press_left, press_right)"))?;
+            if gesture.is_rotation() && button != Button::Knob {
+                return Err(format!("{at}: only the knob turns"));
+            }
+            let action = parse_action(value, macros).map_err(|e| format!("{at}: {e}"))?;
+            if matches!(action, Action::Hold { .. }) && gesture != Gesture::Hold {
+                return Err(format!("{at}: {{ hold = … }} only works on the hold gesture"));
+            }
+            if matches!(action, Action::Voice { .. }) && gesture != Gesture::Hold {
+                return Err(format!("{at}: \"voice\" (push-to-talk) only works on the hold gesture; use \"voice_toggle\""));
+            }
+            if matches!(action, Action::VoiceToggle { .. }) && !matches!(gesture, Gesture::Tap | Gesture::Double) {
+                return Err(format!("{at}: \"voice_toggle\" only works on tap or double"));
+            }
+            bindings.insert((button, gesture), action);
+        }
+    }
+    Ok(bindings)
+}
+
 /// Recursive table merge. Binding values (`bindings.<control>.<gesture>`)
 /// are replaced whole, so `{ command = … }` never mixes with a default
 /// `{ hold = … }`.
 fn merge(base: &mut Table, over: Table, path: &mut Vec<String>) {
     for (k, v) in over {
-        let leaf = path.len() == 2 && path[0] == "bindings";
+        let leaf = (path.len() == 2 && path[0] == "bindings")
+            || (path.len() == 4 && path[0] == "profiles" && path[2] == "bindings");
         match (base.get_mut(&k), v) {
             (Some(Value::Table(b)), Value::Table(o)) if !leaf => {
                 path.push(k);
@@ -313,6 +387,17 @@ struct Raw {
     hooks: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     macros: BTreeMap<String, Value>,
+    #[serde(default)]
+    profiles: BTreeMap<String, RawProfile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProfile {
+    #[serde(rename = "match")]
+    apps: Vec<String>,
+    #[serde(default)]
+    bindings: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
 #[derive(Deserialize)]
@@ -417,30 +502,16 @@ fn validate(t: Table) -> Result<Config, String> {
         macros.insert(name.clone(), parse_steps(v).map_err(|e| format!("macros.{name}: {e}"))?);
     }
 
-    let mut bindings = HashMap::new();
-    for (control, gestures) in &raw.bindings {
-        let button = Button::parse(control)
-            .ok_or_else(|| format!("bindings.{control}: unknown control (key1, key2, key3, knob)"))?;
-        for (gname, value) in gestures {
-            let at = format!("bindings.{control}.{gname}");
-            let gesture = Gesture::parse(gname)
-                .filter(|g| *g != Gesture::Release)
-                .ok_or_else(|| format!("{at}: unknown gesture (tap, double, hold, left, right, press_left, press_right)"))?;
-            if gesture.is_rotation() && button != Button::Knob {
-                return Err(format!("{at}: only the knob turns"));
-            }
-            let action = parse_action(value, &macros).map_err(|e| format!("{at}: {e}"))?;
-            if matches!(action, Action::Hold { .. }) && gesture != Gesture::Hold {
-                return Err(format!("{at}: {{ hold = … }} only works on the hold gesture"));
-            }
-            if matches!(action, Action::Voice { .. }) && gesture != Gesture::Hold {
-                return Err(format!("{at}: \"voice\" (push-to-talk) only works on the hold gesture; use \"voice_toggle\""));
-            }
-            if matches!(action, Action::VoiceToggle { .. }) && !matches!(gesture, Gesture::Tap | Gesture::Double) {
-                return Err(format!("{at}: \"voice_toggle\" only works on tap or double"));
-            }
-            bindings.insert((button, gesture), action);
+    let bindings = parse_bindings(&raw.bindings, &macros, "bindings")?;
+    let mut profiles = Vec::new();
+    for (name, p) in &raw.profiles {
+        let at = format!("profiles.{name}");
+        let apps: Vec<String> = p.apps.iter().map(|a| app_key(a)).filter(|a| !a.is_empty()).collect();
+        if apps.is_empty() {
+            return Err(format!("{at}.match: list at least one application (e.g. [\"firefox\"])"));
         }
+        let bindings = parse_bindings(&p.bindings, &macros, &format!("{at}.bindings"))?;
+        profiles.push(Profile { name: name.clone(), apps, bindings });
     }
 
     let mut lights = HashMap::new();
@@ -491,9 +562,13 @@ fn validate(t: Table) -> Result<Config, String> {
     }
 
     let voice = validate_voice(&raw.voice)?;
-    for ((b, g), action) in &bindings {
-        if let Action::Voice { deliver: Some(m) } | Action::VoiceToggle { deliver: Some(m) } = action {
-            voice.delivering(*m).map_err(|e| format!("bindings.{}.{}: {e}", b.name(), g.name()))?;
+    let tables = std::iter::once(("bindings".to_owned(), &bindings))
+        .chain(profiles.iter().map(|p| (format!("profiles.{}.bindings", p.name), &p.bindings)));
+    for (at, table) in tables {
+        for ((b, g), action) in table {
+            if let Action::Voice { deliver: Some(m) } | Action::VoiceToggle { deliver: Some(m) } = action {
+                voice.delivering(*m).map_err(|e| format!("{at}.{}.{}: {e}", b.name(), g.name()))?;
+            }
         }
     }
     let s = &raw.sessions;
@@ -505,6 +580,7 @@ fn validate(t: Table) -> Result<Config, String> {
             debounce: Duration::from_millis(g.debounce_ms),
         },
         bindings,
+        profiles,
         lights,
         sessions: Sessions {
             done_decay: secs(s.done_decay_s.max(1)),
@@ -766,6 +842,37 @@ fn parse_action(v: &Value, macros: &HashMap<String, Vec<Step>>) -> Result<Action
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profiles_override_bindings_for_matching_apps() {
+        let c = Config::parse(Some(
+            "[profiles.browser]\nmatch = [\"firefox\", \"org.mozilla.firefox.desktop\"]\n\
+             [profiles.browser.bindings.knob]\nleft = \"Ctrl+Shift+Tab\"\nright = \"Ctrl+Tab\"\n\
+             [profiles.terminal]\nmatch = [\"Orca\"]\n[profiles.terminal.bindings.key3]\ntap = \"Ctrl+C\"\n",
+        ))
+        .unwrap();
+        assert_eq!(c.profile_names().collect::<Vec<_>>(), ["browser", "terminal"]);
+        // Matched by window class or application id, any case, with or without .desktop.
+        assert_eq!(c.profile_for(&["Firefox"]).unwrap().name, "browser");
+        assert_eq!(c.profile_for(&["x", "org.mozilla.firefox"]).unwrap().name, "browser");
+        assert_eq!(c.profile_for(&["orca"]).unwrap().name, "terminal");
+        assert!(c.profile_for(&["gedit"]).is_none());
+        let b = c.with_profile(c.profile_for(&["firefox"]).unwrap());
+        assert_eq!(b.action(Button::Knob, Gesture::Right), &Action::Keys(vec![keys::parse_combo("Ctrl+Tab").unwrap()]));
+        // Gestures the profile leaves alone keep their base binding.
+        assert_eq!(b.action(Button::Knob, Gesture::Tap), &Action::OrcaNext);
+        assert_eq!(b.action(Button::Key3, Gesture::Tap), c.action(Button::Key3, Gesture::Tap));
+        // The base config is untouched.
+        assert_eq!(c.action(Button::Knob, Gesture::Right), &Action::Keys(vec![keys::parse_combo("Down").unwrap()]));
+    }
+
+    #[test]
+    fn profile_errors_name_the_profile() {
+        let err = |s: &str| Config::parse(Some(s)).unwrap_err();
+        assert!(err("[profiles.p]\nmatch = []\n").contains("profiles.p.match"));
+        assert!(err("[profiles.p]\nmatch = [\"a\"]\n[profiles.p.bindings.key1]\nleft = \"a\"\n").contains("profiles.p.bindings.key1.left"));
+        assert!(err("[profiles.p]\nmatch = [\"a\"]\nbindigns = {}\n").contains("bindigns"));
+    }
 
     #[test]
     fn builtin_defaults_are_valid_and_match_docs() {

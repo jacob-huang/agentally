@@ -301,6 +301,21 @@ command = ""
 #   { wait_ms = 300 }       pause (1-10000 ms; at most 10 s per macro)
 # Example:
 #   [macros]
+
+# ---------------------------------------------------------------------------
+# Per-application profiles: bindings that apply while a matching application
+# has the focus, laid over [bindings] (gestures a profile leaves out keep
+# their usual binding). `match` lists application ids or window classes, any
+# case, ".desktop" optional; the first profile by name that matches wins.
+# Needs the GNOME Shell extension (packaging/gnome-shell/install.sh) or
+# `vibekey focus <app>`; `vibekey status` shows the focused app's names.
+# Example:
+#   [profiles.browser]
+#   match = ["firefox", "org.mozilla.firefox", "google-chrome"]
+#   [profiles.browser.bindings.knob]
+#   left = "Ctrl+Shift+Tab"
+#   right = "Ctrl+Tab"
+# ---------------------------------------------------------------------------
 #   clear_and_ask = ["Ctrl+U", { text = "/clear" }, "Return", { wait_ms = 500 }, { text = "status?" }, "Return"]
 #   [bindings.key3]
 #   double = { macro = "clear_and_ask" }
