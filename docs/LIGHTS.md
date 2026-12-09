@@ -31,9 +31,9 @@ wins). Default patterns (`[lights.<state>]` in the config):
 
 | Priority | State | Meaning | Key 1 | Key 2 | Key 3 | Knob | Stays lit | Seen on our unit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | waiting | An agent needs approval or an answer | off | breathe | breathe | breathe | yes | yes, 2026-12-08 |
-| 2 | error | A turn failed | off | off | solid | breathe | yes | not yet |
-| 3 | listening | Voice input recording or transcribing ([VOICE.md](VOICE.md)) | solid | off | off | solid | yes | not yet |
+| 1 | listening | Voice input recording or transcribing ([VOICE.md](VOICE.md)) | solid (no effect, see below) | solid | solid | solid | yes | yes, 2026-12-09 (set by hand) |
+| 2 | waiting | An agent needs approval or an answer | off | breathe | breathe | breathe | yes | yes, 2026-12-08 |
+| 3 | error | A turn failed | off | off | solid | breathe | yes | not yet |
 | 4 | working | Tools running or model generating | off | off | off | breathe | yes | yes, 2026-12-08 |
 | 5 | done | Turn finished, not yet acknowledged | off | solid | off | solid | yes | yes, 2026-12-08 |
 | 6 | idle | Nothing active, or no sessions | off | off | off | solid | no: dims after a few seconds | knob solid yes; dimming inferred from the work-time test |
@@ -42,6 +42,22 @@ The patterns follow the keys' roles: confirm and cancel breathe when a
 decision is needed, cancel lights on a failure, the voice key lights while
 recording, and the knob always carries the activity. Every state has a
 different pattern (unit test `lights::tests`).
+
+**Key 1's LED cannot be driven** (2026-12-09). Solid or breathing, work time
+255 or the unit's own 10, toggled on and off seven times: it never lit, while
+keys 2, 3 and the knob followed every write. Under Studio it breathed from its
+stored effect, so the LED works; the firmware apparently keeps it for itself
+in vendor mode, or Studio lights it with a command not yet captured. Every
+default pattern therefore differs in keys 2, 3 and the knob alone; key 1's
+column is kept so a pattern still applies if it ever responds. Listening was
+first designed as key 1 + knob solid and showed only the knob.
+
+Listening comes first because you are holding the key and need to see that
+recording started; it lasts only until the text is typed, then the state
+underneath shows again. It used to rank below waiting and error, and on
+2026-12-09 a dictation started while Claude Code was `waiting` (its
+idle-prompt notification arrives a minute after each turn) showed no
+listening lights at all.
 
 "Stays lit" means the lit LEDs use work time 255. Idle uses the unit's own work
 time (10 on ours), so the knob shows for a few seconds after the change and

@@ -90,6 +90,11 @@ pub struct Engine {
     next_light_write: Instant,
     mode_warned: bool,
     resumed_at: Option<Instant>,
+    /// Rewrite every lit LED's effect at the next light write: after the key
+    /// unit comes online (power cycle, wake) or vendor mode resumes, the
+    /// firmware shows nothing until each LED is written, even if its record
+    /// already holds the right effect.
+    relight: bool,
 }
 
 impl Engine {
@@ -121,6 +126,7 @@ impl Engine {
             next_light_write: now,
             mode_warned: false,
             resumed_at: None,
+            relight: true,
         }
     }
 
@@ -319,6 +325,7 @@ impl Engine {
                     self.key_unit_online = Some(online);
                     out.push(self.device_event());
                     if online {
+                        self.relight = true;
                         out.push(Action::Send(settings::LIGHTING_REQUEST.to_vec()));
                         out.push(Action::Send(settings::FIRMWARE_VERSION_REQUEST.to_vec()));
                         out.push(Action::Send(status::BATTERY_REQUEST.to_vec()));
@@ -405,11 +412,21 @@ impl Engine {
                 own_work.map_or(l.work_time, |w| w[i])
             };
         }
-        if next == cur {
+        let relight = std::mem::take(&mut self.relight) && self.desired.is_some();
+        if next == cur && !relight {
             return vec![];
         }
         match settings::lighting_writes(&next, &cur) {
-            Ok(writes) => {
+            Ok(mut writes) => {
+                // The firmware relights an LED only on an effect write. A lit
+                // LED whose effect stays the same but whose work time changes
+                // (idle's dimmed knob becoming steady) needs its effect
+                // written again, after the work time, or it stays dark.
+                for (i, (n, c)) in next.lights.iter().zip(cur.lights.iter()).enumerate() {
+                    if n.kind != OFF && n.kind == c.kind && (relight || n.work_time != c.work_time) {
+                        writes.push(settings::lighting_write_frame(&next, 0x04, i as u8));
+                    }
+                }
                 self.lighting = Some(next);
                 self.next_light_write = now + LIGHT_WRITE_SPACING;
                 writes.into_iter().map(Action::Send).collect()
@@ -420,6 +437,7 @@ impl Engine {
 
     fn enter_vendor(&mut self, now: Instant) -> Vec<Action> {
         self.resumed_at = Some(now);
+        self.relight = true;
         self.mode = Mode::Vendor;
         self.idle_since = now;
         self.heartbeats_sent += 1;
@@ -677,8 +695,9 @@ mod tests {
         e.set_pattern([0, 2, 2, 2]);
         let w = sends(&e.tick(t0 + Duration::from_millis(1)));
         let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
-        // Key 1 breathe→off and knob solid→breathe: two work-type writes.
-        assert_eq!(w.len(), 2);
+        // Key 1 breathe→off and knob solid→breathe, then keys 2 and 3
+        // rewritten unchanged because the unit just came online.
+        assert_eq!(w.iter().map(|f| f[5]).collect::<Vec<_>>(), vec![0, 3, 1, 2]);
         assert_eq!((w[0][4], w[0][5], w[0][8]), (0x04, 0, 0));
         assert_eq!((w[1][4], w[1][5], w[1][8 + 15]), (0x04, 3, 2));
         assert_eq!(e.lights(), Some([0, 2, 2, 2]));
@@ -719,6 +738,45 @@ mod tests {
         let last = r.last().unwrap();
         assert_eq!((last[8], last[13], last[18], last[23]), (2, 2, 2, 1));
         assert_eq!((last[9], last[14], last[19], last[24]), (10, 10, 10, 10));
+    }
+
+    #[test]
+    fn dimmed_led_is_relit_when_it_becomes_steady() {
+        let (mut e, t0, _) = online_with_lighting(&LIGHTING);
+        // Idle: knob solid on the unit's own work time (it dims).
+        e.set_pattern([0, 0, 0, 1]);
+        e.tick(t0 + Duration::from_millis(1));
+        // Listening: knob stays solid but goes steady; key 1 comes on.
+        e.set_agent_active(true);
+        e.set_steady(true);
+        e.set_pattern([1, 0, 0, 1]);
+        let w: Vec<_> = sends(&e.tick(t0 + Duration::from_secs(1)))
+            .into_iter()
+            .filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04])
+            .collect();
+        let knob: Vec<u8> = w.iter().filter(|f| f[5] == 3).map(|f| f[4]).collect();
+        // Work time first, then the effect again.
+        assert_eq!(knob, vec![0x08, 0x04]);
+        assert!(w.iter().filter(|f| f[5] == 3).all(|f| f[8 + 15] == 1 && f[9 + 15] == 255));
+        let key1: Vec<u8> = w.iter().filter(|f| f[5] == 0).map(|f| f[4]).collect();
+        assert_eq!(key1, vec![0x08, 0x04]);
+    }
+
+    #[test]
+    fn coming_online_rewrites_lit_leds_once() {
+        let (mut e, t0, _) = online_with_lighting(&LIGHTING);
+        // Pattern equal to the record except key 1: only key 1 differs, but
+        // all lit LEDs are written because the unit just came online.
+        e.set_pattern([0, 2, 2, 1]);
+        let w: Vec<_> = sends(&e.tick(t0 + Duration::from_millis(1)))
+            .into_iter()
+            .filter(|f| f.starts_with(&[0x01, 0x0B, 0x88, 0x04, 0x04]))
+            .map(|f| f[5])
+            .collect();
+        assert_eq!(w, vec![0, 1, 2, 3]);
+        // Afterwards only changes are written.
+        let again = sends(&e.tick(t0 + Duration::from_secs(1)));
+        assert!(again.iter().all(|f| f[..4] != [0x01, 0x0B, 0x88, 0x04]));
     }
 
     #[test]

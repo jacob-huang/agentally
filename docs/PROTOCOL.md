@@ -195,6 +195,19 @@ writing from Linux):
 - Each LED shows its effect for its own work time after a write to that LED,
   then goes dark; the record still reads back the effect. Work time 10 lasted
   "a few seconds". Re-writing the same type to one LED relit only that LED.
+- The firmware relights an LED only on an **effect write** (mask `04`). A
+  work-time write alone (mask `08`) leaves a dimmed LED dark, and after a
+  key-unit power cycle every LED stays dark until its effect is written,
+  even though the record already holds it (2026-12-09). vibekeyd rewrites
+  the effect after any work-time change on a lit LED, and rewrites all lit
+  LEDs once whenever the key unit comes online or vendor mode resumes.
+- LED 0 (key 1) ignores effect writes from the host while the heartbeat
+  runs: never lit for solid or breathing at work time 10 or 255 (OURS,
+  2026-12-09). It breathed under Studio from its stored record.
+- **Stuck lights again** (2026-12-09): after the USB hub carrying the
+  receiver lost power overnight (key unit on battery), no LED lit at all
+  although writes were acknowledged and read back correctly. Power-cycling
+  the key unit fixed it, as on 2026-12-01.
 - Work time 255 keeps the LED lit: keys 3 and knob at 255 kept breathing
   while key 2 at 10 went dark. vibekeyd uses 255 on lit LEDs while an agent
   is active and the user's own value otherwise, restoring it on exit.

@@ -108,9 +108,9 @@ With several agents running, the lights show the most urgent state across all se
 
 | Priority | State | Meaning | Key 1 (voice) | Key 2 (confirm) | Key 3 (cancel) | Knob |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | waiting | An agent needs approval or an answer | off | breathe | breathe | breathe |
-| 2 | error | A turn failed | off | off | solid | breathe |
-| 3 | listening | Voice key held, recording | solid | off | off | solid |
+| 1 | listening | Voice key held, recording (moved first in Phase 3: dictation usually happens while an agent waits) | solid (key 1's LED ignores host writes) | solid | solid | solid |
+| 2 | waiting | An agent needs approval or an answer | off | breathe | breathe | breathe |
+| 3 | error | A turn failed | off | off | solid | breathe |
 | 4 | working | Tools running or model generating | off | off | off | breathe |
 | 5 | done | Turn finished, unread | off | solid | off | solid |
 | 6 | idle | Nothing active | off | off | off | solid, dims after the unit's work time |

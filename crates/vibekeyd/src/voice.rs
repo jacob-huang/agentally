@@ -365,7 +365,9 @@ pub fn clean(raw: &str) -> String {
     if depth.is_some() {
         out = raw.to_owned();
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    let joined = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    // whisper marks a (supposed) speaker change with a leading dash.
+    joined.trim_start_matches(|c: char| c == '-' || c.is_whitespace()).to_owned()
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +515,8 @@ mod tests {
         assert_eq!(clean("*coughs* okay"), "okay");
         assert_eq!(clean("line one\nline two"), "line one line two");
         assert_eq!(clean("f(x"), "f(x");
+        assert_eq!(clean("-ulanzi, vibekey"), "ulanzi, vibekey");
+        assert_eq!(clean(" - Hello - world"), "Hello - world");
     }
 
     #[test]

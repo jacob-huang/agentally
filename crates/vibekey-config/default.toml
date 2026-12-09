@@ -98,7 +98,7 @@ press_right = "PageDown"
 # steady = true keeps lit LEDs on (work time 255); false uses the unit's own
 # work time, so they show for a few seconds after a change and then go dark.
 # With several sessions the most urgent state wins:
-# waiting > error > listening > working > done > idle.
+# listening > waiting > error > working > done > idle.
 # See docs/LIGHTS.md.
 # ---------------------------------------------------------------------------
 
@@ -117,9 +117,11 @@ knob = "breathe"
 steady = true
 
 [lights.listening]    # voice input recording or transcribing
+# Key 1's LED does not respond to writes while vibekeyd drives the unit
+# (docs/LIGHTS.md), so the other three carry the state.
 key1 = "solid"
-key2 = "off"
-key3 = "off"
+key2 = "solid"
+key3 = "solid"
 knob = "solid"
 steady = true
 

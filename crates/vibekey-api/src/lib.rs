@@ -27,16 +27,18 @@ pub fn socket_path() -> PathBuf {
 }
 
 /// Agent state, most urgent first: the derived `Ord` is the LED priority
-/// (`Waiting < Error < …`), so the minimum across sessions wins.
+/// (`Listening < Waiting < …`), so the minimum across sessions wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentState {
+    /// Voice input recording or transcribing. First because the user is
+    /// holding the key right now and needs to see that it took; it is
+    /// short-lived, and the state underneath shows again when it ends.
+    Listening,
     /// An agent needs approval or an answer.
     Waiting,
     /// A turn failed.
     Error,
-    /// Voice key held, recording.
-    Listening,
     /// Tools running or model generating.
     Working,
     /// Turn finished and not yet acknowledged.
@@ -47,9 +49,9 @@ pub enum AgentState {
 
 impl AgentState {
     pub const ALL: [AgentState; 6] = [
+        AgentState::Listening,
         AgentState::Waiting,
         AgentState::Error,
-        AgentState::Listening,
         AgentState::Working,
         AgentState::Done,
         AgentState::Idle,
@@ -330,6 +332,16 @@ impl VoiceState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listening_outranks_waiting() {
+        // Dictation usually starts while an agent waits for input.
+        assert!(AgentState::Listening < AgentState::Waiting);
+        assert_eq!(AgentState::ALL.iter().min(), Some(&AgentState::Listening));
+        let mut sorted = AgentState::ALL;
+        sorted.sort();
+        assert_eq!(sorted, AgentState::ALL);
+    }
 
     #[test]
     fn line_format_is_stable() {

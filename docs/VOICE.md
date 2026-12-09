@@ -9,8 +9,9 @@ pressing Return, so a misheard command is never submitted unseen.
 | Double-tap the top key | Hands-free: speak; press the top key once more to finish |
 | Bottom key (key3) while recording | Throw the recording away; nothing is typed and Escape is not sent |
 
-While recording and transcribing the top key and knob are solid (the
-`listening` state, [LIGHTS.md](LIGHTS.md)). A failure shows the `error`
+While recording and transcribing the middle key, bottom key and knob are
+solid (the `listening` state, [LIGHTS.md](LIGHTS.md); it outranks every other
+state, and the top key's own LED cannot be lit by the host). A failure shows the `error`
 pattern for 4 seconds and the reason in `vibekey status`.
 
 All of this is configurable (`[voice]`, `[voice.stt]` and the `voice` /
@@ -113,7 +114,8 @@ Test the service alone:
 | Hold, speak 7.9 s, release | Typed at the Claude Code prompt 1.5 s after release (transcription 1.3 s) |
 | Double-tap, speak 11.1 s, press again | Typed, transcription 1.3 s |
 | Hold, speak, bottom key | Discarded: nothing typed, no Escape |
-| Product names | "Ulanzi Vibe Key" heard as "ULEZY, WAPKEY" until it was added to `voice.prompt`; then "Ulanzi, vibekey, al05" |
+| Product names | "Ulanzi Vibe Key" heard as "ULEZY, WAPKEY" until it was added to `voice.prompt`; then "Ulanzi, vibekey, AU05" in most takes |
+| Listening LEDs during a dictation started while an agent was waiting | Middle, bottom and knob solid while held, back to waiting after the text |
 
 Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
 +26 dB). Names whisper does not know are best fixed with `voice.prompt`.
