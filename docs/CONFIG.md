@@ -226,7 +226,7 @@ and where the text goes. Setup and troubleshooting are in
 | `voice.deliver_command` | `""` | With `deliver = "command"`: `sh -c`, text on stdin and in `VIBEKEY_TEXT` |
 | `voice.trailing_space` | true | Add a space after the text |
 | `voice.submit` | false | Press Return after typing |
-| `[voice.replace]` | empty | Fixes applied to every transcript: `"vibe key d" = "vibekeyd"`. Whole words or phrases, any letter case, longest first |
+| `[voice.replace]` | empty | Fixes applied to every transcript: `"vibe key d" = "vibekeyd"`. Whole words or phrases, any letter case, longest first. Matches the transcript as written, so copy the wrong words from a real transcript (`journalctl --user -u vibekeyd` does not log text; check what landed) |
 | `voice.stt.backend` | `"http"` | `"http"` (OpenAI-compatible) or `"command"` |
 | `voice.stt.url` | `http://127.0.0.1:8178/v1/audio/transcriptions` | Endpoint; the default is the local whisper.cpp server from `packaging/linux/whisper-setup.sh` |
 | `voice.stt.model` | `"whisper-1"` | Sent as the `model` field |
