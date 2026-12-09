@@ -40,8 +40,11 @@ enum Cmd {
     /// Hook entry point: reads the hook's JSON from stdin and reports the
     /// session state. Prints nothing and always exits 0 within ~100 ms.
     Hook {
-        /// Agent that runs the hook (only `claude` so far).
+        /// Agent name; selects the `[hooks.<agent>]` table in the config.
         agent: String,
+        /// Event name, if the agent does not put `hook_event_name` in the JSON.
+        #[arg(long)]
+        event: Option<String>,
     },
     /// Set a session's state by hand (testing).
     Session {
@@ -59,6 +62,29 @@ enum Cmd {
         #[command(subcommand)]
         action: HooksAction,
     },
+    /// Config file: bindings, gestures, LED patterns, hook mapping, timings.
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigAction {
+    /// Print the config file location.
+    Path,
+    /// Write the commented default config to the config location.
+    Init {
+        /// Overwrite an existing file (a backup is kept).
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print the effective config: built-in defaults plus your file.
+    Show,
+    /// Validate your file without touching the daemon.
+    Check,
+    /// Print the commented built-in defaults.
+    Defaults,
 }
 
 #[derive(Subcommand)]
@@ -74,8 +100,8 @@ enum HooksAction {
 fn main() -> ExitCode {
     let args = Args::parse();
     let path = args.socket.unwrap_or_else(vibekey_api::socket_path);
-    if let Cmd::Hook { agent } = &args.cmd {
-        run_hook(&path, agent);
+    if let Cmd::Hook { agent, event } = &args.cmd {
+        run_hook(&path, agent, event.as_deref());
         return ExitCode::SUCCESS;
     }
     match run(&path, args.cmd) {
@@ -107,26 +133,21 @@ fn read_msg(r: &mut BufReader<UnixStream>) -> Result<(String, Message), String> 
 }
 
 /// Best effort, silent, bounded: never slow down or fail the agent.
-fn run_hook(path: &PathBuf, agent: &str) {
+/// The daemon maps the event to a state with its `[hooks.<agent>]` table.
+fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
     let mut input = String::new();
     let _ = std::io::stdin().take(1 << 20).read_to_string(&mut input);
     let payload: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
-    if agent != "claude" {
+    let field = |k: &str| payload.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    let Some(event) = event.map(str::to_owned).or_else(|| field("hook_event_name")) else {
         return;
-    }
-    let event = payload.get("hook_event_name").and_then(|v| v.as_str()).unwrap_or("");
-    let id = payload.get("session_id").and_then(|v| v.as_str()).unwrap_or("default").to_owned();
-    let source = "claude".to_owned();
-    let req = match hooks::claude_action(event, &payload) {
-        hooks::HookAction::Update(state) => Request::SessionUpdate {
-            source,
-            id,
-            state,
-            cwd: payload.get("cwd").and_then(|v| v.as_str()).map(str::to_owned),
-            event: Some(event.to_owned()),
-        },
-        hooks::HookAction::End => Request::SessionEnd { source, id },
-        hooks::HookAction::Ignore => return,
+    };
+    let req = Request::Hook {
+        agent: agent.to_owned(),
+        event,
+        session_id: field("session_id").unwrap_or_else(|| "default".into()),
+        cwd: field("cwd"),
+        detail: field("notification_type"),
     };
     if let Ok(mut s) = UnixStream::connect(path) {
         let _ = s.set_write_timeout(Some(Duration::from_millis(100)));
@@ -150,6 +171,7 @@ fn simple(path: &PathBuf, req: &Request) -> Result<Message, String> {
 fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
     match cmd {
         Cmd::Hook { .. } => unreachable!("handled in main"),
+        Cmd::Config { action } => config_cmd(action)?,
         Cmd::Session { state, source, id } => {
             let req = if state == "end" {
                 Request::SessionEnd { source, id }
@@ -252,6 +274,7 @@ fn describe(e: &Event) -> String {
         }
         Event::Knob { delta } => format!("knob  {delta:+}"),
         Event::Agent { state } => format!("agent state → {}", state.name()),
+        Event::Gesture { control, gesture } => format!("gesture {} {}", control.name(), gesture.name()),
         Event::Battery { battery } => format!(
             "battery {}% {} mV{}",
             battery.percent.map_or("?".into(), |p| p.to_string()),
@@ -331,5 +354,51 @@ fn print_status(s: &Status) {
             }
         );
     }
+    match (&s.config_path, &s.config_error) {
+        (_, Some(e)) => println!("config            ERROR, previous config in effect: {e}"),
+        (Some(p), None) if std::path::Path::new(p).exists() => println!("config            {p}"),
+        _ => println!("config            built-in defaults"),
+    }
+    if let Some(e) = &s.injection_error {
+        println!("key actions       {e}");
+    }
     println!("subscribers       {}", s.subscribers);
+}
+
+fn config_cmd(action: ConfigAction) -> Result<(), String> {
+    use vibekey_config::{default_path, Config, DEFAULT_TOML};
+    let path = default_path().ok_or("cannot work out the config location (no HOME)")?;
+    let read = || match std::fs::read_to_string(&path) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    };
+    match action {
+        ConfigAction::Path => println!("{}", path.display()),
+        ConfigAction::Defaults => print!("{DEFAULT_TOML}"),
+        ConfigAction::Init { force } => {
+            if path.exists() {
+                if !force {
+                    return Err(format!("{} exists; use --force to overwrite (a backup is kept)", path.display()));
+                }
+                let backup = path.with_extension("toml.bak");
+                std::fs::copy(&path, &backup).map_err(|e| e.to_string())?;
+                println!("backup: {}", backup.display());
+            }
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, DEFAULT_TOML).map_err(|e| e.to_string())?;
+            println!("wrote {}; edit it and vibekeyd applies changes within a second", path.display());
+        }
+        ConfigAction::Show => print!("{}", Config::effective_toml(read()?.as_deref())?),
+        ConfigAction::Check => match read()? {
+            None => println!("no file at {}: built-in defaults apply", path.display()),
+            Some(text) => {
+                Config::parse(Some(&text)).map_err(|e| format!("{}: {e}", path.display()))?;
+                println!("{}: OK", path.display());
+            }
+        },
+    }
+    Ok(())
 }

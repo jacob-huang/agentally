@@ -84,6 +84,7 @@ pub struct Engine {
     lighting: Option<Lighting>,
     original: Option<Original>,
     desired: Option<Pattern>,
+    steady: bool,
     agent_active: bool,
     stopped: bool,
     next_light_write: Instant,
@@ -114,6 +115,7 @@ impl Engine {
             lighting: None,
             original: saved_original,
             desired: None,
+            steady: false,
             agent_active: false,
             stopped: false,
             next_light_write: now,
@@ -125,6 +127,22 @@ impl Engine {
     /// Desired LED effects; applied on the next tick when possible.
     pub fn set_pattern(&mut self, p: Pattern) {
         self.desired = Some(p);
+    }
+
+    /// Keep lit LEDs on (work time 255) rather than using the unit's own
+    /// work time.
+    pub fn set_steady(&mut self, steady: bool) {
+        self.steady = steady;
+    }
+
+    /// Stop driving the LEDs: go back to the user's original effects.
+    pub fn clear_pattern(&mut self) {
+        self.desired = None;
+        self.steady = false;
+    }
+
+    pub fn set_idle_handoff(&mut self, d: Option<Duration>) {
+        self.cfg.idle_handoff = d;
     }
 
     /// Whether any agent session is in a state other than idle. Blocks the
@@ -360,7 +378,10 @@ impl Engine {
     }
 
     fn light_writes(&mut self, now: Instant) -> Vec<Action> {
-        let (Some(want), Some(cur)) = (self.desired, self.lighting.clone()) else {
+        let Some(cur) = self.lighting.clone() else {
+            return vec![];
+        };
+        let Some(want) = self.desired.or(self.original.map(|o| o.kinds)) else {
             return vec![];
         };
         if cur.mode != 2 {
@@ -378,7 +399,7 @@ impl Engine {
         let own_work = self.original.and_then(|o| o.work_times);
         for (i, l) in next.lights.iter_mut().enumerate() {
             l.kind = want[i];
-            l.work_time = if self.agent_active && want[i] != OFF {
+            l.work_time = if self.steady && self.desired.is_some() && want[i] != OFF {
                 WORK_TIME_STEADY
             } else {
                 own_work.map_or(l.work_time, |w| w[i])
@@ -675,6 +696,7 @@ mod tests {
     fn active_agent_holds_lit_leds_steady_and_idle_uses_own_work_time() {
         let (mut e, t0, _) = online_with_lighting(&LIGHTING);
         e.set_agent_active(true);
+        e.set_steady(true);
         e.set_pattern([0, 2, 2, 2]);
         e.tick(t0 + Duration::from_millis(1));
         let l = e.lighting.clone().unwrap();
@@ -682,6 +704,7 @@ mod tests {
         assert_eq!(work, vec![10, 255, 255, 255]);
         // Work time is written before the effect, so the write restarts the LED.
         e.set_agent_active(false);
+        e.set_steady(false);
         e.set_pattern([0, 0, 0, 1]);
         let w = sends(&e.tick(t0 + Duration::from_secs(1)));
         let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
@@ -689,6 +712,7 @@ mod tests {
         assert_eq!(w.iter().filter(|f| f[4] == 0x08).count(), 3);
         // Shutdown restores effects and work times.
         e.set_agent_active(true);
+        e.set_steady(true);
         e.set_pattern([0, 2, 2, 2]);
         e.tick(t0 + Duration::from_secs(2));
         let r: Vec<_> = sends(&e.on_shutdown()).into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();

@@ -6,6 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use clap::Parser;
+use vibekey_config::Config as UserConfig;
 use vibekeyd::{device, engine::Config, hub::Hub, server};
 
 /// Daemon for the Ulanzi AU05 Vibe Key: holds the receiver in vendor mode and
@@ -14,9 +15,13 @@ use vibekeyd::{device, engine::Config, hub::Hub, server};
 #[command(version)]
 struct Args {
     /// Hand control back to the firmware after this many seconds without
-    /// input (saves the key unit's battery). 0 = never.
-    #[arg(long, default_value_t = 300)]
-    idle_handoff: u64,
+    /// input (saves the key unit's battery). 0 = never. Overrides
+    /// `device.idle_handoff_s` in the config.
+    #[arg(long)]
+    idle_handoff: Option<u64>,
+    /// Config file (default: $XDG_CONFIG_HOME/vibekey/config.toml).
+    #[arg(long)]
+    config: Option<PathBuf>,
     /// Heartbeat interval in milliseconds.
     #[arg(long, default_value_t = 800)]
     heartbeat_ms: u64,
@@ -45,7 +50,22 @@ fn main() -> ExitCode {
         }
     }
 
-    let hub = Arc::new(Hub::new());
+    let config_path = args.config.or_else(vibekey_config::default_path);
+    let user_config = match config_path.as_deref().map(UserConfig::load) {
+        Some(Ok(c)) => c,
+        Some(Err(e)) => {
+            // Start anyway so the device keeps working; status shows the error.
+            eprintln!("config not applied, using built-in defaults: {e}");
+            UserConfig::builtin()
+        }
+        None => UserConfig::builtin(),
+    };
+    if let Some(p) = &config_path {
+        if p.exists() {
+            eprintln!("config loaded from {}", p.display());
+        }
+    }
+    let hub = Arc::new(Hub::new(user_config));
     {
         let hub = hub.clone();
         thread::spawn(move || server::serve(listener, hub));
@@ -53,10 +73,13 @@ fn main() -> ExitCode {
 
     let cfg = Config {
         heartbeat_interval: Duration::from_millis(args.heartbeat_ms.max(100)),
-        idle_handoff: (args.idle_handoff > 0).then(|| Duration::from_secs(args.idle_handoff)),
         ..Config::default()
     };
-    device::run(cfg, hub, stop);
+    let settings = device::Settings {
+        config_path,
+        idle_handoff_override: args.idle_handoff.map(|s| (s > 0).then(|| Duration::from_secs(s))),
+    };
+    device::run(cfg, hub, stop, settings);
 
     let _ = std::fs::remove_file(&path);
     eprintln!("stopped");

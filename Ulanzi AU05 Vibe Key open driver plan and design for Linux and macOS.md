@@ -133,7 +133,7 @@ Claude Code hooks call `vibekey session ...` with the session id and directory t
 
 As implemented in Phase 2 (`vibekey hook claude`); the full table is in [docs/LIGHTS.md](docs/LIGHTS.md).
 
-Default bindings for the coding profile:
+Default bindings for the coding profile (planned; the implemented defaults and every option are in [docs/CONFIG.md](docs/CONFIG.md), all overridable in `~/.config/vibekey/config.toml`):
 
 | Control | Gesture | Action |
 | --- | --- | --- |

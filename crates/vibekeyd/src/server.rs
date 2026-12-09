@@ -10,7 +10,8 @@ use std::thread;
 
 use std::time::Instant;
 
-use vibekey_api::{Event, Message, Request, PROTOCOL_VERSION};
+use vibekey_api::{AgentState, Event, Message, Request, PROTOCOL_VERSION};
+use vibekey_config::HookOutcome;
 
 use crate::hub::{now_ms, Hub};
 
@@ -68,15 +69,19 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
             },
             Ok(Request::Status) => Message::Status { status: hub.status() },
             Ok(Request::SessionUpdate { source, id, state, cwd, event }) => {
-                let prev = hub.registry.lock().unwrap().update(&source, &id, state, cwd, Instant::now());
-                if prev != Some(state) {
-                    let short: String = id.chars().take(8).collect();
-                    eprintln!(
-                        "session {source}/{short}: {} → {} ({})",
-                        prev.map_or("new", |p| p.name()),
-                        state.name(),
-                        event.as_deref().unwrap_or("manual")
-                    );
+                update_session(hub, &source, &id, state, cwd, event.as_deref().unwrap_or("manual"));
+                Message::Ok
+            }
+            Ok(Request::Hook { agent, event, session_id, cwd, detail }) => {
+                match hub.config().hook(&agent, &event, detail.as_deref()) {
+                    HookOutcome::State(state) => update_session(hub, &agent, &session_id, state, cwd, &event),
+                    HookOutcome::End => {
+                        if hub.registry.lock().unwrap().end(&agent, &session_id) {
+                            let short: String = session_id.chars().take(8).collect();
+                            eprintln!("session {agent}/{short}: ended ({event})");
+                        }
+                    }
+                    HookOutcome::Ignore => {}
                 }
                 Message::Ok
             }
@@ -115,4 +120,16 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
         send(&mut out, &reply)?;
     }
     Ok(())
+}
+
+fn update_session(hub: &Hub, source: &str, id: &str, state: AgentState, cwd: Option<String>, why: &str) {
+    let prev = hub.registry.lock().unwrap().update(source, id, state, cwd, Instant::now());
+    if prev != Some(state) {
+        let short: String = id.chars().take(8).collect();
+        eprintln!(
+            "session {source}/{short}: {} → {} ({why})",
+            prev.map_or("new", |p| p.name()),
+            state.name()
+        );
+    }
 }

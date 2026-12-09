@@ -4,6 +4,11 @@ What the AU05's lights mean while `vibekeyd` runs, how the state is chosen,
 and how the firmware behaves underneath. Protocol details are in
 [PROTOCOL.md §6](PROTOCOL.md#6-lighting-01-0b-88).
 
+Everything below describes the **defaults**. The pattern for each state, the
+hook-event mapping and the timeouts are all configurable in
+`~/.config/vibekey/config.toml` ([CONFIG.md](CONFIG.md)); the priority order
+and the firmware behaviour are fixed.
+
 ## The lights
 
 Four single-colour LEDs, all light amber (the colour is fixed):
@@ -22,7 +27,7 @@ active, the work time (see [Firmware behaviour](#firmware-behaviour)).
 ## States
 
 With several agent sessions, the lights show the most urgent one (priority 1
-wins).
+wins). Default patterns (`[lights.<state>]` in the config):
 
 | Priority | State | Meaning | Key 1 | Key 2 | Key 3 | Knob | Stays lit | Seen on our unit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -49,7 +54,9 @@ then goes dark, as Active mode normally behaves.
 `vibekey hooks install` adds `vibekey hook claude` to these events in
 `~/.claude/settings.json` (`vibekey hooks print` shows the entries,
 `vibekey hooks uninstall` removes them). The hook reads the event's JSON on
-stdin, prints nothing, gives up after about 100 ms and always exits 0.
+stdin, prints nothing, gives up after about 100 ms and always exits 0. The
+daemon maps the event with the `[hooks.claude]` config table; the defaults
+are:
 
 | Hook event | Session state |
 | --- | --- |
@@ -84,9 +91,11 @@ Other tools can send the same requests on the socket (see the README).
 
 ### Changes the daemon makes on its own
 
+Defaults; see `[sessions]` in the config.
+
 | Rule | Effect |
 | --- | --- |
-| A key press | Every `done` session becomes idle (the turn counts as seen) |
+| A key press (`ack_on_any_key`), or a gesture bound to `"ack"` | Every `done` session becomes idle (the turn counts as seen) |
 | `done` for 10 minutes | Becomes idle |
 | `working` with no update for 30 minutes | Becomes idle (agent killed without a Stop hook) |
 | No update for 12 hours | Session forgotten |
@@ -153,9 +162,10 @@ to half a second.
 
 ## Not done yet
 
-- Seeing error and listening on the unit. Listening has no source until voice
-  input lands in Phase 3.
+- Seeing error and listening on the unit. Listening comes from a
+  `{ hold = …, listening = true }` binding (push-to-talk) until voice input
+  lands in Phase 3.
 - Brightness or breathing speed per state (both are per-LED fields the
   firmware accepts; unused so far).
-- Codex and other agents' hooks.
-- A config file to change the patterns.
+- Default hook tables for Codex and other agents (add your own
+  `[hooks.<agent>]`, see CONFIG.md).

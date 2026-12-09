@@ -1,0 +1,192 @@
+# vibekey configuration
+#
+# Location: $XDG_CONFIG_HOME/vibekey/config.toml (default ~/.config/vibekey/).
+# vibekeyd reloads this file within a second of saving it. A broken file is
+# reported in `vibekey status` and the journal, and the previous config stays
+# in effect. `vibekey config check` validates it without the daemon.
+#
+# Everything you leave out keeps the built-in default shown here, so your file
+# only needs the lines you change. `vibekey config show` prints the result.
+
+# ---------------------------------------------------------------------------
+# Controls and gestures
+#
+# Controls: key1 (top, voice), key2 (middle, confirm), key3 (bottom, cancel),
+# knob (press and turn).
+#
+# Gestures on every control:
+#   tap      press and release
+#   double   two taps in quick succession (binding it delays `tap` by
+#            double_tap_ms, so leave it unbound if you want instant taps)
+#   hold     held for hold_ms; fires while still held
+# Knob only:
+#   left / right              one step counter-clockwise / clockwise
+#   press_left / press_right  one step while the knob is pressed (the press
+#                             then does not count as a tap)
+#
+# Actions:
+#   "none"                       do nothing (the gesture is still published on
+#                                the socket for other programs)
+#   "ack"                        mark finished agent turns as seen
+#   "Return", "ctrl+shift+t"     press a key or shortcut
+#   { keys = ["Down", "Return"] }       several shortcuts in a row
+#   { text = "yes\n" }                  type text (US layout, ASCII)
+#   { command = "notify-send hi" }      run a shell command (sh -c); it gets
+#                                       VIBEKEY_CONTROL and VIBEKEY_GESTURE
+#   { scroll = 3 }                      mouse wheel: positive scrolls up
+#   { hold = "F13" }                    hold only: keep the shortcut pressed
+#                                       until the key is released
+#   { hold = "F13", listening = true }  ... and show the listening LEDs
+#                                       meanwhile (push-to-talk)
+#
+# Key names: a-z, 0-9, F1-F24, Return (Enter), Escape (Esc), Tab, space,
+# BackSpace, Delete, Insert, Home, End, PageUp, PageDown, Up, Down, Left,
+# Right, minus, equal, bracketleft, bracketright, backslash, semicolon,
+# apostrophe, grave, comma, period, slash, CapsLock, Print, Pause, Menu,
+# VolumeUp, VolumeDown, Mute, MicMute, PlayPause, Next, Previous, Stop.
+# Modifiers: ctrl, shift, alt, altgr, super (also meta, win, cmd).
+#
+# Key actions need write access to /dev/uinput (packaging/linux/70-vibekey.rules).
+# ---------------------------------------------------------------------------
+
+[gestures]
+hold_ms = 500
+double_tap_ms = 300
+# A press that starts sooner than this after the previous release is ignored
+# (switch bounce).
+debounce_ms = 30
+
+# Defaults for working with Claude Code in a terminal: the knob moves through
+# menu options (permission prompts) and prompt history, the middle key
+# confirms and the bottom key cancels. The top key is left free for voice
+# input (planned); try { hold = "F13", listening = true } with a dictation
+# app bound to F13.
+
+[bindings.key1]
+tap = "none"
+double = "none"
+hold = "none"
+
+[bindings.key2]
+tap = "Return"
+double = "none"
+hold = "none"
+
+[bindings.key3]
+tap = "Escape"
+double = "none"
+hold = "none"
+
+[bindings.knob]
+tap = "none"
+double = "none"
+hold = "none"
+left = "Up"
+right = "Down"
+press_left = "PageUp"
+press_right = "PageDown"
+
+# ---------------------------------------------------------------------------
+# LED patterns per agent state
+#
+# LEDs: key1, key2, key3, knob. Effects: "off", "solid", "breathe".
+# steady = true keeps lit LEDs on (work time 255); false uses the unit's own
+# work time, so they show for a few seconds after a change and then go dark.
+# With several sessions the most urgent state wins:
+# waiting > error > listening > working > done > idle.
+# See docs/LIGHTS.md.
+# ---------------------------------------------------------------------------
+
+[lights.waiting]      # an agent needs approval or an answer
+key1 = "off"
+key2 = "breathe"
+key3 = "breathe"
+knob = "breathe"
+steady = true
+
+[lights.error]        # a turn failed
+key1 = "off"
+key2 = "off"
+key3 = "solid"
+knob = "breathe"
+steady = true
+
+[lights.listening]    # push-to-talk held
+key1 = "solid"
+key2 = "off"
+key3 = "off"
+knob = "solid"
+steady = true
+
+[lights.working]      # tools running or model generating
+key1 = "off"
+key2 = "off"
+key3 = "off"
+knob = "breathe"
+steady = true
+
+[lights.done]         # turn finished, not yet seen
+key1 = "off"
+key2 = "solid"
+key3 = "off"
+knob = "solid"
+steady = true
+
+[lights.idle]         # nothing active
+key1 = "off"
+key2 = "off"
+key3 = "off"
+knob = "solid"
+steady = false
+
+# ---------------------------------------------------------------------------
+# Sessions and device
+# ---------------------------------------------------------------------------
+
+[sessions]
+# A finished turn ("done") fades to idle after this long.
+done_decay_s = 600
+# "working" with no update for this long counts as idle (agent killed).
+working_stale_s = 1800
+# Sessions with no update for this long are forgotten.
+forget_s = 43200
+# Any key press marks finished turns as seen (in addition to "ack" actions).
+ack_on_any_key = true
+
+[device]
+# Hand the keys back to the firmware after this long without input and with
+# no active agent, so the key unit can sleep. 0 = never.
+idle_handoff_s = 300
+# Drive the LEDs from agent state. false leaves them as the unit has them.
+drive_lights = true
+
+# ---------------------------------------------------------------------------
+# Agent hooks: event name -> session state
+#
+# `vibekey hook <agent>` sends each hook event; these tables decide what it
+# means. Values: a state (waiting, error, listening, working, done, idle),
+# "end" (forget the session) or "ignore". "Event:detail" entries match an
+# event subtype (Claude Code's notification_type) before the plain event.
+# Events not listed are ignored. Add a [hooks.<name>] table for other agents.
+# ---------------------------------------------------------------------------
+
+[hooks.claude]
+SessionStart = "idle"
+SessionEnd = "end"
+UserPromptSubmit = "working"
+PreToolUse = "working"
+PostToolUse = "working"
+# A failed tool call is routine inside a turn; a failed turn is StopFailure.
+PostToolUseFailure = "working"
+PreCompact = "working"
+PostCompact = "working"
+ElicitationResult = "working"
+PermissionRequest = "waiting"
+Elicitation = "waiting"
+Notification = "waiting"
+"Notification:auth_success" = "ignore"
+Stop = "done"
+StopFailure = "error"
+# Claude Code fires SubagentStop after Stop for its own background work.
+SubagentStart = "ignore"
+SubagentStop = "ignore"

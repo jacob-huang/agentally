@@ -2,27 +2,43 @@
 //! status snapshot and the list of event subscribers.
 
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vibekey_api::{Event, Message, Status};
+
+use vibekey_config::Config;
 
 use crate::sessions::Registry;
 
 /// Lines buffered per subscriber before it is considered stuck and dropped.
 const SUBSCRIBER_BACKLOG: usize = 256;
 
-#[derive(Default)]
 pub struct Hub {
     subscribers: Mutex<Vec<SyncSender<String>>>,
     status: Mutex<Status>,
     /// Agent sessions reported by hooks; read by the device thread.
     pub registry: Mutex<Registry>,
+    /// Current config; replaced on reload by the device thread.
+    config: Mutex<Arc<Config>>,
 }
 
 impl Hub {
-    pub fn new() -> Hub {
-        Hub::default()
+    pub fn new(config: Config) -> Hub {
+        Hub {
+            subscribers: Mutex::default(),
+            status: Mutex::default(),
+            registry: Mutex::default(),
+            config: Mutex::new(Arc::new(config)),
+        }
+    }
+
+    pub fn config(&self) -> Arc<Config> {
+        self.config.lock().unwrap().clone()
+    }
+
+    pub fn set_config(&self, c: Config) {
+        *self.config.lock().unwrap() = Arc::new(c);
     }
 
     pub fn publish(&self, event: Event) {

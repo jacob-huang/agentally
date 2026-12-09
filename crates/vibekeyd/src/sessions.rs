@@ -46,6 +46,10 @@ impl Registry {
     }
 
     /// Returns the previous state (`None` for a new session).
+    pub fn set_timeouts(&mut self, t: Timeouts) {
+        self.timeouts = t;
+    }
+
     pub fn update(&mut self, source: &str, id: &str, state: AgentState, cwd: Option<String>, now: Instant) -> Option<AgentState> {
         let prev = self.sessions.get(&(source.to_owned(), id.to_owned())).map(|s| s.state);
         let entry = self

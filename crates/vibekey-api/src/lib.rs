@@ -93,6 +93,18 @@ pub enum Request {
     /// Forget one session.
     #[serde(rename = "session.end")]
     SessionEnd { source: String, id: String },
+    /// A raw agent hook event; the daemon maps it to a session state using
+    /// the `[hooks.<agent>]` table of its config.
+    Hook {
+        agent: String,
+        event: String,
+        session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+        /// Event subtype, e.g. Claude Code's `notification_type`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
     /// List sessions.
     Sessions,
 }
@@ -123,7 +135,7 @@ pub enum Message {
 }
 
 /// A physical control that has press and release.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Button {
     /// Top key (voice key on the factory layout).
@@ -134,6 +146,80 @@ pub enum Button {
     Key3,
     /// Knob press.
     Knob,
+}
+
+impl Button {
+    pub const ALL: [Button; 4] = [Button::Key1, Button::Key2, Button::Key3, Button::Knob];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Button::Key1 => "key1",
+            Button::Key2 => "key2",
+            Button::Key3 => "key3",
+            Button::Knob => "knob",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Button> {
+        Button::ALL.into_iter().find(|b| b.name() == s)
+    }
+}
+
+/// A recognised gesture on one control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gesture {
+    /// Press and release, shorter than the hold time.
+    Tap,
+    /// Two taps within the double-tap window.
+    Double,
+    /// Held past the hold time (fires while still held).
+    Hold,
+    /// Released after a hold.
+    Release,
+    /// Knob turned counter-clockwise one step.
+    Left,
+    /// Knob turned clockwise one step.
+    Right,
+    /// Knob turned counter-clockwise while pressed.
+    PressLeft,
+    /// Knob turned clockwise while pressed.
+    PressRight,
+}
+
+impl Gesture {
+    pub const ALL: [Gesture; 8] = [
+        Gesture::Tap,
+        Gesture::Double,
+        Gesture::Hold,
+        Gesture::Release,
+        Gesture::Left,
+        Gesture::Right,
+        Gesture::PressLeft,
+        Gesture::PressRight,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Gesture::Tap => "tap",
+            Gesture::Double => "double",
+            Gesture::Hold => "hold",
+            Gesture::Release => "release",
+            Gesture::Left => "left",
+            Gesture::Right => "right",
+            Gesture::PressLeft => "press_left",
+            Gesture::PressRight => "press_right",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Gesture> {
+        Gesture::ALL.into_iter().find(|g| g.name() == s)
+    }
+
+    /// Knob-only gestures.
+    pub fn is_rotation(self) -> bool {
+        matches!(self, Gesture::Left | Gesture::Right | Gesture::PressLeft | Gesture::PressRight)
+    }
 }
 
 /// Who is handling the controls.
@@ -165,6 +251,8 @@ pub enum Event {
     Battery { battery: Battery },
     /// The most urgent state across all sessions changed.
     Agent { state: AgentState },
+    /// A gesture was recognised (whether or not an action is bound to it).
+    Gesture { control: Button, gesture: Gesture },
     /// Connection, key-unit presence or mode changed.
     Device {
         connected: bool,
@@ -199,6 +287,12 @@ pub struct Status {
     pub lights: Option<[u8; 4]>,
     /// Global lighting mode: 0 always off, 1 always on, 2 active (work).
     pub lighting_mode: Option<u8>,
+    /// Config file in use, if any.
+    pub config_path: Option<String>,
+    /// Last config load error; the previous good config stays in effect.
+    pub config_error: Option<String>,
+    /// Key actions need /dev/uinput; set when it cannot be opened.
+    pub injection_error: Option<String>,
 }
 
 #[cfg(test)]

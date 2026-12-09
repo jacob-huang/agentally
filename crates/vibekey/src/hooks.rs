@@ -1,19 +1,11 @@
-//! Claude Code integration: hook event → agent state, and installing the hook
-//! entries into `~/.claude/settings.json`.
+//! Claude Code integration: installing the hook entries into
+//! `~/.claude/settings.json`. What each event means is the daemon's
+//! `[hooks.claude]` config table.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
-use vibekey_api::AgentState;
-
-/// What a hook event means for the session.
-#[derive(Debug, PartialEq, Eq)]
-pub enum HookAction {
-    Update(AgentState),
-    End,
-    Ignore,
-}
 
 /// Hook events we register. Every name here appears in real Claude Code
 /// settings files written by other tools (Orca, Ulanzi Studio) on this
@@ -39,31 +31,6 @@ pub const EVENTS: [&str; 16] = [
 
 /// Tool events take a matcher; `*` matches every tool.
 const TOOL_EVENTS: [&str; 4] = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"];
-
-pub fn claude_action(event: &str, payload: &Value) -> HookAction {
-    use AgentState::*;
-    match event {
-        "SessionStart" => HookAction::Update(Idle),
-        "SessionEnd" => HookAction::End,
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PreCompact" | "PostCompact"
-        | "ElicitationResult" => HookAction::Update(Working),
-        // Claude Code runs background subagents after Stop (seen: SubagentStop
-        // 3 s after Stop, same session id), which would undo `done`. Inside a
-        // turn the tool events already report Working.
-        "SubagentStart" | "SubagentStop" => HookAction::Ignore,
-        // A failed tool call is routine inside a turn; only a failed turn is an error.
-        "PostToolUseFailure" => HookAction::Update(Working),
-        "PermissionRequest" | "Elicitation" => HookAction::Update(Waiting),
-        "Notification" => match payload.get("notification_type").and_then(Value::as_str) {
-            Some("auth_success") => HookAction::Ignore,
-            // permission_prompt, idle_prompt, elicitation_dialog, or unknown.
-            _ => HookAction::Update(Waiting),
-        },
-        "Stop" => HookAction::Update(Done),
-        "StopFailure" => HookAction::Update(Error),
-        _ => HookAction::Ignore,
-    }
-}
 
 pub fn settings_path() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -185,26 +152,6 @@ pub fn edit_settings(path: &Path, f: impl FnOnce(&mut Value) -> Result<usize, St
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn maps_claude_events() {
-        let none = json!({});
-        assert_eq!(claude_action("UserPromptSubmit", &none), HookAction::Update(AgentState::Working));
-        assert_eq!(claude_action("PermissionRequest", &none), HookAction::Update(AgentState::Waiting));
-        assert_eq!(claude_action("Stop", &none), HookAction::Update(AgentState::Done));
-        assert_eq!(claude_action("StopFailure", &none), HookAction::Update(AgentState::Error));
-        assert_eq!(claude_action("SessionEnd", &none), HookAction::End);
-        assert_eq!(
-            claude_action("Notification", &json!({"notification_type": "auth_success"})),
-            HookAction::Ignore
-        );
-        assert_eq!(
-            claude_action("Notification", &json!({"notification_type": "idle_prompt"})),
-            HookAction::Update(AgentState::Waiting)
-        );
-        assert_eq!(claude_action("TeammateIdle", &none), HookAction::Ignore);
-        assert_eq!(claude_action("SubagentStop", &none), HookAction::Ignore);
-    }
 
     #[test]
     fn install_keeps_other_hooks_and_uninstall_restores() {
