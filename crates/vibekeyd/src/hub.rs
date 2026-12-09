@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vibekey_api::{Event, Message, Status};
 
-use vibekey_config::Config;
+use vibekey_config::{Config, DeliverMode};
 
 use crate::sessions::Registry;
 
@@ -21,6 +21,9 @@ pub struct Hub {
     pub registry: Mutex<Registry>,
     /// Current config; replaced on reload by the device thread.
     config: Mutex<Arc<Config>>,
+    /// Runtime delivery switch (CLI or `voice_deliver_toggle`); wins over
+    /// `voice.deliver`, loses to a binding's own `deliver`.
+    deliver_override: Mutex<Option<DeliverMode>>,
 }
 
 impl Hub {
@@ -30,7 +33,30 @@ impl Hub {
             status: Mutex::default(),
             registry: Mutex::default(),
             config: Mutex::new(Arc::new(config)),
+            deliver_override: Mutex::new(None),
         }
+    }
+
+    /// Delivery for voice bindings without their own `deliver`.
+    pub fn deliver_mode(&self) -> DeliverMode {
+        self.deliver_override.lock().unwrap().unwrap_or(self.config().voice.deliver_mode)
+    }
+
+    /// Set (or with `None` clear) the runtime switch. Refuses a mode the
+    /// config cannot carry out ("command" without a command).
+    pub fn set_deliver(&self, mode: Option<DeliverMode>) -> Result<DeliverMode, String> {
+        if let Some(m) = mode {
+            self.config().voice.delivering(m)?;
+        }
+        *self.deliver_override.lock().unwrap() = mode;
+        let now = self.deliver_mode();
+        eprintln!(
+            "voice: delivery {}{}",
+            now.name(),
+            if mode.is_some() { " (switched)" } else { " (from the config)" }
+        );
+        self.publish(Event::VoiceDeliver { mode: now.name().into() });
+        Ok(now)
     }
 
     pub fn config(&self) -> Arc<Config> {
@@ -74,6 +100,9 @@ impl Hub {
         let r = self.registry.lock().unwrap();
         s.agent_state = Some(r.aggregate());
         s.sessions = r.len();
+        drop(r);
+        s.voice_deliver = Some(self.deliver_mode().name().into());
+        s.voice_deliver_switched = self.deliver_override.lock().unwrap().is_some();
         s
     }
 }

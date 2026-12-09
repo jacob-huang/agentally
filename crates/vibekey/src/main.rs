@@ -57,6 +57,11 @@ enum Cmd {
     },
     /// List agent sessions.
     Sessions,
+    /// Voice input settings at runtime.
+    Voice {
+        #[command(subcommand)]
+        action: VoiceAction,
+    },
     /// Manage the Claude Code hook entries in ~/.claude/settings.json.
     Hooks {
         #[command(subcommand)]
@@ -85,6 +90,14 @@ enum ConfigAction {
     Check,
     /// Print the commented built-in defaults.
     Defaults,
+}
+
+#[derive(Subcommand)]
+enum VoiceAction {
+    /// Show or switch where dictation goes until vibekeyd restarts: type,
+    /// orca, command, or default (back to voice.deliver in the config).
+    /// Bindings with their own `deliver` are not affected.
+    Deliver { mode: Option<String> },
 }
 
 #[derive(Subcommand)]
@@ -175,6 +188,23 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
     match cmd {
         Cmd::Hook { .. } => unreachable!("handled in main"),
         Cmd::Config { action } => config_cmd(action)?,
+        Cmd::Voice { action: VoiceAction::Deliver { mode } } => {
+            if let Some(mode) = mode {
+                match simple(path, &Request::VoiceDeliver { mode })? {
+                    Message::Ok => {}
+                    Message::Error { message } => return Err(message),
+                    other => return Err(format!("unexpected reply {other:?}")),
+                }
+            }
+            match simple(path, &Request::Status)? {
+                Message::Status { status } => println!(
+                    "dictation delivery: {}{}",
+                    status.voice_deliver.as_deref().unwrap_or("?"),
+                    if status.voice_deliver_switched { " (switched at runtime; `default` returns to the config)" } else { " (from the config)" }
+                ),
+                other => return Err(format!("unexpected reply {other:?}")),
+            }
+        }
         Cmd::Session { state, source, id } => {
             let req = if state == "end" {
                 Request::SessionEnd { source, id }
@@ -279,6 +309,7 @@ fn describe(e: &Event) -> String {
         Event::Knob { delta } => format!("knob  {delta:+}"),
         Event::Agent { state } => format!("agent state → {}", state.name()),
         Event::Gesture { control, gesture } => format!("gesture {} {}", control.name(), gesture.name()),
+        Event::VoiceDeliver { mode } => format!("voice delivery → {mode}"),
         Event::Voice { state, detail } => match detail {
             Some(d) => format!("voice {}: {d}", state.name()),
             None => format!("voice {}", state.name()),
@@ -369,6 +400,9 @@ fn print_status(s: &Status) {
     }
     if let Some(e) = &s.injection_error {
         println!("key actions       {e}");
+    }
+    if let Some(d) = &s.voice_deliver {
+        println!("voice delivery    {d}{}", if s.voice_deliver_switched { " (switched at runtime)" } else { "" });
     }
     if let Some(e) = &s.voice_error {
         println!("voice input       last attempt failed: {e}");

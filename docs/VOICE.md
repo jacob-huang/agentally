@@ -81,6 +81,30 @@ With `deliver = "orca"` the text goes to an agent's Orca terminal through
   Orca pastes the prompt and presses Enter.
 - With no session in an Orca terminal, the text is typed as usual.
 
+## Choosing the delivery
+
+Three levels, the most specific wins:
+
+1. **Per gesture:** a voice binding can name its own delivery, e.g. hold to
+   send to Orca and double-tap to type at the cursor:
+
+       [bindings.key1]
+       hold = { voice = "hold", deliver = "orca" }
+       double = { voice = "toggle", deliver = "type" }
+
+2. **Runtime switch** (until vibekeyd restarts): double-tap the knob
+   (`voice_deliver_toggle`, flips between typing and Orca with a desktop
+   notification), or
+
+       vibekey voice deliver orca       # type, orca, command
+       vibekey voice deliver default    # back to the config
+       vibekey voice deliver            # show the current one
+
+3. **Config:** `voice.deliver`.
+
+`vibekey status` shows the current delivery (`voice delivery orca`), and
+`vibekey monitor` prints `voice delivery → …` on each switch.
+
 ## How it works
 
 1. **Key down.** If the key has a voice binding, vibekeyd starts
@@ -143,6 +167,7 @@ Test the service alone:
 | Hold the top key, speak 5 s, release, hold the middle key at once (hold registered 0.8 s after release, before the text) | Return waited for the text and followed it |
 | `deliver = "orca"`, Chrome focused: hold, speak, release | Text in the Orca prompt of this session, nothing typed in Chrome |
 | `deliver = "orca"`, Chrome focused: double-tap, speak, tap the middle key | Sent to the Orca session with Enter 2.2 s after the tap |
+| Knob double-tap, repeatedly | Delivery flips type ↔ orca at the gesture; the notification replaces the previous one at once (it queued for seconds before `--replace-id`) |
 
 Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
 +26 dB). Names whisper does not know are best fixed with `voice.prompt`.

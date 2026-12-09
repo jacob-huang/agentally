@@ -32,6 +32,13 @@
 #                                transcribe and type the text on release
 #   "voice_toggle"               tap or double: hands-free; record until the
 #                                next press of the same control
+#   { voice = "hold", deliver = "orca" }    push-to-talk with its own delivery
+#   { voice = "toggle", deliver = "type" }  hands-free with its own delivery
+#                                (deliver: "type", "orca" or "command"; see
+#                                [voice] below)
+#   "voice_deliver_toggle"       switch where dictation goes between typing
+#                                and Orca until vibekeyd restarts (also
+#                                `vibekey voice deliver type|orca|default`)
 #   "voice_submit"               submit dictation: finish a running recording
 #                                and press Return after its text (or after the
 #                                text still being transcribed, or in the Orca
@@ -93,7 +100,9 @@ hold = "none"
 
 [bindings.knob]
 tap = "none"
-double = "none"
+# Switch dictation between typing at the cursor and Orca (notification shows
+# which).
+double = "voice_deliver_toggle"
 hold = "none"
 left = "Up"
 right = "Down"
@@ -217,6 +226,9 @@ prompt = "Ulanzi Vibe Key AU05, vibekey, Claude Code, Codex, git, cargo, Rust, T
 timeout_s = 60
 # "type": type the text on the virtual keyboard (US layout; characters it
 # cannot type, such as accented letters, are dropped).
+# Which one applies: a binding's own `deliver` (e.g. hold = { voice =
+# "hold", deliver = "orca" }), else the runtime switch (knob double-tap,
+# `vibekey voice deliver …`), else this setting.
 # "command": run deliver_command (sh -c) with the text on stdin and in
 # $VIBEKEY_TEXT, e.g. "wl-copy" to put it on the clipboard instead.
 # "orca": send it with `orca terminal send` to the Orca terminal of the agent

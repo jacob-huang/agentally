@@ -61,7 +61,8 @@ Requests: `{"cmd":"ping"}`, `{"cmd":"status"}`, `{"cmd":"subscribe"}`,
 (mapped by the config's `[hooks.<agent>]` table),
 `{"cmd":"session.update","source":"claude","id":"…","state":"waiting","cwd":"…"}`
 (states: waiting, error, listening, working, done, idle; `cwd` optional) and
-`{"cmd":"session.end","source":"claude","id":"…"}`.
+`{"cmd":"session.end","source":"claude","id":"…"}` and
+`{"cmd":"voice.deliver","mode":"orca"}` (type, orca, command, default).
 Events after `subscribe` (preceded by the current device and battery state):
 
     {"type":"event","t_ms":…,"event":{"kind":"button","button":"key1","pressed":true}}
@@ -71,5 +72,6 @@ Events after `subscribe` (preceded by the current device and battery state):
     {"type":"event","t_ms":…,"event":{"kind":"agent","state":"done"}}
     {"type":"event","t_ms":…,"event":{"kind":"gesture","control":"key2","gesture":"tap"}}
     {"type":"event","t_ms":…,"event":{"kind":"voice","state":"delivered","detail":"run the tests"}}
+    {"type":"event","t_ms":…,"event":{"kind":"voice_deliver","mode":"orca"}}
 
 Buttons: `key1` (top), `key2` (middle), `key3` (bottom), `knob` (press).

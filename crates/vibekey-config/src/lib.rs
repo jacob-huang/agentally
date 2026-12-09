@@ -37,10 +37,13 @@ pub enum Action {
     /// Keep a shortcut pressed until the control is released (hold only).
     Hold { combo: Combo, listening: bool },
     /// Push-to-talk: record while held, transcribe on release (hold only).
-    Voice,
+    /// `deliver` overrides where the text goes for this gesture.
+    Voice { deliver: Option<DeliverMode> },
     /// Hands-free: start recording; the next press of the same control
     /// stops it and transcribes (tap or double).
-    VoiceToggle,
+    VoiceToggle { deliver: Option<DeliverMode> },
+    /// Switch the runtime delivery between typing and Orca.
+    VoiceDeliverToggle,
     /// Submit dictation: stop a running recording and press Return after its
     /// text, or press Return after the text still being transcribed, or
     /// just press Return.
@@ -80,6 +83,28 @@ pub struct Sessions {
 pub struct Device {
     pub idle_handoff: Option<Duration>,
     pub drive_lights: bool,
+}
+
+/// A delivery choice by name, resolved against the `[voice]` settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliverMode {
+    Type,
+    Orca,
+    Command,
+}
+
+impl DeliverMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            DeliverMode::Type => "type",
+            DeliverMode::Orca => "orca",
+            DeliverMode::Command => "command",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<DeliverMode> {
+        [DeliverMode::Type, DeliverMode::Orca, DeliverMode::Command].into_iter().find(|m| m.name() == s)
+    }
 }
 
 /// Where the transcribed text goes.
@@ -122,6 +147,10 @@ pub struct Voice {
     pub prompt: Option<String>,
     pub timeout: Duration,
     pub deliver: Deliver,
+    /// The configured `voice.deliver` by name.
+    pub deliver_mode: DeliverMode,
+    deliver_command: Option<String>,
+    orca_cli: Option<String>,
     pub trailing_space: bool,
     /// Press Return after the text.
     pub submit: bool,
@@ -189,7 +218,7 @@ impl Config {
     pub fn voice_starts_on(&self, control: Button) -> bool {
         [Gesture::Tap, Gesture::Double, Gesture::Hold]
             .iter()
-            .any(|g| matches!(self.action(control, *g), Action::Voice | Action::VoiceToggle))
+            .any(|g| matches!(self.action(control, *g), Action::Voice { .. } | Action::VoiceToggle { .. }))
     }
 
     pub fn lights(&self, state: AgentState) -> StateLights {
@@ -347,10 +376,10 @@ fn validate(t: Table) -> Result<Config, String> {
             if matches!(action, Action::Hold { .. }) && gesture != Gesture::Hold {
                 return Err(format!("{at}: {{ hold = … }} only works on the hold gesture"));
             }
-            if action == Action::Voice && gesture != Gesture::Hold {
+            if matches!(action, Action::Voice { .. }) && gesture != Gesture::Hold {
                 return Err(format!("{at}: \"voice\" (push-to-talk) only works on the hold gesture; use \"voice_toggle\""));
             }
-            if action == Action::VoiceToggle && !matches!(gesture, Gesture::Tap | Gesture::Double) {
+            if matches!(action, Action::VoiceToggle { .. }) && !matches!(gesture, Gesture::Tap | Gesture::Double) {
                 return Err(format!("{at}: \"voice_toggle\" only works on tap or double"));
             }
             bindings.insert((button, gesture), action);
@@ -405,6 +434,11 @@ fn validate(t: Table) -> Result<Config, String> {
     }
 
     let voice = validate_voice(&raw.voice)?;
+    for ((b, g), action) in &bindings {
+        if let Action::Voice { deliver: Some(m) } | Action::VoiceToggle { deliver: Some(m) } = action {
+            voice.delivering(*m).map_err(|e| format!("bindings.{}.{}: {e}", b.name(), g.name()))?;
+        }
+    }
     let s = &raw.sessions;
     let secs = Duration::from_secs;
     Ok(Config {
@@ -430,6 +464,23 @@ fn validate(t: Table) -> Result<Config, String> {
     })
 }
 
+fn resolve_deliver(mode: DeliverMode, command: &Option<String>, orca_cli: &Option<String>) -> Result<Deliver, String> {
+    Ok(match mode {
+        DeliverMode::Type => Deliver::Type,
+        DeliverMode::Orca => Deliver::Orca { cli: orca_cli.clone() },
+        DeliverMode::Command => Deliver::Command(command.clone().ok_or("needs voice.deliver_command")?),
+    })
+}
+
+impl Voice {
+    /// These settings with delivery switched to `mode`.
+    pub fn delivering(&self, mode: DeliverMode) -> Result<Voice, String> {
+        let deliver = resolve_deliver(mode, &self.deliver_command, &self.orca_cli)
+            .map_err(|e| format!("deliver = \"command\" {e}"))?;
+        Ok(Voice { deliver, deliver_mode: mode, ..self.clone() })
+    }
+}
+
 fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
     let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_owned());
     let source = match v.source.trim() {
@@ -452,14 +503,12 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
     if !(1..=600).contains(&v.timeout_s) {
         return Err(format!("voice.timeout_s = {} (allowed 1-600)", v.timeout_s));
     }
-    let deliver = match v.deliver.as_str() {
-        "type" => Deliver::Type,
-        "command" => Deliver::Command(
-            opt(&v.deliver_command).ok_or("voice.deliver = \"command\" needs voice.deliver_command")?,
-        ),
-        "orca" => Deliver::Orca { cli: opt(&v.orca_cli) },
-        d => return Err(format!("voice.deliver = {d:?} (\"type\", \"orca\" or \"command\")")),
-    };
+    let deliver_mode = DeliverMode::parse(&v.deliver)
+        .ok_or_else(|| format!("voice.deliver = {:?} (\"type\", \"orca\" or \"command\")", v.deliver))?;
+    let deliver_command = opt(&v.deliver_command);
+    let orca_cli = opt(&v.orca_cli);
+    let deliver = resolve_deliver(deliver_mode, &deliver_command, &orca_cli)
+        .map_err(|e| format!("voice.deliver = \"command\" {e}"))?;
     let s = &v.stt;
     let stt = match s.backend.as_str() {
         "http" => {
@@ -485,6 +534,9 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
         prompt: opt(&v.prompt),
         timeout: Duration::from_secs(v.timeout_s),
         deliver,
+        deliver_mode,
+        deliver_command,
+        orca_cli,
         trailing_space: v.trailing_space,
         submit: v.submit,
     })
@@ -494,8 +546,9 @@ fn parse_action(v: &Value) -> Result<Action, String> {
     match v {
         Value::String(s) if s == "none" => Ok(Action::None),
         Value::String(s) if s == "ack" => Ok(Action::Ack),
-        Value::String(s) if s == "voice" => Ok(Action::Voice),
-        Value::String(s) if s == "voice_toggle" => Ok(Action::VoiceToggle),
+        Value::String(s) if s == "voice" => Ok(Action::Voice { deliver: None }),
+        Value::String(s) if s == "voice_toggle" => Ok(Action::VoiceToggle { deliver: None }),
+        Value::String(s) if s == "voice_deliver_toggle" => Ok(Action::VoiceDeliverToggle),
         Value::String(s) if s == "voice_submit" => Ok(Action::VoiceSubmit),
         Value::String(s) => Ok(Action::Keys(vec![keys::parse_combo(s)?])),
         Value::Table(t) => {
@@ -545,11 +598,25 @@ fn parse_action(v: &Value) -> Result<Action, String> {
                     Some(_) => return Err("listening must be true or false".into()),
                 };
                 Ok(Action::Hold { combo, listening })
+            } else if let Some(x) = t.get("voice") {
+                only("voice", &["voice", "deliver"])?;
+                let deliver = match t.get("deliver") {
+                    None => None,
+                    Some(Value::String(d)) => Some(
+                        DeliverMode::parse(d).ok_or_else(|| format!("deliver = {d:?} (\"type\", \"orca\" or \"command\")"))?,
+                    ),
+                    Some(_) => return Err("deliver must be a string".into()),
+                };
+                match x.as_str() {
+                    Some("hold") => Ok(Action::Voice { deliver }),
+                    Some("toggle") => Ok(Action::VoiceToggle { deliver }),
+                    _ => Err("voice must be \"hold\" (push-to-talk) or \"toggle\" (hands-free)".into()),
+                }
             } else {
-                Err("expected one of keys, text, command, scroll, hold".into())
+                Err("expected one of keys, text, command, scroll, hold, voice".into())
             }
         }
-        _ => Err("expected a string (\"none\", \"ack\", \"voice\", \"voice_toggle\", \"voice_submit\", a shortcut) or a table".into()),
+        _ => Err("expected a string (\"none\", \"ack\", \"voice\", \"voice_toggle\", \"voice_submit\", \"voice_deliver_toggle\", a shortcut) or a table".into()),
     }
 }
 
@@ -564,8 +631,12 @@ mod tests {
         assert_eq!(c.action(Button::Key3, Gesture::Tap), &Action::Keys(vec![keys::parse_combo("Escape").unwrap()]));
         assert_eq!(c.action(Button::Knob, Gesture::Right), &Action::Keys(vec![keys::parse_combo("Down").unwrap()]));
         assert!(!c.is_bound(Button::Key1, Gesture::Tap));
-        assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice);
-        assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle);
+        assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice { deliver: None });
+        assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle { deliver: None });
+        assert_eq!(c.action(Button::Knob, Gesture::Double), &Action::VoiceDeliverToggle);
+        assert_eq!(c.voice.deliver_mode, DeliverMode::Type);
+        assert_eq!(c.voice.delivering(DeliverMode::Orca).unwrap().deliver, Deliver::Orca { cli: None });
+        assert!(c.voice.delivering(DeliverMode::Command).is_err());
         assert_eq!(c.action(Button::Key2, Gesture::Hold), &Action::VoiceSubmit);
         assert!(c.voice_starts_on(Button::Key1));
         assert!(!c.voice_starts_on(Button::Key2));
@@ -614,6 +685,17 @@ mod tests {
     }
 
     #[test]
+    fn per_gesture_delivery() {
+        let c = Config::parse(Some(
+            "[bindings.key1]\nhold = { voice = \"hold\", deliver = \"orca\" }\ndouble = { voice = \"toggle\", deliver = \"type\" }\n",
+        ))
+        .unwrap();
+        assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice { deliver: Some(DeliverMode::Orca) });
+        assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle { deliver: Some(DeliverMode::Type) });
+        assert!(c.voice_starts_on(Button::Key1));
+    }
+
+    #[test]
     fn binding_replaces_whole_action() {
         let c = Config::parse(Some("[bindings.key1]\nhold = { command = \"true\" }\n"));
         assert!(c.is_ok());
@@ -644,6 +726,10 @@ mod tests {
         assert!(err("[voice]\ndeliver = \"command\"").contains("deliver_command"));
         assert!(err("[voice.stt]\nurl = \"localhost:1\"").contains("voice.stt.url"));
         assert!(err("[voice]\ncancel = \"key9\"").contains("voice.cancel"));
+        assert!(err("[bindings.key1]\nhold = { voice = \"push\" }").contains("hold"));
+        assert!(err("[bindings.key1]\nhold = { voice = \"hold\", deliver = \"paste\" }").contains("deliver"));
+        assert!(err("[bindings.key1]\ntap = { voice = \"hold\" }").contains("push-to-talk"));
+        assert!(err("[bindings.key1]\nhold = { voice = \"hold\", deliver = \"command\" }").contains("deliver_command"));
         assert!(err("not toml [").contains("expected") || !err("not toml [").is_empty());
     }
 }

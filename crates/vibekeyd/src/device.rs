@@ -5,12 +5,12 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
 use vibekey_api::{AgentState, Button, Event, Gesture, Mode, Status, VoiceState};
-use vibekey_config::Action as Bound;
+use vibekey_config::{Action as Bound, DeliverMode};
 use vibekey_hid::{HidApi, InputWatch, Transport};
 
 use crate::actions::{Injector, Job};
@@ -39,7 +39,8 @@ enum Mic {
     Idle,
     /// Capture started at key-down; the gesture is not known yet.
     Primed { control: Button, since: Instant },
-    Recording { control: Button, hands_free: bool, since: Instant },
+    /// `deliver`: the binding's own delivery, if it names one.
+    Recording { control: Button, hands_free: bool, since: Instant, deliver: Option<DeliverMode> },
 }
 
 /// Turns key events into gestures and actions, and owns config reloads.
@@ -51,6 +52,9 @@ struct Controls {
     /// Session id showing the listening LEDs for the current recording.
     voice_id: String,
     voice_seq: u64,
+    /// Desktop notification to replace on the next one (GNOME otherwise
+    /// queues a new popup until the previous one expires).
+    notify_id: Arc<Mutex<Option<u32>>>,
     settings: Settings,
     config_stamp: Option<(SystemTime, u64)>,
     config_error: Option<String>,
@@ -194,13 +198,13 @@ impl Controls {
             return true;
         }
         let starts = match (gesture, action) {
-            (Gesture::Hold, Bound::Voice) => Some(false),
-            (Gesture::Tap | Gesture::Double, Bound::VoiceToggle) => Some(true),
+            (Gesture::Hold, Bound::Voice { deliver }) => Some((false, *deliver)),
+            (Gesture::Tap | Gesture::Double, Bound::VoiceToggle { deliver }) => Some((true, *deliver)),
             _ => None,
         };
         match (self.mic, starts) {
-            (Mic::Primed { control: c, .. }, Some(hands_free)) if c == control => {
-                self.mic_begin(hub, control, hands_free);
+            (Mic::Primed { control: c, .. }, Some((hands_free, deliver))) if c == control => {
+                self.mic_begin(hub, control, hands_free, deliver);
                 true
             }
             (Mic::Primed { control: c, .. }, None) if c == control => {
@@ -213,9 +217,9 @@ impl Controls {
                 self.mic_stop(hub);
                 true
             }
-            (Mic::Idle, Some(hands_free)) => {
+            (Mic::Idle, Some((hands_free, deliver))) => {
                 self.voice.start(&cfg.voice);
-                self.mic_begin(hub, control, hands_free);
+                self.mic_begin(hub, control, hands_free, deliver);
                 true
             }
             (_, Some(_)) => true,
@@ -223,7 +227,7 @@ impl Controls {
         }
     }
 
-    fn mic_begin(&mut self, hub: &Hub, control: Button, hands_free: bool) {
+    fn mic_begin(&mut self, hub: &Hub, control: Button, hands_free: bool, deliver: Option<DeliverMode>) {
         self.voice_seq += 1;
         self.voice_id = format!("voice-{}", self.voice_seq);
         let now = Instant::now();
@@ -233,7 +237,7 @@ impl Controls {
             .update("vibekey", &self.voice_id, AgentState::Listening, None, now);
         hub.publish(Event::Voice { state: VoiceState::Recording, detail: None });
         eprintln!("voice: recording ({})", if hands_free { "hands-free" } else { "push-to-talk" });
-        self.mic = Mic::Recording { control, hands_free, since: now };
+        self.mic = Mic::Recording { control, hands_free, since: now, deliver };
     }
 
     /// Stop and hand the audio to the transcriber; it ends the session.
@@ -242,8 +246,31 @@ impl Controls {
     }
 
     fn mic_finish(&mut self, hub: &Hub, submit: bool) {
-        self.voice.stop(self.voice_id.clone(), &hub.config().voice, submit);
+        let Mic::Recording { deliver, .. } = self.mic else { return };
+        // The binding's own delivery, else the runtime switch, else the config.
+        let mode = deliver.unwrap_or_else(|| hub.deliver_mode());
+        let cfg = hub.config();
+        let voice = cfg.voice.delivering(mode).unwrap_or_else(|e| {
+            eprintln!("voice: {e}; using voice.deliver");
+            cfg.voice.clone()
+        });
+        self.voice.stop(self.voice_id.clone(), &voice, submit);
         self.mic = Mic::Idle;
+    }
+
+    /// `voice_deliver_toggle`: flip the runtime delivery between typing and
+    /// Orca, and say so on the desktop.
+    fn toggle_delivery(&mut self, hub: &Hub) {
+        let next = if hub.deliver_mode() == DeliverMode::Orca { DeliverMode::Type } else { DeliverMode::Orca };
+        if let Err(e) = hub.set_deliver(Some(next)) {
+            eprintln!("voice: {e}");
+            return;
+        }
+        let body = match next {
+            DeliverMode::Orca => "Dictation goes to the waiting Orca agent",
+            _ => "Dictation is typed at the cursor",
+        };
+        notify(&self.notify_id, body);
     }
 
     /// `voice_submit`: finish and submit a recording, or submit the text
@@ -276,6 +303,10 @@ impl Controls {
         let action = hub.config().action(control, gesture).clone();
         match &action {
             Bound::None => return,
+            Bound::VoiceDeliverToggle => {
+                self.toggle_delivery(hub);
+                return;
+            }
             Bound::Ack => {
                 if hub.registry.lock().unwrap().acknowledge() {
                     eprintln!("{} {}: finished turns acknowledged", control.name(), gesture.name());
@@ -292,6 +323,28 @@ impl Controls {
         }
         self.injector.send(Job::Run { action, control, gesture });
     }
+}
+
+/// Best-effort desktop notification that replaces the previous one; no
+/// notification daemon just means no popup.
+fn notify(last: &Arc<Mutex<Option<u32>>>, body: &str) {
+    let mut cmd = std::process::Command::new("notify-send");
+    cmd.args(["-a", "vibekey", "-t", "2500", "-e", "-p", "-i", "audio-input-microphone"]);
+    if let Some(id) = *last.lock().unwrap() {
+        cmd.arg(format!("--replace-id={id}"));
+    }
+    cmd.args(["vibekey", body])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let last = last.clone();
+    std::thread::spawn(move || {
+        if let Ok(out) = cmd.output() {
+            if let Ok(id) = String::from_utf8_lossy(&out.stdout).trim().parse() {
+                *last.lock().unwrap() = Some(id);
+            }
+        }
+    });
 }
 
 fn timing(c: &vibekey_config::Config) -> Timing {
@@ -312,6 +365,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         mic: Mic::Idle,
         voice_id: String::new(),
         voice_seq: 0,
+        notify_id: Arc::default(),
         settings,
         config_stamp: None,
         config_error: None,
@@ -562,6 +616,9 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         config_error: controls.config_error.clone(),
         injection_error: controls.injector.error.lock().unwrap().clone(),
         voice_error: controls.voice.error.lock().unwrap().clone(),
+        // Filled in live by Hub::status.
+        voice_deliver: None,
+        voice_deliver_switched: false,
     });
 }
 

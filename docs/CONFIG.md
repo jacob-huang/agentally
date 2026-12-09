@@ -70,6 +70,9 @@ Timing (`[gestures]`): `hold_ms` (default 500), `double_tap_ms` (300),
 | `"ack"` | Mark finished agent turns as seen (`done` → idle) |
 | `"voice"` | On `hold` only: push-to-talk. Record while held, type the transcript on release ([VOICE.md](VOICE.md)) |
 | `"voice_toggle"` | On `tap` or `double`: hands-free. Record until the next press of the same key |
+| `{ voice = "hold", deliver = "orca" }` | Push-to-talk with its own delivery (`"type"`, `"orca"` or `"command"`) |
+| `{ voice = "toggle", deliver = "type" }` | Hands-free with its own delivery |
+| `"voice_deliver_toggle"` | Switch dictation between typing and Orca until vibekeyd restarts; a desktop notification says which |
 | `"voice_submit"` | Submit dictation: finish a running recording and press Return after its text, or press Return after the text still being transcribed, or Enter in the Orca terminal that got a dictation in the last 30 s; otherwise just Return |
 | `"Return"`, `"ctrl+shift+t"` | Press a key or shortcut |
 | `{ keys = ["Down", "Return"] }` | Several shortcuts in a row |
@@ -110,7 +113,8 @@ Set up for Claude Code in a terminal:
 | key3 | tap | `Escape` | Cancel: interrupt or reject |
 | knob | left / right | `Up` / `Down` | Move through menu options and prompt history |
 | knob | press_left / press_right | `PageUp` / `PageDown` | Faster scrolling |
-| knob | tap, double, hold | none | Free |
+| knob | double | `voice_deliver_toggle` | Switch dictation between typing at the cursor and Orca |
+| knob | tap, hold | none | Free |
 
 In a permission prompt: turn the knob to pick an option, press the middle key
 to accept, the bottom key to reject. Any key press also marks finished turns

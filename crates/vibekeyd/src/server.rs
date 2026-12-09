@@ -90,6 +90,18 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 }
                 Message::Ok
             }
+            Ok(Request::VoiceDeliver { mode }) => {
+                let m = match mode.as_str() {
+                    "default" => Ok(None),
+                    m => vibekey_config::DeliverMode::parse(m)
+                        .map(Some)
+                        .ok_or_else(|| format!("unknown delivery {m:?} (type, orca, command, default)")),
+                };
+                match m.and_then(|m| hub.set_deliver(m)) {
+                    Ok(_) => Message::Ok,
+                    Err(e) => Message::Error { message: e },
+                }
+            }
             Ok(Request::SessionEnd { source, id }) => {
                 hub.registry.lock().unwrap().end(&source, &id);
                 Message::Ok

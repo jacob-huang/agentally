@@ -95,6 +95,10 @@ pub enum Request {
     /// Forget one session.
     #[serde(rename = "session.end")]
     SessionEnd { source: String, id: String },
+    /// Switch where dictation goes until the daemon restarts: "type",
+    /// "orca", "command", or "default" (back to the config).
+    #[serde(rename = "voice.deliver")]
+    VoiceDeliver { mode: String },
     /// A raw agent hook event; the daemon maps it to a session state using
     /// the `[hooks.<agent>]` table of its config.
     Hook {
@@ -271,6 +275,8 @@ pub enum Event {
     Agent { state: AgentState },
     /// A gesture was recognised (whether or not an action is bound to it).
     Gesture { control: Button, gesture: Gesture },
+    /// Dictation delivery switched (runtime): "type", "orca" or "command".
+    VoiceDeliver { mode: String },
     /// Voice input progress: recording, transcribing, delivered (with the
     /// text), empty, cancelled or error (with the reason).
     Voice { state: VoiceState, detail: Option<String> },
@@ -318,6 +324,12 @@ pub struct Status {
     /// next success.
     #[serde(default)]
     pub voice_error: Option<String>,
+    /// Where dictation goes for voice bindings without their own `deliver`.
+    #[serde(default)]
+    pub voice_deliver: Option<String>,
+    /// `voice_deliver` comes from a runtime switch, not the config.
+    #[serde(default)]
+    pub voice_deliver_switched: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
