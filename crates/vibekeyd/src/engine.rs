@@ -282,6 +282,7 @@ impl Engine {
         if let Some((b, _)) = self.wake {
             if reports.iter().any(|r| native::is_release(r)) {
                 self.wake = None;
+                out.push(Action::Log(format!("wake press of {b:?} released (native report)")));
                 self.last_input = Some(now);
                 self.idle_since = now;
                 out.push(Action::Emit(Event::Button { button: b, pressed: false }));
@@ -437,6 +438,7 @@ impl Engine {
                         return out;
                     }
                     self.wake = None;
+                    out.push(Action::Log(format!("wake press of {b:?} released (vendor event)")));
                 }
             }
             out.push(Action::Emit(event));

@@ -129,7 +129,10 @@ matches exactly one control's binding (a combo may take two reports) is
 emitted as that control's press, released by the native all-up report, a
 later vendor release, or after 60 s. Shared codes (four controls on
 `02 01` here) only wake. vibekeyd also EVIOCGRABs interface 2's evdev
-nodes so the desktop never sees these presses. OPEN: whether a press held
+nodes so the desktop never sees these presses. Verified 2026-12-09: after a
+30 s handoff a top-key hold (Super/Cmd+E) was recognised ("wake press is
+Key1") and started push-to-talk, transcribed and delivered; a middle-key
+press (`02 01`, shared) only woke the unit. OPEN: whether a press held
 across the resume ends with a native or a vendor release; whether vendor
 events still arrive for slots bound to mouse codes (we only had keyboard
 bindings).

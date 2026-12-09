@@ -171,6 +171,7 @@ Test the service alone:
 | Hold the top key, speak 5 s, release, hold the middle key at once (hold registered 0.8 s after release, before the text) | Return waited for the text and followed it |
 | `deliver = "orca"`, Chrome focused: hold, speak, release | Text in the Orca prompt of this session, nothing typed in Chrome |
 | `deliver = "orca"`, Chrome focused: double-tap, speak, tap the middle key | Sent to the Orca session with Enter 2.2 s after the tap |
+| After a 30 s idle handoff: hold the top key, speak, release | The wake press counted: recording started 1 s after the press, 4.2 s transcribed in 1.0 s and sent to Orca |
 | Knob double-tap, repeatedly | Delivery flips type ↔ orca at the gesture; the notification replaces the previous one at once (it queued for seconds before `--replace-id`) |
 
 Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
