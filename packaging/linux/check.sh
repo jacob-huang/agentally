@@ -1,9 +1,11 @@
 #!/bin/sh
-# Read-only checks after packaging/linux/install.sh: services, udev rule,
-# receiver, input-device hold, key table, Orca polling and voice. Sends
-# nothing to the device beyond what vibekeyd itself does.
-#   packaging/linux/check.sh
-cd "$(dirname "$0")/../.." || exit 1
+# Read-only checks after an install (packaging/linux/setup.sh, install.sh or
+# the .deb): services, udev rule, receiver, input-device hold, key table,
+# Orca polling and voice. Sends nothing to the device beyond what vibekeyd
+# itself does.
+#   packaging/linux/check.sh        (from a checkout)
+#   /usr/share/vibekey/check.sh     (from the .deb)
+here=$(cd "$(dirname "$0")" && pwd)
 fails=0
 pass() { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
@@ -17,10 +19,16 @@ since=$(systemctl --user show vibekeyd -p ActiveEnterTimestamp --value)
 note "vibekeyd up since $since"
 
 echo "udev rule"
-if cmp -s packaging/linux/70-vibekey.rules /etc/udev/rules.d/70-vibekey.rules; then
-    pass "installed rule matches the repo"
+# A rule in /etc overrides the packaged one in /usr/lib with the same name.
+installed=/etc/udev/rules.d/70-vibekey.rules
+[ -f "$installed" ] || installed=/usr/lib/udev/rules.d/70-vibekey.rules
+if [ -f "$here/70-vibekey.rules" ]; then ref="$here/70-vibekey.rules"; else ref=/usr/lib/udev/rules.d/70-vibekey.rules; fi
+if [ ! -f "$installed" ]; then
+    fail "no udev rule installed (packaging/linux/setup.sh installs it)"
+elif cmp -s "$ref" "$installed"; then
+    pass "$installed is current"
 else
-    fail "installed rule differs or is missing (see the top of install.sh)"
+    fail "$installed differs from $ref; reinstall it (packaging/linux/setup.sh)"
 fi
 
 # Give a fresh daemon time to connect, read the key table and poll Orca.

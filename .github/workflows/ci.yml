@@ -19,7 +19,7 @@ jobs:
       # Tests include decoding every captured frame in fixtures/.
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: bash -n packaging/linux/install.sh packaging/linux/check.sh packaging/gnome-shell/install.sh
+      - run: bash -n packaging/linux/install.sh packaging/linux/check.sh packaging/gnome-shell/install.sh packaging/linux/setup.sh packaging/linux/whisper-setup.sh packaging/debian/build-deb.sh
       - run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings

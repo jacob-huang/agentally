@@ -1,6 +1,6 @@
 [Unit]
 Description=Local speech-to-text for vibekey voice input (whisper.cpp server)
-Documentation=file://%h/Documents/homelab/ulanzi-vibekey-au05/docs/VOICE.md
+Documentation=https://github.com/jacob-huang/vibekey/blob/main/docs/VOICE.md
 
 [Service]
 Type=simple

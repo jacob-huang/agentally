@@ -1,6 +1,6 @@
 [Unit]
 Description=Ulanzi AU05 Vibe Key daemon
-Documentation=file://%h/Documents/homelab/ulanzi-vibekey-au05/README.md
+Documentation=https://github.com/jacob-huang/vibekey
 
 [Service]
 Type=simple

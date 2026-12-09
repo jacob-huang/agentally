@@ -43,19 +43,36 @@ Any key press also marks finished turns as seen.
 ## Install (Linux)
 
 Needs Rust (cargo), and for voice input git, cmake and a C++ compiler.
+Either way, quit Ulanzi Studio on the same machine first.
 
-    sudo -A install -m 0644 packaging/linux/70-vibekey.rules /etc/udev/rules.d/
-    sudo -A udevadm control --reload-rules
-    sudo -A udevadm trigger --subsystem-match=hidraw --subsystem-match=input --action=change
-    packaging/linux/install.sh         # build, install to ~/.local/bin, start the user service
-    packaging/linux/whisper-setup.sh   # local speech-to-text server for voice input
-    vibekey hooks install              # Claude Code hooks → LEDs (`vibekey hooks uninstall` removes them)
-    packaging/linux/check.sh           # read-only checks: service, udev, device, keys, voice
-    packaging/gnome-shell/install.sh   # optional: per-application profiles on GNOME (log out and in once)
+**From a checkout, one step** (asks for your password once, for the udev rule):
+
+    packaging/linux/setup.sh           # udev rule, daemon + CLI, Claude Code hooks,
+                                       # GNOME extension, local speech-to-text, checks
+
+`--no-voice`, `--no-hooks` and `--no-gnome` skip those parts; running it again
+updates everything. After a first install of the GNOME extension, log out and
+back in once.
+
+**As a Debian/Ubuntu package:**
+
+    packaging/debian/build-deb.sh      # -> target/debian/vibekey_<version>_<arch>.deb
+    sudo apt install ./target/debian/vibekey_*.deb
+    systemctl --user daemon-reload && systemctl --user start vibekeyd
+    /usr/share/vibekey/whisper-setup.sh   # optional: local speech-to-text
+    vibekey hooks install                 # optional: Claude Code hooks → LEDs
+    /usr/share/vibekey/check.sh
+
+The package enables the daemon for every user at login and ships the GNOME
+extension system-wide. Don't mix it with a `setup.sh` install: the per-user
+service from `setup.sh` takes precedence over the package's.
+
+**By hand:** `packaging/linux/install.sh` builds and installs the daemon; the
+udev rule steps are at the top of that script.
 
 The udev rule gives your desktop session access to the receiver, its input
-devices and `/dev/uinput`. Quit Ulanzi Studio on the same machine first; it
-and vibekey fight over the device. `vibekey config init` writes the commented
+devices and `/dev/uinput`. Ulanzi Studio and vibekey fight over the device,
+hence quitting Studio first. `vibekey config init` writes the commented
 defaults to `~/.config/vibekey/config.toml`.
 
 Everyday commands: `vibekey status`, `vibekey monitor` (live events),
