@@ -189,7 +189,9 @@ is not a charging behaviour. The read-back cannot detect this state. Possibly
 related to the firmware update Studio applied on 2026-12-01. Remedy:
 power-cycle the key unit.
 
-OPEN: LED colour (no source shows a colour setting).
+LED colour: light amber on all four lights, fixed (observed 2026-12-08; no
+source shows a colour setting). States can only differ by which lights are
+on and by effect (off, solid, breathing), brightness and timing.
 
 ## 7. Host-online mode, heartbeat and key events
 
