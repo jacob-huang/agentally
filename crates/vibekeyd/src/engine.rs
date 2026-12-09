@@ -20,7 +20,9 @@
 use std::time::{Duration, Instant};
 
 use vibekey_api::{Battery, Button, Event, Mode};
-use vibekey_proto::{settings, status, Control, Lighting, VendorKeyEvent};
+use vibekey_proto::{keyconfig, settings, status, Control, Lighting, VendorKeyEvent};
+
+use crate::native::{self, Table};
 
 use crate::lights::{Original, Pattern, OFF, WORK_TIME_STEADY};
 
@@ -28,6 +30,8 @@ use crate::lights::{Original, Pattern, OFF, WORK_TIME_STEADY};
 const LIGHT_WRITE_SPACING: Duration = Duration::from_millis(250);
 /// Native reports this soon after resuming are the wake press itself.
 const RESUME_GRACE: Duration = Duration::from_millis(1500);
+/// A wake press whose release never arrives is released after this long.
+const WAKE_HOLD_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -95,6 +99,17 @@ pub struct Engine {
     /// firmware shows nothing until each LED is written, even if its record
     /// already holds the right effect.
     relight: bool,
+    /// The on-device key table (the firmware's fallback), read once the key
+    /// unit is online. Never written.
+    keys: Table,
+    keys_read_at: Option<Instant>,
+    /// A control whose native press woke vendor mode and counts as pressed
+    /// until its release arrives (natively or as a vendor event).
+    wake: Option<(Button, Instant)>,
+    /// Woke from native input without knowing the control yet; later
+    /// reports within `RESUME_GRACE` may still name it (a combo's key
+    /// report follows its modifier report).
+    wake_open: bool,
 }
 
 impl Engine {
@@ -127,7 +142,40 @@ impl Engine {
             mode_warned: false,
             resumed_at: None,
             relight: true,
+            keys: Default::default(),
+            keys_read_at: None,
+            wake: None,
+            wake_open: false,
         }
+    }
+
+    /// The on-device key table as last read; `None` slots are not read yet.
+    pub fn key_table(&self) -> &Table {
+        &self.keys
+    }
+
+    pub fn key_table_read_at(&self) -> Option<Instant> {
+        self.keys_read_at
+    }
+
+    /// Read the key table again (it may have been changed by Ulanzi Studio
+    /// on another computer).
+    pub fn refresh_keys(&mut self) -> Vec<Action> {
+        self.keys = Default::default();
+        self.keys_read_at = None;
+        self.key_reads()
+    }
+
+    /// Requests for the slots not read yet, while the key unit is online.
+    fn key_reads(&self) -> Vec<Action> {
+        if self.key_unit_online != Some(true) {
+            return vec![];
+        }
+        (0..6u8)
+            .filter(|&i| self.keys[i as usize].is_none())
+            .filter_map(|i| keyconfig::read_request(i).ok())
+            .map(|r| Action::Send(r.to_vec()))
+            .collect()
     }
 
     /// Desired LED effects; applied on the next tick when possible.
@@ -178,6 +226,10 @@ impl Engine {
         self.connected = false;
         self.key_unit_online = None;
         self.lighting = None;
+        // Another receiver or unit may come next.
+        self.keys = Default::default();
+        self.keys_read_at = None;
+        self.wake = None;
         vec![self.device_event_inner(None)]
     }
 
@@ -213,15 +265,35 @@ impl Engine {
         out
     }
 
-    /// Any report on the standard HID interface.
-    pub fn on_native_report(&mut self, now: Instant) -> Vec<Action> {
+    /// A batch of reports from the standard HID interface (empty when the
+    /// content is unknown).
+    pub fn on_native_reports(&mut self, reports: &[Vec<u8>], now: Instant) -> Vec<Action> {
+        let mut out = vec![];
+        // The release of a wake press may come natively, before or after
+        // vendor mode is back.
+        if let Some((b, _)) = self.wake {
+            if reports.iter().any(|r| native::is_release(r)) {
+                self.wake = None;
+                self.last_input = Some(now);
+                self.idle_since = now;
+                out.push(Action::Emit(Event::Button { button: b, pressed: false }));
+                if self.mode == Mode::Vendor {
+                    return out;
+                }
+            }
+        }
         match self.mode {
             Mode::Native => {
-                let mut out = vec![Action::Log("input while handed back: resuming vendor mode".into())];
+                out.push(Action::Log("input while handed back: resuming vendor mode".into()));
                 out.extend(self.enter_vendor(now));
+                self.wake_open = true;
+                out.extend(self.wake_press(reports, now));
                 out
             }
-            Mode::Vendor if self.resumed_at.is_some_and(|t| now.duration_since(t) < RESUME_GRACE) => vec![],
+            Mode::Vendor if self.resumed_at.is_some_and(|t| now.duration_since(t) < RESUME_GRACE) => {
+                out.extend(self.wake_press(reports, now));
+                out
+            }
             // Vendor mode should silence interface 2; if it does not, the
             // firmware fell back (watchdog, unit reboot). Re-assert.
             Mode::Vendor => vec![
@@ -230,6 +302,28 @@ impl Engine {
                 Action::Send(status::HEARTBEAT.to_vec()),
             ],
         }
+    }
+
+    /// Count the wake press as a gesture once the key table tells which
+    /// control sent it.
+    fn wake_press(&mut self, reports: &[Vec<u8>], now: Instant) -> Vec<Action> {
+        if !self.wake_open {
+            return vec![];
+        }
+        let Some(w) = native::wake(&self.keys, reports) else { return vec![] };
+        self.wake_open = false;
+        self.last_input = Some(now);
+        self.idle_since = now;
+        let mut out = vec![
+            Action::Log(format!("wake press is {:?}", w.button)),
+            Action::Emit(Event::Button { button: w.button, pressed: true }),
+        ];
+        if w.released {
+            out.push(Action::Emit(Event::Button { button: w.button, pressed: false }));
+        } else {
+            self.wake = Some((w.button, now));
+        }
+        out
     }
 
     pub fn tick(&mut self, now: Instant) -> Vec<Action> {
@@ -281,6 +375,15 @@ impl Engine {
             if self.key_unit_online == Some(true) && self.lighting.is_none() {
                 out.push(Action::Send(settings::LIGHTING_REQUEST.to_vec()));
             }
+            // Retry slots whose reply was lost.
+            out.extend(self.key_reads());
+        }
+        if let Some((b, since)) = self.wake {
+            if now.duration_since(since) >= WAKE_HOLD_LIMIT {
+                self.wake = None;
+                out.push(Action::Log(format!("no release for the wake press of {b:?}: releasing it")));
+                out.push(Action::Emit(Event::Button { button: b, pressed: false }));
+            }
         }
         if self.key_unit_online == Some(true) && now >= self.next_battery_poll {
             out.push(Action::Send(status::BATTERY_REQUEST.to_vec()));
@@ -306,7 +409,7 @@ impl Engine {
                 self.key_unit_online = Some(true);
                 out.push(self.device_event());
             }
-            out.push(Action::Emit(match ev.control {
+            let event = match ev.control {
                 Control::KnobRight => Event::Knob { delta: 1 },
                 Control::KnobLeft => Event::Knob { delta: -1 },
                 c => Event::Button {
@@ -318,7 +421,17 @@ impl Engine {
                     },
                     pressed: ev.pressed,
                 },
-            }));
+            };
+            // A control held since its native wake press is already down.
+            if let (Some((b, _)), Event::Button { button, pressed }) = (self.wake, &event) {
+                if b == *button {
+                    if *pressed {
+                        return out;
+                    }
+                    self.wake = None;
+                }
+            }
+            out.push(Action::Emit(event));
         } else if status::is_online_reply(f) {
             if let Ok(online) = status::parse_online(f) {
                 if self.key_unit_online != Some(online) {
@@ -326,6 +439,7 @@ impl Engine {
                     out.push(self.device_event());
                     if online {
                         self.relight = true;
+                        out.extend(self.key_reads());
                         out.push(Action::Send(settings::LIGHTING_REQUEST.to_vec()));
                         out.push(Action::Send(settings::FIRMWARE_VERSION_REQUEST.to_vec()));
                         out.push(Action::Send(status::BATTERY_REQUEST.to_vec()));
@@ -375,6 +489,15 @@ impl Engine {
             if let Ok(v) = settings::parse_version(f) {
                 self.key_unit_firmware = Some(format!("{}.{}.{}", v.0, v.1, v.2));
                 out.push(Action::Log(format!("key unit firmware {}.{}.{}", v.0, v.1, v.2)));
+            }
+        } else if let Some(i) = (0..6u8).find(|&i| keyconfig::matches(f, keyconfig::ACCESS_READ_REPLY, i)) {
+            if let Ok(r) = keyconfig::parse_read_reply(f) {
+                self.keys[i as usize] = Some(r.entries);
+                if self.keys.iter().all(Option::is_some) && self.keys_read_at.is_none() {
+                    self.keys_read_at = Some(now);
+                    let names: Vec<String> = self.keys.iter().map(|e| native::describe(e.as_deref().unwrap_or(&[]))).collect();
+                    out.push(Action::Log(format!("device key table (fallback): {}", names.join(" | "))));
+                }
             }
         } else if let Some((kind, value)) = settings::parse_state_notice(f) {
             out.push(Action::Log(format!("state notice 0x{kind:02x} = {value}")));
@@ -437,6 +560,8 @@ impl Engine {
 
     fn enter_vendor(&mut self, now: Instant) -> Vec<Action> {
         self.resumed_at = Some(now);
+        // Set again by the caller when native input caused the resume.
+        self.wake_open = false;
         self.relight = true;
         self.mode = Mode::Vendor;
         self.idle_since = now;
@@ -595,7 +720,7 @@ mod tests {
         // No heartbeats while handed back.
         let s = sends(&e.tick(t0 + Duration::from_secs(400)));
         assert!(!s.contains(&status::HEARTBEAT.to_vec()));
-        let a = e.on_native_report(t0 + Duration::from_secs(401));
+        let a = e.on_native_reports(&[], t0 + Duration::from_secs(401));
         assert!(sends(&a).contains(&status::HEARTBEAT.to_vec()));
         assert_eq!(e.mode(), Some(Mode::Vendor));
     }
@@ -820,9 +945,88 @@ mod tests {
         e.on_connect(t0);
         e.tick(t0 + Duration::from_secs(300));
         assert_eq!(e.mode(), Some(Mode::Native));
-        e.on_native_report(t0 + Duration::from_secs(400));
+        e.on_native_reports(&[], t0 + Duration::from_secs(400));
         // The wake press's release arrives right after resuming.
-        assert!(e.on_native_report(t0 + Duration::from_millis(400_300)).is_empty());
+        assert!(e.on_native_reports(&[], t0 + Duration::from_millis(400_300)).is_empty());
+    }
+
+    fn key_reply(i: u8, entries: &[u8]) -> Vec<u8> {
+        let mut f = vec![0x81, 0x06, 0x50, 0x11, i, 0x01, (entries.len() / 2) as u8];
+        f.extend_from_slice(entries);
+        f
+    }
+
+    fn hex(s: &str) -> Vec<u8> {
+        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+
+    /// Online, key table of our unit read, then handed back after 300 s.
+    fn handed_back_with_table() -> (Engine, Instant) {
+        let (mut e, t0) = engine(Some(300));
+        e.on_connect(t0);
+        let a = e.on_frame(&ONLINE_ON, t0);
+        let reads: Vec<Vec<u8>> = sends(&a).into_iter().filter(|f| f[..4] == [0x01, 0x06, 0x50, 0x01]).collect();
+        assert_eq!(reads.len(), 6, "all six slots requested when the unit comes online");
+        for (i, entries) in [&[0x03, 0x08, 0x02, 0x08][..], &[0x02, 0x01], &[0x02, 0x29], &[0x02, 0x01], &[0x02, 0x01], &[0x02, 0x01]]
+            .iter()
+            .enumerate()
+        {
+            e.on_frame(&key_reply(i as u8, entries), t0);
+        }
+        assert!(e.key_table_read_at().is_some());
+        assert!(sends(&e.tick(t0 + Duration::from_secs(1))).iter().all(|f| f[..3] != [0x01, 0x06, 0x50]));
+        e.tick(t0 + Duration::from_secs(300));
+        assert_eq!(e.mode(), Some(Mode::Native));
+        (e, t0)
+    }
+
+    #[test]
+    fn wake_press_counts_when_the_table_names_the_control() {
+        let (mut e, t0) = handed_back_with_table();
+        let t = t0 + Duration::from_secs(400);
+        // Super+E split across two batches; held (push-to-talk).
+        let a = e.on_native_reports(&[hex("03 08 00 00 00 00 00 00 00")], t);
+        assert_eq!(e.mode(), Some(Mode::Vendor));
+        assert!(emits(&a).iter().all(|x| !matches!(x, Event::Button { .. })));
+        let a = e.on_native_reports(&[hex("03 08 00 08 00 00 00 00 00")], t + Duration::from_millis(20));
+        assert!(emits(&a).contains(&Event::Button { button: Button::Key1, pressed: true }));
+        // The vendor channel repeating the press is swallowed; its release ends it.
+        assert!(emits(&e.on_frame(&[0x8B, 0x10, 0x6F, 0x01, 0x00], t + Duration::from_millis(500))).is_empty());
+        let a = e.on_frame(&[0x8B, 0x10, 0x6F, 0x00, 0x00], t + Duration::from_secs(3));
+        assert_eq!(emits(&a), vec![Event::Button { button: Button::Key1, pressed: false }]);
+        // A later native release does not release again.
+        assert!(emits(&e.on_native_reports(&[hex("03 00 00 00 00 00 00 00 00")], t + Duration::from_secs(4))).is_empty());
+    }
+
+    #[test]
+    fn wake_release_can_come_natively_or_time_out() {
+        let (mut e, t0) = handed_back_with_table();
+        let t = t0 + Duration::from_secs(400);
+        e.on_native_reports(&[hex("03 00 00 29 00 00 00 00 00")], t);
+        let a = e.on_native_reports(&[hex("03 00 00 00 00 00 00 00 00")], t + Duration::from_secs(2));
+        assert_eq!(emits(&a), vec![Event::Button { button: Button::Key3, pressed: false }]);
+        assert!(sends(&a).is_empty(), "a wake release is not a firmware fallback");
+
+        let (mut e, t0) = handed_back_with_table();
+        let t = t0 + Duration::from_secs(400);
+        e.on_native_reports(&[hex("03 00 00 29 00 00 00 00 00")], t);
+        assert!(emits(&e.tick(t + Duration::from_secs(59))).is_empty());
+        let a = e.tick(t + Duration::from_secs(60));
+        assert!(emits(&a).contains(&Event::Button { button: Button::Key3, pressed: false }));
+    }
+
+    #[test]
+    fn ambiguous_or_unread_wake_press_only_wakes() {
+        let (mut e, t0) = handed_back_with_table();
+        let a = e.on_native_reports(&[hex("03 00 00 01 00 00 00 00 00")], t0 + Duration::from_secs(400));
+        assert_eq!(e.mode(), Some(Mode::Vendor));
+        assert!(emits(&a).iter().all(|x| !matches!(x, Event::Button { .. })));
+        // Without a table nothing can be named.
+        let (mut e, t0) = engine(Some(300));
+        e.on_connect(t0);
+        e.tick(t0 + Duration::from_secs(300));
+        let a = e.on_native_reports(&[hex("03 00 00 29 00 00 00 00 00")], t0 + Duration::from_secs(400));
+        assert!(emits(&a).iter().all(|x| !matches!(x, Event::Button { .. })));
     }
 
     #[test]

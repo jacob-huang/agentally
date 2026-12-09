@@ -44,8 +44,10 @@ actions).
 - After 5 minutes without input and with no active agent session
   (`--idle-handoff`, 0 = never) the daemon hands the keys back to the firmware
   so the key unit can go to standby. The next
-  touch resumes vendor mode, but that first press also types whatever the
-  on-device key table holds (Super+E on the top key with the current table).
+  touch resumes vendor mode. vibekeyd holds the unit's input devices, so
+  that press is not typed from the on-device key table, and if the table
+  names the control unambiguously the press counts as a gesture
+  (`vibekey keys`, [docs/CONFIG.md](docs/CONFIG.md#bindings-here-not-on-the-device)).
 - Stopping the daemon (SIGTERM, `systemctl --user stop vibekeyd`) hands the
   keys back immediately and restores your original LED settings.
 - The LEDs show the most urgent agent state across sessions: see

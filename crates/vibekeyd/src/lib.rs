@@ -9,5 +9,7 @@ pub mod lights;
 pub mod server;
 pub mod sessions;
 pub mod uinput;
+pub mod grab;
+pub mod native;
 pub mod orca;
 pub mod voice;

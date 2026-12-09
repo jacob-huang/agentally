@@ -99,6 +99,9 @@ pub enum Request {
     /// "orca", "command", or "default" (back to the config).
     #[serde(rename = "voice.deliver")]
     VoiceDeliver { mode: String },
+    /// Read the on-device key table again.
+    #[serde(rename = "keys.refresh")]
+    KeysRefresh,
     /// A raw agent hook event; the daemon maps it to a session state using
     /// the `[hooks.<agent>]` table of its config.
     Hook {
@@ -330,6 +333,29 @@ pub struct Status {
     /// `voice_deliver` comes from a runtime switch, not the config.
     #[serde(default)]
     pub voice_deliver_switched: bool,
+    /// The on-device key table (what the firmware types when vibekeyd is
+    /// not driving the keys); empty until read.
+    #[serde(default)]
+    pub key_table: Vec<KeySlot>,
+    #[serde(default)]
+    pub key_table_age_ms: Option<u64>,
+    /// Interface 2's input devices are held exclusively, so a wake press
+    /// after an idle handoff does not reach the desktop.
+    #[serde(default)]
+    pub input_grabbed: bool,
+    #[serde(default)]
+    pub input_grab_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeySlot {
+    /// `key1` … `key3`, `knob`, `knob_right`, `knob_left`.
+    pub control: String,
+    /// The binding as a shortcut, e.g. `Super+E`.
+    pub binding: String,
+    /// Its native report names this control alone, so a wake press on it
+    /// counts as a gesture.
+    pub wake: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

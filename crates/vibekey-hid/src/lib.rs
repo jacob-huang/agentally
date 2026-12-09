@@ -294,6 +294,7 @@ impl Transport {
 /// 读到任何报文（键盘、鼠标、多媒体）都说明用户碰了设备；不解析内容，不发送任何东西。
 pub struct InputWatch {
     device: hidapi::HidDevice,
+    path: String,
 }
 
 impl fmt::Debug for InputWatch {
@@ -316,7 +317,26 @@ impl InputWatch {
             .ok_or(Error::NoDevice)?;
         let device = api.open_path(info.path())?;
         device.set_blocking_mode(false)?;
-        Ok(InputWatch { device })
+        let path = info.path().to_string_lossy().into_owned();
+        Ok(InputWatch { device, path })
+    }
+
+    /// hidapi path of interface 2 (`/dev/hidrawN` on Linux).
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// All reports waiting now (report id first); empty if none.
+    pub fn read_reports(&mut self) -> Result<Vec<Vec<u8>>, Error> {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 64];
+        loop {
+            let n = self.device.read_timeout(&mut buf, 0)?;
+            if n == 0 || out.len() >= 64 {
+                return Ok(out);
+            }
+            out.push(buf[..n].to_vec());
+        }
     }
 
     /// 在 `timeout` 内是否收到了任何输入报文；读到就丢弃。

@@ -39,6 +39,32 @@ The full reference is the commented default file,
 - `vibekeyd --config PATH` uses another file. `--idle-handoff SECONDS` on the
   command line overrides `device.idle_handoff_s`.
 
+## Bindings here, not on the device
+
+The unit also stores a key table of its own: one key or combination (up to
+four keys) per control, typed by the firmware whenever vibekeyd is not
+driving the keys. It has no taps, holds or macros; those are host-side, in
+this file (olanzi works the same way). vibekeyd identifies each control by
+its physical position, never by what the table holds, so your bindings work
+whatever the table says. It reads the table but never writes it:
+
+    vibekey keys              # what each control types without vibekeyd
+    vibekey keys --refresh    # read it again (Ulanzi Studio may change it)
+
+The table still matters in three places:
+
+- **vibekeyd not running:** the table is the fallback.
+- **Idle handoff:** after `device.idle_handoff_s` the keys go back to the
+  firmware so the key unit can sleep. vibekeyd holds the unit's input
+  devices exclusively, so the press that wakes it is not typed on the
+  desktop (needs the udev rule, see `vibekey status`: `input devices
+  held`). If the table gives that control a binding no other control
+  shares, the wake press also counts as a gesture: holding the top key
+  after an idle period starts dictation. Controls bound alike (the
+  `ErrorRollOver` code on several controls) can only wake the unit; press
+  again.
+- **Before vibekeyd connects:** a moment at plug-in.
+
 ## Controls and gestures
 
 | Control | Gestures |
@@ -211,5 +237,12 @@ again every 30 s.
 
 ## Not configurable yet
 
-- Profiles or layers (for example a different knob mapping per application).
+- Profiles or layers (for example a different knob mapping per application,
+  or olanzi-style momentary layers). `vibekeyd --config PATH` selects
+  another whole file.
+- Macros with waits or app switching, and a library of named macros reused
+  across controls (olanzi has both, with a QMK-style text form). Today a
+  binding can press several shortcuts in a row (`{ keys = ["Ctrl+A", "Ctrl+C"] }`),
+  type text, or run a command, which can script anything else.
+- Repeat counts (olanzi's "burst" output).
 - LED brightness and breathing speed per state.

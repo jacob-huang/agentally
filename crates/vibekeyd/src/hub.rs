@@ -24,6 +24,8 @@ pub struct Hub {
     /// Runtime delivery switch (CLI or `voice_deliver_toggle`); wins over
     /// `voice.deliver`, loses to a binding's own `deliver`.
     deliver_override: Mutex<Option<DeliverMode>>,
+    /// `vibekey keys --refresh`: re-read the key table on the next loop.
+    pub keys_refresh: std::sync::atomic::AtomicBool,
 }
 
 impl Hub {
@@ -34,6 +36,7 @@ impl Hub {
             registry: Mutex::default(),
             config: Mutex::new(Arc::new(config)),
             deliver_override: Mutex::new(None),
+            keys_refresh: Default::default(),
         }
     }
 

@@ -2,6 +2,11 @@
 # hidraw nodes (standard input interface 2 and vendor channel interface 3).
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="fff1", ATTRS{idProduct}=="00dd", MODE="0660", TAG+="uaccess"
 
+# Its keyboard, mouse and consumer-control input devices (interface 2):
+# vibekeyd holds them exclusively while it runs, so a press that wakes the
+# unit after an idle handoff is not typed from the on-device key table.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="fff1", ATTRS{idProduct}=="00dd", TAG+="uaccess"
+
 # Key actions: let the logged-in desktop user create the vibekey virtual
 # keyboard (same rule Steam ships for controller input).
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

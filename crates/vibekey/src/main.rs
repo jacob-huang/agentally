@@ -57,6 +57,14 @@ enum Cmd {
     },
     /// List agent sessions.
     Sessions,
+    /// Show the key table stored on the device: what each control types when
+    /// vibekeyd is not driving the keys. Read-only; vibekeyd never writes it.
+    Keys {
+        /// Read it from the device again first (e.g. after Ulanzi Studio
+        /// changed it on another computer).
+        #[arg(long)]
+        refresh: bool,
+    },
     /// Voice input settings at runtime.
     Voice {
         #[command(subcommand)]
@@ -188,6 +196,7 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
     match cmd {
         Cmd::Hook { .. } => unreachable!("handled in main"),
         Cmd::Config { action } => config_cmd(action)?,
+        Cmd::Keys { refresh } => keys_cmd(path, refresh)?,
         Cmd::Voice { action: VoiceAction::Deliver { mode } } => {
             if let Some(mode) = mode {
                 match simple(path, &Request::VoiceDeliver { mode })? {
@@ -401,6 +410,11 @@ fn print_status(s: &Status) {
     if let Some(e) = &s.injection_error {
         println!("key actions       {e}");
     }
+    match (&s.input_grab_error, s.input_grabbed) {
+        (_, true) => println!("input devices     held (wake presses do not reach the desktop)"),
+        (Some(e), false) => println!("input devices     not held: {e}"),
+        _ => {}
+    }
     if let Some(d) = &s.voice_deliver {
         println!("voice delivery    {d}{}", if s.voice_deliver_switched { " (switched at runtime)" } else { "" });
     }
@@ -445,5 +459,61 @@ fn config_cmd(action: ConfigAction) -> Result<(), String> {
             }
         },
     }
+    Ok(())
+}
+
+fn keys_cmd(path: &std::path::PathBuf, refresh: bool) -> Result<(), String> {
+    let status = |p: &std::path::PathBuf| match simple(p, &Request::Status)? {
+        Message::Status { status } => Ok(status),
+        other => Err(format!("unexpected reply {other:?}")),
+    };
+    if refresh {
+        match simple(path, &Request::KeysRefresh)? {
+            Message::Ok => {}
+            Message::Error { message } => return Err(message),
+            other => return Err(format!("unexpected reply {other:?}")),
+        }
+        // The daemon publishes a new snapshot every 0.5 s; wait for a fresh read.
+        std::thread::sleep(std::time::Duration::from_millis(600));
+    }
+    let mut s = status(path)?;
+    for _ in 0..10 {
+        if !s.key_table.is_empty() && (!refresh || s.key_table_age_ms.is_some_and(|a| a < 5_000)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        s = status(path)?;
+    }
+    if s.key_table.is_empty() {
+        return Err("key table not read yet (the key unit must be online)".into());
+    }
+    println!("Key table on the device: what the firmware types when vibekeyd is not driving");
+    println!("the keys (daemon stopped, before it connects, and after an idle handoff).");
+    if let Some(a) = s.key_table_age_ms {
+        println!("Read {} s ago.", a / 1000);
+    }
+    println!();
+    for k in &s.key_table {
+        let name = match k.control.as_str() {
+            "key1" => "top key",
+            "key2" => "middle key",
+            "key3" => "bottom key",
+            "knob" => "knob press",
+            "knob_right" => "knob right",
+            "knob_left" => "knob left",
+            c => c,
+        };
+        println!("  {name:<11} {}{}", k.binding, if k.wake { "" } else if k.control.starts_with("knob_") { "" } else { "   (wake press only wakes)" });
+    }
+    println!();
+    println!(
+        "After an idle handoff, a press on a control whose binding is unique counts as\n\
+         a gesture; controls bound alike can only wake the unit. {}",
+        if s.input_grabbed {
+            "The press does not reach the desktop (input devices held)."
+        } else {
+            "The press also reaches the desktop: input devices not held."
+        }
+    );
     Ok(())
 }

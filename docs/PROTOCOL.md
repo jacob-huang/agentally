@@ -112,6 +112,25 @@ button N+1, `05`/`06` wheel up/down; halokey). Up to 4 pairs.
 | 4 | knob right | `02 4f` Right (olanzi) / wheel (vibekey-driver) | `02 01` |
 | 5 | knob left | `02 2a` Backspace (olanzi) / wheel | `02 01` |
 
+Type `0x03` is a modifier bitmask, not "system/multimedia" as olanzi
+guessed: slot 0 = `03 08` + `02 08` types Super+E (`03 08 00 08…` on
+interface 2, section 1) (OURS). The table holds one binding per control
+(up to 4 entries); olanzi's tap/double/long gestures, macros, layers and
+profiles are host-side, the table being only the firmware's fallback.
+
+How vibekeyd uses the table (2026-12-09): read once the key unit is online
+(all six slots, retried with the presence poll), never written. Vendor
+events are routed by index, so the table does not affect bindings. After an
+idle handoff the wake press arrives on interface 2; a report whose content
+matches exactly one control's binding (a combo may take two reports) is
+emitted as that control's press, released by the native all-up report, a
+later vendor release, or after 60 s. Shared codes (four controls on
+`02 01` here) only wake. vibekeyd also EVIOCGRABs interface 2's evdev
+nodes so the desktop never sees these presses. OPEN: whether a press held
+across the resume ends with a native or a vendor release; whether vendor
+events still arrive for slots bound to mouse codes (we only had keyboard
+bindings).
+
 **CONFLICT**: the plan's "factory" row (confirm = Enter, knob = wheel) is from
 vibekey-driver; olanzi measured arrows/Backspace on fw 4.4.2. Our unit was
 reconfigured, presumably by Ulanzi Studio during pairing. Back up this table

@@ -15,6 +15,7 @@ use vibekey_hid::{HidApi, InputWatch, Transport};
 
 use crate::actions::{Injector, Job};
 use crate::engine::{Action, Config, Engine};
+use crate::grab::Grab;
 use crate::gesture::{Recognizer, Timing};
 use crate::hub::Hub;
 use crate::lights::Original;
@@ -59,6 +60,9 @@ struct Controls {
     config_stamp: Option<(SystemTime, u64)>,
     config_error: Option<String>,
     last_config_check: Instant,
+    /// Why interface 2 is not grabbed (`None` while grabbed or unknown).
+    grab_error: Option<String>,
+    grabbed: bool,
 }
 
 impl Controls {
@@ -389,6 +393,8 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         config_stamp: None,
         config_error: None,
         last_config_check: Instant::now(),
+        grab_error: None,
+        grabbed: false,
     };
     controls.config_stamp = controls.stamp();
     controls.apply(&hub, &mut engine);
@@ -444,6 +450,10 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             }
         };
 
+        let mut grab: Option<Grab> = None;
+        let mut next_grab_try = Instant::now();
+        controls.grab_error = None;
+
         let mut ok = execute(engine.on_connect(Instant::now()), &mut transport, &hub, &mut controls);
         let mut last_status = Instant::now() - STATUS_EVERY;
         let mut last_mode = engine.mode();
@@ -490,10 +500,38 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 engine.clear_pattern();
             }
             engine.set_agent_active(agent != AgentState::Idle);
+            if hub.keys_refresh.swap(false, Ordering::Relaxed) {
+                ok &= execute(engine.refresh_keys(), &mut transport, &hub, &mut controls);
+            }
+            // Hold interface 2's input devices so a wake press is not typed
+            // from the key table. The nodes can appear a moment after the
+            // hidraw node, and permissions may arrive with a udev reload.
+            if grab.is_none() && now >= next_grab_try {
+                if let Some(w) = watch.as_ref() {
+                    match Grab::open(w.path()) {
+                        Ok(g) => {
+                            eprintln!("holding the standard input devices {}", g.paths().join(", "));
+                            grab = Some(g);
+                            controls.grab_error = None;
+                        }
+                        Err(e) => {
+                            if controls.grab_error.as_deref() != Some(&e) {
+                                eprintln!("cannot hold the standard input devices ({e}); a wake press after an idle handoff also reaches the desktop");
+                            }
+                            controls.grab_error = Some(e);
+                        }
+                    }
+                }
+                next_grab_try = now + Duration::from_secs(10);
+            }
+            controls.grabbed = grab.is_some();
+            if let Some(g) = grab.as_mut() {
+                g.drain();
+            }
             if let Some(w) = watch.as_mut() {
-                match w.saw_activity(Duration::ZERO) {
-                    Ok(true) => ok &= execute(engine.on_native_report(now), &mut transport, &hub, &mut controls),
-                    Ok(false) => {}
+                match w.read_reports() {
+                    Ok(r) if !r.is_empty() => ok &= execute(engine.on_native_reports(&r, now), &mut transport, &hub, &mut controls),
+                    Ok(_) => {}
                     Err(_) if stop.load(Ordering::Relaxed) => continue,
                     Err(e) => {
                         eprintln!("standard interface read failed: {e}");
@@ -514,6 +552,8 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 last_status = now;
             }
         }
+        drop(grab);
+        controls.grabbed = false;
         drop(watch);
         drop(transport);
         controls.reset(&hub);
@@ -638,7 +678,28 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         // Filled in live by Hub::status.
         voice_deliver: None,
         voice_deliver_switched: false,
+        key_table: key_slots(e.key_table()),
+        key_table_age_ms: ago(e.key_table_read_at()),
+        input_grabbed: controls.grabbed,
+        input_grab_error: controls.grab_error.clone(),
     });
+}
+
+fn key_slots(t: &crate::native::Table) -> Vec<vibekey_api::KeySlot> {
+    if t.iter().any(Option::is_none) {
+        return vec![];
+    }
+    let wake = crate::native::recognisable(t);
+    ["key1", "key2", "key3", "knob", "knob_right", "knob_left"]
+        .iter()
+        .zip(t.iter())
+        .enumerate()
+        .map(|(i, (name, e))| vibekey_api::KeySlot {
+            control: (*name).into(),
+            binding: crate::native::describe(e.as_deref().unwrap_or(&[])),
+            wake: i < 4 && wake.contains(&[Button::Key1, Button::Key2, Button::Key3, Button::Knob][i]),
+        })
+        .collect()
 }
 
 fn wait(stop: &AtomicBool, d: Duration) {
