@@ -3,6 +3,7 @@ name = "vibekey-hid"
 description = "hidapi transport for the Ulanzi Vibe Key (AU05) vendor channel."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish.workspace = true
 # Vendored from https://github.com/jiangzhuo/halokey (MIT, (c) 2026 jiangzhuo)
 # at commit d43275c; see THIRD_PARTY_NOTICES.md.
