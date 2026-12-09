@@ -121,6 +121,7 @@ Test the service alone:
 | Product names | "Ulanzi Vibe Key" heard as "ULEZY, WAPKEY" until it was added to `voice.prompt`; then "Ulanzi, vibekey, AU05" in most takes |
 | Listening LEDs during a dictation started while an agent was waiting | Middle, bottom and knob solid while held, back to waiting after the text |
 | Double-tap, speak 6.8 s, hold the middle key | Typed and submitted 1.3 s after the hold (`voice_submit`) |
+| Hold the top key, speak 5 s, release, hold the middle key at once (hold registered 0.8 s after release, before the text) | Return waited for the text and followed it |
 
 Speech level at desk distance was -43 to -46 dBFS (normalised by +19 to
 +26 dB). Names whisper does not know are best fixed with `voice.prompt`.
