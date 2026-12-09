@@ -1,9 +1,9 @@
 //! Vendor key events: while the host keeps sending heartbeats, the device stops sending HID key codes and reports physical controls instead.
 //!
-//! [CONFIRMED] The frame is `8b 10 <action> <pressed> <index>`: `frame[2]` is a logical action number
+//! \[CONFIRMED] The frame is `8b 10 <action> <pressed> <index>`: `frame[2]` is a logical action number
 //! and must not be treated as an HID key code; `frame[3]` is pressed (1) / released (0); `frame[4]` is the control index.
 //!
-//! [CONFIRMED 2026-10-16 Linux] The three keys and the knob press each produce a press / release pair; a knob turn
+//! \[CONFIRMED 2026-10-16 Linux] The three keys and the knob press each produce a press / release pair; a knob turn
 //! produces **one frame with `pressed = 1` per detent and no release frame**. Observed action numbers: keys 1–3 are `0x6f`–`0x71`,
 //! knob press `0x6e`, right turn `0x72`, left turn `0x73`; the host routes by index only, and action numbers are for diagnostics.
 

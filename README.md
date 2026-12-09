@@ -1,26 +1,70 @@
 # vibekey: open driver for the Ulanzi AU05 Vibe Key
 
-Unaffiliated with Ulanzi. Linux first; macOS planned. See the
-[plan](Ulanzi%20AU05%20Vibe%20Key%20open%20driver%20plan%20and%20design%20for%20Linux%20and%20macOS.md),
-[protocol notes](docs/PROTOCOL.md), [configuration](docs/CONFIG.md), [LED states](docs/LIGHTS.md), [voice input](docs/VOICE.md) and [Phase 0 report](docs/phase0-report.md).
+The [Ulanzi AU05 Vibe Key](https://www.ulanzi.com/products/au05-vibe-key-ai-voice-input-keypad-i018)
+is a wireless three-key, one-knob keypad with a microphone, sold for driving
+AI coding agents. vibekey runs it without Ulanzi Studio: a small daemon owns
+the USB receiver, shows your agents' state on the keypad's LEDs, turns key
+presses into actions, and dictates speech into the agent that needs you.
 
-## Licence and notices
+Linux works today (tested on Ubuntu with GNOME on Wayland); a macOS port is
+planned. Unaffiliated with Ulanzi; see [Licence and notices](#licence-and-notices).
 
-MIT; see `LICENSE`. `crates/vibekey-proto` and `crates/vibekey-hid` are derived
-from [HaloKey](https://github.com/jiangzhuo/halokey) (MIT); see
-`THIRD_PARTY_NOTICES.md`.
+## What it does
 
-- **Unofficial.** Not made, endorsed or supported by Ulanzi. "Ulanzi", "Vibe
-  Key", "AU05" and "Ulanzi Studio" are trademarks of their owners, used here
-  only to say which device this works with.
-- **Reverse engineered for interoperability**, so a device you own works
-  without the vendor app. No Ulanzi source code, binaries or assets are
-  included. The fixed TEA key the device protocol uses is a protocol constant,
-  the same for every unit, and is published in `crates/vibekey-proto` as in
-  other open AU05 tools. If you are a rights holder and object to something
-  here, open an issue.
-- **Tested with** receiver and key unit firmware 4.6.3. Firmware updates and
-  pairing stay with Ulanzi Studio; vibekey never sends firmware frames.
+- **Agent state on the LEDs.** Claude Code hooks (and any agent running in
+  [Orca](https://www.greptile.com/grepository/stablyai/orca/docs/agent-integrations-and-hooks),
+  polled through its CLI) report working, waiting, done and error; the LEDs
+  show the most urgent state across all sessions ([docs/LIGHTS.md](docs/LIGHTS.md)).
+- **Voice input.** Hold the top key and speak; local whisper.cpp transcribes
+  and the text is typed at the cursor, pasted, or sent straight to the waiting
+  agent's Orca terminal ([docs/VOICE.md](docs/VOICE.md)).
+- **Your bindings, on the host.** Tap, double tap and hold on each key, knob
+  turns with and without the knob pressed, shortcuts, commands and macros, all
+  from one TOML file that reloads live ([docs/CONFIG.md](docs/CONFIG.md)). The
+  on-device key table is read, never written.
+- **Plays nice with the firmware.** After 5 idle minutes the keys go back to
+  the firmware so the key unit can sleep; the next press wakes vibekey and
+  still counts. Stopping the daemon restores your own LED settings.
+
+## Default controls
+
+| Control | Tap | Double tap | Hold | Turn |
+| --- | --- | --- | --- | --- |
+| Top key | – | Hands-free dictation on/off | Push-to-talk dictation | |
+| Middle key | Enter (submits the last dictation in its Orca terminal) | – | Enter | |
+| Bottom key | Escape | – | – | |
+| Knob | Show the next agent that needs you in Orca | Switch dictation between Orca and typing | – | Up / Down; pressed: Page Up / Page Down |
+
+Any key press also marks finished turns as seen.
+
+## Install (Linux)
+
+Needs Rust (cargo), and for voice input git, cmake and a C++ compiler.
+
+    sudo -A install -m 0644 packaging/linux/70-vibekey.rules /etc/udev/rules.d/
+    sudo -A udevadm control --reload-rules
+    sudo -A udevadm trigger --subsystem-match=hidraw --subsystem-match=input --action=change
+    packaging/linux/install.sh         # build, install to ~/.local/bin, start the user service
+    packaging/linux/whisper-setup.sh   # local speech-to-text server for voice input
+    vibekey hooks install              # Claude Code hooks → LEDs (`vibekey hooks uninstall` removes them)
+    packaging/linux/check.sh           # read-only checks: service, udev, device, keys, voice
+
+The udev rule gives your desktop session access to the receiver, its input
+devices and `/dev/uinput`. Quit Ulanzi Studio on the same machine first; it
+and vibekey fight over the device. `vibekey config init` writes the commented
+defaults to `~/.config/vibekey/config.toml`.
+
+Everyday commands: `vibekey status`, `vibekey monitor` (live events),
+`vibekey sessions`, `vibekey keys`, `vibekey voice deliver [type|orca]`.
+
+## Documentation
+
+- [docs/CONFIG.md](docs/CONFIG.md): bindings, gestures, macros, LED patterns, hook mapping, Orca, timings
+- [docs/LIGHTS.md](docs/LIGHTS.md): every agent state, what it looks like and what sets it
+- [docs/VOICE.md](docs/VOICE.md): dictation, delivery choices, speech models measured
+- [docs/PROTOCOL.md](docs/PROTOCOL.md): the vendor protocol, with the evidence for each claim
+- [docs/PLAN.md](docs/PLAN.md): design and phased plan, with status
+- [docs/PUBLISHING.md](docs/PUBLISHING.md), [docs/phase0-report.md](docs/phase0-report.md)
 
 ## Layout
 
@@ -31,46 +75,10 @@ from [HaloKey](https://github.com/jiangzhuo/halokey) (MIT); see
 | `crates/vibekey-api` | JSON-lines socket protocol shared by daemon and clients |
 | `crates/vibekey-config` | Config file: built-in defaults (`default.toml`), parsing and validation |
 | `crates/vibekeyd` | Daemon: owns the receiver, vendor mode, idle handoff, gestures, key actions, voice input, agent sessions, LEDs, socket server |
-| `crates/vibekey` | CLI client: `ping`, `status`, `monitor`, `session`, `sessions`, `hook`, `hooks`, `config` |
-| `tools/` | Python capture and test tools used in Phase 0 |
+| `crates/vibekey` | CLI client: `status`, `monitor`, `sessions`, `keys`, `voice`, `hooks`, `config` and more (`vibekey --help`) |
+| `tools/` | Python capture and test tools used for protocol discovery |
 | `fixtures/` | Decrypted captures from our unit, replayed by the tests |
-| `packaging/linux/` | udev rule, systemd user units, install scripts (daemon, local whisper.cpp server) |
-
-## Install (Linux)
-
-    sudo -A install -m 0644 packaging/linux/70-vibekey.rules /etc/udev/rules.d/
-    sudo -A udevadm control --reload-rules && sudo -A udevadm trigger --subsystem-match=hidraw
-    packaging/linux/install.sh
-    vibekey status
-    vibekey monitor
-    vibekey hooks install    # Claude Code hooks → LEDs; `vibekey hooks uninstall` removes them
-    vibekey config init      # optional: write the commented defaults to ~/.config/vibekey/config.toml
-    packaging/linux/whisper-setup.sh   # local speech-to-text for voice input (needs git, cmake, g++)
-
-The udev rule covers both the receiver and `/dev/uinput` (needed for key
-actions).
-
-## Behaviour
-
-- While `vibekeyd` runs, the unit is in **vendor mode**: keys and knob do what
-  the config binds them to (defaults: top key voice input, middle key Enter,
-  bottom key Escape, knob Up/Down; see [docs/CONFIG.md](docs/CONFIG.md)) and
-  every gesture is published on the socket.
-- **Voice input:** hold the top key and speak, or double-tap it for
-  hands-free dictation; the transcript is typed at the cursor without
-  pressing Return ([docs/VOICE.md](docs/VOICE.md)).
-- After 5 minutes without input and with no active agent session
-  (`--idle-handoff`, 0 = never) the daemon hands the keys back to the firmware
-  so the key unit can go to standby. The next
-  touch resumes vendor mode. vibekeyd holds the unit's input devices, so
-  that press is not typed from the on-device key table, and if the table
-  names the control unambiguously the press counts as a gesture
-  (`vibekey keys`, [docs/CONFIG.md](docs/CONFIG.md#bindings-here-not-on-the-device)).
-- Stopping the daemon (SIGTERM, `systemctl --user stop vibekeyd`) hands the
-  keys back immediately and restores your original LED settings.
-- The LEDs show the most urgent agent state across sessions: see
-  [docs/LIGHTS.md](docs/LIGHTS.md) for every state, what it looks like and
-  what sets it.
+| `packaging/linux/` | udev rule, systemd user units, install and check scripts, local whisper.cpp setup |
 
 ## Socket protocol
 
@@ -95,3 +103,21 @@ Events after `subscribe` (preceded by the current device and battery state):
     {"type":"event","t_ms":…,"event":{"kind":"voice_deliver","mode":"orca"}}
 
 Buttons: `key1` (top), `key2` (middle), `key3` (bottom), `knob` (press).
+
+## Licence and notices
+
+MIT; see `LICENSE`. `crates/vibekey-proto` and `crates/vibekey-hid` are derived
+from [HaloKey](https://github.com/jiangzhuo/halokey) (MIT); see
+`THIRD_PARTY_NOTICES.md`.
+
+- **Unofficial.** Not made, endorsed or supported by Ulanzi. "Ulanzi", "Vibe
+  Key", "AU05" and "Ulanzi Studio" are trademarks of their owners, used here
+  only to say which device this works with.
+- **Reverse engineered for interoperability**, so a device you own works
+  without the vendor app. No Ulanzi source code, binaries or assets are
+  included. The fixed TEA key the device protocol uses is a protocol constant,
+  the same for every unit, and is published in `crates/vibekey-proto` as in
+  other open AU05 tools. If you are a rights holder and object to something
+  here, open an issue.
+- **Tested with** receiver and key unit firmware 4.6.3. Firmware updates and
+  pairing stay with Ulanzi Studio; vibekey never sends firmware frames.

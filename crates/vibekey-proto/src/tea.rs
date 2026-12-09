@@ -1,6 +1,6 @@
 //! TEA / ECB / 8-byte blocks / 32 rounds (not XTEA).
 //!
-//! [CONFIRMED] The key, delta and self-test vector `TEA_Enc(00×8) == 38 90 c4 99 a3 60 aa ad`
+//! \[CONFIRMED] The key, delta and self-test vector `TEA_Enc(00×8) == 38 90 c4 99 a3 60 aa ad`
 //! come from Studio's `kwdm.dylib` and were verified on hardware on macOS and Linux. The two 32-bit halves
 //! of a block are read and written little-endian; all additions and subtractions wrap.
 

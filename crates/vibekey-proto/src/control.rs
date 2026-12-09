@@ -1,6 +1,6 @@
 //! The AU05's six physical controls and their numbers in the key table.
 //!
-//! [CONFIRMED] Mapping of index 0–5 to controls and the factory key codes; indices 6 and 7 exist but are unused.
+//! \[CONFIRMED] Mapping of index 0–5 to controls and the factory key codes; indices 6 and 7 exist but are unused.
 
 use crate::Error;
 

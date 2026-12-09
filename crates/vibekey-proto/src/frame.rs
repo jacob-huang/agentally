@@ -1,6 +1,6 @@
 //! Framing for the vendor channel.
 //!
-//! [CONFIRMED] Plaintext is 64 bytes; a wire report is report ID `0x55` plus the first 63 bytes of ciphertext, 64 bytes in all.
+//! \[CONFIRMED] Plaintext is 64 bytes; a wire report is report ID `0x55` plus the first 63 bytes of ciphertext, 64 bytes in all.
 //! Replies are likewise 64 bytes with the `0x55` prefix (Linux hidraw) or 63 bytes without it (macOS IOKit callback).
 //! Only the first 7 complete blocks (56 bytes) of a reply are decrypted; the last 7 bytes are undecryptable padding and never protocol fields.
 

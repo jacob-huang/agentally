@@ -57,7 +57,7 @@ pub fn is_lighting_reply(frame: &[u8]) -> bool {
 
 /// Parse an indicator-light read reply: mode at offset 6, brightness at 7, four 5-byte light sets from 8.
 ///
-/// [CONFIRMED] Layout from olanzi's macOS tests and Studio disassembly; unknown fields are kept as is.
+/// \[CONFIRMED] Layout from olanzi's macOS tests and Studio disassembly; unknown fields are kept as is.
 pub fn parse_lighting(frame: &[u8]) -> Result<Lighting, Error> {
     if !is_lighting_reply(frame) || frame.len() < 28 {
         return Err(Error::InvalidFrame);
@@ -81,8 +81,8 @@ pub fn parse_lighting(frame: &[u8]) -> Result<Lighting, Error> {
 
 /// Build the write commands that change `expected` into `desired` (each command changes one field but carries the whole record).
 ///
-/// [CONFIRMED] Mask 1 mode, 2 always-on brightness, 4 effect, 0x20 breathing brightness, 0x40 solid brightness; offset 5 is the light number.
-/// [INFERRED] Mask 0x08 work time (tested by vibed). Breathing parameters may not be changed.
+/// \[CONFIRMED] Mask 1 mode, 2 always-on brightness, 4 effect, 0x20 breathing brightness, 0x40 solid brightness; offset 5 is the light number.
+/// \[INFERRED] Mask 0x08 work time (tested by vibed). Breathing parameters may not be changed.
 /// One light write: the mask picks the field, `focus` picks the light, and the frame carries the whole desired record.
 pub fn lighting_write_frame(desired: &Lighting, mask: u8, focus: u8) -> Vec<u8> {
     let mut f = vec![
@@ -190,7 +190,7 @@ pub fn is_noise_reduction_reply(frame: &[u8]) -> bool {
     frame.len() >= 8 && frame[0] & 0x1F == 0x01 && frame[1..4] == [0x01, 0x90, 0x11]
 }
 
-/// Parse a noise-reduction read reply; [INFERRED] the four bytes are "low / high for each of two mics", sample `00 64 00 64`.
+/// Parse a noise-reduction read reply; \[INFERRED] the four bytes are "low / high for each of two mics", sample `00 64 00 64`.
 pub fn parse_noise_reduction(frame: &[u8]) -> Result<NoiseReduction, Error> {
     if !is_noise_reduction_reply(frame) {
         return Err(Error::InvalidFrame);
@@ -222,7 +222,7 @@ pub fn is_dongle_version_reply(frame: &[u8]) -> bool {
 
 /// Parse a version reply: the first three payload bytes are major, minor, patch (sample `04 04 02` = 4.4.2).
 ///
-/// [INFERRED] The exact offset of the version triple was inferred only from olanzi's `… 04 04 02 …` sample, as right after the access byte;
+/// \[INFERRED] The exact offset of the version triple was inferred only from olanzi's `… 04 04 02 …` sample, as right after the access byte;
 /// this function first tries offset 4 and, if that is 0, looks for the first non-zero triple after it, pending hardware confirmation.
 pub fn parse_version(frame: &[u8]) -> Result<Version, Error> {
     if !(is_firmware_version_reply(frame) || is_dongle_version_reply(frame)) {
@@ -378,22 +378,22 @@ const fn write_u32(cmd: u8, value: u32) -> [u8; 8] {
     [0x01, 0x01, cmd, 0x02, b[0], b[1], b[2], b[3]]
 }
 
-/// Standby delay write. [INFERRED] From the SDK recovery; vibed read it back successfully on firmware 4.4.0.
+/// Standby delay write. \[INFERRED] From the SDK recovery; vibed read it back successfully on firmware 4.4.0.
 pub const fn standby_delay_write(seconds: u32) -> [u8; 8] {
     write_u32(0x2C, seconds)
 }
 
-/// Sleep delay write. [INFERRED] As above.
+/// Sleep delay write. \[INFERRED] As above.
 pub const fn sleep_delay_write(seconds: u32) -> [u8; 8] {
     write_u32(0x42, seconds)
 }
 
-/// Microphone switch write `01 01 2a 00 <0|1>`. [INFERRED]
+/// Microphone switch write `01 01 2a 00 <0|1>`. \[INFERRED]
 pub const fn mic_enable_write(enabled: bool) -> [u8; 5] {
     [0x01, 0x01, 0x2A, 0x00, if enabled { 1 } else { 0 }]
 }
 
-/// Noise-reduction write `01 01 90 04 <level> <low LE> <high LE>`. [INFERRED] Studio uses level 0/1, low 1600, high 1000.
+/// Noise-reduction write `01 01 90 04 <level> <low LE> <high LE>`. \[INFERRED] Studio uses level 0/1, low 1600, high 1000.
 pub fn noise_reduction_write(level: u8, low: u16, high: u16) -> [u8; 9] {
     let l = low.to_le_bytes();
     let h = high.to_le_bytes();
@@ -450,7 +450,7 @@ pub struct NoiseReductionSetting {
     pub high: u16,
 }
 
-/// Parse a noise-reduction reply with the layout recovered from the SDK. [INFERRED]
+/// Parse a noise-reduction reply with the layout recovered from the SDK. \[INFERRED]
 pub fn parse_noise_reduction_setting(frame: &[u8]) -> Result<NoiseReductionSetting, Error> {
     if !is_noise_reduction_reply(frame) || frame.len() < 9 {
         return Err(Error::InvalidFrame);

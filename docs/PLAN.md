@@ -104,7 +104,7 @@ Clients reach the device only through the daemon's socket; the device layer is t
 
 ### LED policy
 
-With several agents running, the lights show the most urgent state across all sessions. Revised in Phase 2 after capturing Studio: the firmware has no colour or state command, only off, solid or breathing per LED (light amber), so states differ by which LEDs are lit. Implemented mapping (full reference, hook mapping, timeouts and firmware behaviour in [docs/LIGHTS.md](docs/LIGHTS.md)):
+With several agents running, the lights show the most urgent state across all sessions. Revised in Phase 2 after capturing Studio: the firmware has no colour or state command, only off, solid or breathing per LED (light amber), so states differ by which LEDs are lit. Implemented mapping (full reference, hook mapping, timeouts and firmware behaviour in [docs/LIGHTS.md](LIGHTS.md)):
 
 | Priority | State | Meaning | Key 1 (voice) | Key 2 (confirm) | Key 3 (cancel) | Knob |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -131,9 +131,9 @@ Claude Code hooks call `vibekey session ...` with the session id and directory t
 | SessionEnd | session removed |
 | SubagentStart, SubagentStop | ignored (fired after Stop by background work) |
 
-As implemented in Phase 2 (`vibekey hook claude`); the full table is in [docs/LIGHTS.md](docs/LIGHTS.md).
+As implemented in Phase 2 (`vibekey hook claude`); the full table is in [docs/LIGHTS.md](LIGHTS.md).
 
-Default bindings for the coding profile (planned; the implemented defaults and every option are in [docs/CONFIG.md](docs/CONFIG.md), all overridable in `~/.config/vibekey/config.toml`):
+Default bindings for the coding profile (planned; the implemented defaults and every option are in [docs/CONFIG.md](CONFIG.md), all overridable in `~/.config/vibekey/config.toml`):
 
 | Control | Gesture | Action |
 | --- | --- | --- |
@@ -155,7 +155,7 @@ If Ulanzi Studio was ever installed on the Mac, remove its Claude Code and Codex
 
 Delivering text without pressing Enter is the default, so a misheard command is never submitted unseen.
 
-As implemented in Phase 3 (details in [docs/VOICE.md](docs/VOICE.md)): capture starts at key-down with `pw-record` so the 500 ms hold threshold does not clip the first word; the two backends are an OpenAI-compatible HTTP endpoint (default: a local whisper.cpp server, `packaging/linux/whisper-setup.sh`) and a per-recording command, rather than an in-process model; text is typed on the uinput keyboard (or handed to a command). A terminal enables bracketed paste only for its own clipboard paste, so key injection cannot produce it; Orca delivery is still open.
+As implemented in Phase 3 (details in [docs/VOICE.md](VOICE.md)): capture starts at key-down with `pw-record` so the 500 ms hold threshold does not clip the first word; the two backends are an OpenAI-compatible HTTP endpoint (default: a local whisper.cpp server, `packaging/linux/whisper-setup.sh`) and a per-recording command, rather than an in-process model; text is typed on the uinput keyboard (or handed to a command). A terminal enables bracketed paste only for its own clipboard paste, so key injection cannot produce it; Orca delivery is still open.
 
 ### Orca
 

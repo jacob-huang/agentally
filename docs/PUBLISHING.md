@@ -72,4 +72,4 @@ rights reserved".
 
 - README: add the notice from option A whatever is chosen for the key, and say
   which firmware it was tested with (4.6.3).
-- The plan's file name has spaces; consider `docs/PLAN.md`.
+- The plan moved to `docs/PLAN.md` (done 2026-12-09).

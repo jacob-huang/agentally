@@ -7,9 +7,9 @@
 //!      ← 81 06 50 14 …                 access 0x14 = write acknowledged
 //! ```
 //!
-//! [CONFIRMED] Type `0x02` is the keyboard page (code = HID Usage ID), type `0x07` the mouse page
+//! \[CONFIRMED] Type `0x02` is the keyboard page (code = HID Usage ID), type `0x07` the mouse page
 //! (code N = mouse button N+1, `0x05` / `0x06` = wheel up / down, no pointer movement).
-//! [INFERRED] The value range of type `0x03` (system / media page), what `num > 1` combinations actually do,
+//! \[INFERRED] The value range of type `0x03` (system / media page), what `num > 1` combinations actually do,
 //! and the meaning of the `sign` bit are untested; this module keeps them as they are without interpreting them.
 //! (On our unit, type `0x03` holds a modifier mask; see `docs/PROTOCOL.md`.)
 
@@ -64,7 +64,7 @@ impl EntryKind {
 /// Mouse-page code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MouseCode {
-    /// Mouse buttons 1–5; [INFERRED] 1–3 are left / right / middle, [CONFIRMED] 4 and 5 tested.
+    /// Mouse buttons 1–5; \[INFERRED] 1–3 are left / right / middle, \[CONFIRMED] 4 and 5 tested.
     Button(u8),
     /// `0x05`.
     WheelUp,
@@ -157,7 +157,7 @@ impl KeyEntry {
     }
 }
 
-/// [CONFIRMED] Keyboard-page codes confirmed writable: the null codes `0x00` / `0x01`, letters, digits, symbols, F1–F24, modifiers.
+/// \[CONFIRMED] Keyboard-page codes confirmed writable: the null codes `0x00` / `0x01`, letters, digits, symbols, F1–F24, modifiers.
 pub const fn is_allowed_keyboard_code(code: u8) -> bool {
     matches!(code, 0x00 | 0x01 | 0x04..=0x63 | 0x65 | 0x68..=0x73 | 0xE0..=0xE7)
 }

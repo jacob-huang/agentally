@@ -1,6 +1,6 @@
 //! Receiver / unit status commands: presence query, battery, heartbeat, host takeover.
 //!
-//! [CONFIRMED] The presence query is answered by the receiver, so there is always a reply; read its status byte,
+//! \[CONFIRMED] The presence query is answered by the receiver, so there is always a reply; read its status byte,
 //! never take "got a reply" to mean "the unit is online".
 
 use crate::Error;
@@ -48,7 +48,7 @@ pub fn is_battery_reply(frame: &[u8]) -> bool {
 
 /// Parse a battery reply.
 ///
-/// [CONFIRMED] Studio's parser reads the voltage (frame offsets 4–5) and percentage (6–7) as little-endian 16-bit values,
+/// \[CONFIRMED] Studio's parser reads the voltage (frame offsets 4–5) and percentage (6–7) as little-endian 16-bit values,
 /// and the charging state at offset 10. The percentage is not estimated from the voltage.
 pub fn parse_battery(frame: &[u8]) -> Result<Battery, Error> {
     if !is_battery_reply(frame) || frame.len() < 8 {
@@ -83,7 +83,7 @@ pub fn is_battery_notice(frame: &[u8]) -> bool {
 
 /// Parse a battery notice.
 ///
-/// [INFERRED] Frame offsets 2–3 are the little-endian voltage (mV) and offset 5 the percentage: on Linux on 2026-10-16
+/// \[INFERRED] Frame offsets 2–3 are the little-endian voltage (mV) and offset 5 the percentage: on Linux on 2026-10-16
 /// the voltage and percentage of four samples all matched the `01 01 02 01` reading that followed (`cf 0e` / `d0 0e` = 3791 / 3792 mV,
 /// `3c` = 60%). The meaning of offset 6 (`c6`, `c1`, `c0`, `bb`) and offset 7 (always `01`) is unknown,
 /// so no charging state is given here.
