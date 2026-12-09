@@ -208,6 +208,10 @@ writing from Linux):
   that: with it set, key 1 stayed dark for solid and breathing (OURS,
   2026-12-09). Write ack is `81 0b 89 10 <value>`; the GET still replies
   empty. Restored to 0 afterwards.
+  Neither does the AI-button setting (`01 06 21 04 <v>`, olanzi's
+  "set AI button function + index"): values 1 and 2 were acknowledged
+  (`81 06 21 14 <v>`), the GET still replies empty, and key 1 stayed dark
+  for solid. Restored to 0 (OURS, 2026-12-09).
 - **Stuck lights again** (2026-12-09): after the USB hub carrying the
   receiver lost power overnight (key unit on battery), no LED lit at all
   although writes were acknowledged and read back correctly. Power-cycling
