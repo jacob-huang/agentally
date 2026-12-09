@@ -238,7 +238,7 @@ writing from Linux):
   "set AI button function + index"): values 1 and 2 were acknowledged
   (`81 06 21 14 <v>`), the GET still replies empty, and key 1 stayed dark
   for solid. Restored to 0 (OURS, 2026-12-09).
-  Nor does the mic switch (`01 01 2a 04 <v>`, olanzi "麦克风开关"): 1 was
+  Nor does the mic switch (`01 01 2a 04 <v>`, olanzi "麦克风开关", mic switch): 1 was
   acknowledged (`81 01 2a 14 01`), the GET replies empty, key 1 stayed dark;
   restored to 0 and the USB mic still captured. Read-only on the same day:
   `06 37` mic support = `01`, `06 39` LED-effect support = empty, `06 11`
