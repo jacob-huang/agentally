@@ -104,16 +104,16 @@ Clients reach the device only through the daemon's socket; the device layer is t
 
 ### LED policy
 
-With several agents running, the lights show the most urgent state across all sessions. The mapping to light effects uses the four-channel solid and breathing controls known today and is revised once the Work-mode commands are captured.
+With several agents running, the lights show the most urgent state across all sessions. Revised in Phase 2 after capturing Studio: the firmware has no colour or state command, only off, solid or breathing per LED (light amber), so states differ by which LEDs are lit. Implemented mapping (full reference, hook mapping, timeouts and firmware behaviour in [docs/LIGHTS.md](docs/LIGHTS.md)):
 
-| Priority | State | Meaning | Light |
-| --- | --- | --- | --- |
-| 1 | waiting | An agent needs approval or an answer | Fast breathing |
-| 2 | error | A turn failed | Flash, then hold |
-| 3 | listening | Voice key held, recording | Solid, full brightness |
-| 4 | working | Tools running or model generating | Slow breathing |
-| 5 | done | Turn finished, unread | Solid, dim |
-| 6 | idle | Nothing active | Device default |
+| Priority | State | Meaning | Key 1 (voice) | Key 2 (confirm) | Key 3 (cancel) | Knob |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | waiting | An agent needs approval or an answer | off | breathe | breathe | breathe |
+| 2 | error | A turn failed | off | off | solid | breathe |
+| 3 | listening | Voice key held, recording | solid | off | off | solid |
+| 4 | working | Tools running or model generating | off | off | off | breathe |
+| 5 | done | Turn finished, unread | off | solid | off | solid |
+| 6 | idle | Nothing active | off | off | off | solid, dims after the unit's work time |
 
 ## Integrations
 
@@ -124,11 +124,14 @@ Claude Code hooks call `vibekey session ...` with the session id and directory t
 | Hook event | Session state sent |
 | --- | --- |
 | SessionStart | idle |
-| UserPromptSubmit | working |
-| PreToolUse, PostToolUse | working |
-| Notification (permission or idle prompt) | waiting |
+| UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure | working |
+| PermissionRequest, Elicitation, Notification (permission or idle prompt) | waiting |
 | Stop | done |
+| StopFailure | error |
 | SessionEnd | session removed |
+| SubagentStart, SubagentStop | ignored (fired after Stop by background work) |
+
+As implemented in Phase 2 (`vibekey hook claude`); the full table is in [docs/LIGHTS.md](docs/LIGHTS.md).
 
 Default bindings for the coding profile:
 

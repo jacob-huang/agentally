@@ -2,7 +2,7 @@
 
 Unaffiliated with Ulanzi. Linux first; macOS planned. See the
 [plan](Ulanzi%20AU05%20Vibe%20Key%20open%20driver%20plan%20and%20design%20for%20Linux%20and%20macOS.md),
-[protocol notes](docs/PROTOCOL.md) and [Phase 0 report](docs/phase0-report.md).
+[protocol notes](docs/PROTOCOL.md), [LED states](docs/LIGHTS.md) and [Phase 0 report](docs/phase0-report.md).
 
 ## Layout
 
@@ -11,8 +11,8 @@ Unaffiliated with Ulanzi. Linux first; macOS planned. See the
 | `crates/vibekey-proto` | Vendor-channel codec: TEA, frames, key table, lighting, status (from HaloKey) |
 | `crates/vibekey-hid` | hidapi transport for the vendor channel and the standard interface (from HaloKey) |
 | `crates/vibekey-api` | JSON-lines socket protocol shared by daemon and clients |
-| `crates/vibekeyd` | Daemon: owns the receiver, vendor mode, idle handoff, socket server |
-| `crates/vibekey` | CLI client: `ping`, `status`, `monitor` |
+| `crates/vibekeyd` | Daemon: owns the receiver, vendor mode, idle handoff, agent sessions, LEDs, socket server |
+| `crates/vibekey` | CLI client: `ping`, `status`, `monitor`, `session`, `sessions`, `hook`, `hooks` |
 | `tools/` | Python capture and test tools used in Phase 0 |
 | `fixtures/` | Decrypted captures from our unit, replayed by the tests |
 | `packaging/linux/` | udev rule, systemd user unit, install script |
@@ -24,27 +24,37 @@ Unaffiliated with Ulanzi. Linux first; macOS planned. See the
     packaging/linux/install.sh
     vibekey status
     vibekey monitor
+    vibekey hooks install    # Claude Code hooks → LEDs; `vibekey hooks uninstall` removes them
 
 ## Behaviour
 
 - While `vibekeyd` runs, the unit is in **vendor mode**: the keys and knob type
   nothing and arrive as events on the socket.
-- After 5 minutes without input (`--idle-handoff`, 0 = never) the daemon hands
-  the keys back to the firmware so the key unit can go to standby. The next
+- After 5 minutes without input and with no active agent session
+  (`--idle-handoff`, 0 = never) the daemon hands the keys back to the firmware
+  so the key unit can go to standby. The next
   touch resumes vendor mode, but that first press also types whatever the
   on-device key table holds (Super+E on the top key with the current table).
 - Stopping the daemon (SIGTERM, `systemctl --user stop vibekeyd`) hands the
-  keys back immediately.
+  keys back immediately and restores your original LED settings.
+- The LEDs show the most urgent agent state across sessions: see
+  [docs/LIGHTS.md](docs/LIGHTS.md) for every state, what it looks like and
+  what sets it.
 
 ## Socket protocol
 
 `$XDG_RUNTIME_DIR/vibekey/vibekeyd.sock`, one JSON object per line.
-Requests: `{"cmd":"ping"}`, `{"cmd":"status"}`, `{"cmd":"subscribe"}`.
+Requests: `{"cmd":"ping"}`, `{"cmd":"status"}`, `{"cmd":"subscribe"}`,
+`{"cmd":"sessions"}`,
+`{"cmd":"session.update","source":"claude","id":"…","state":"waiting","cwd":"…"}`
+(states: waiting, error, listening, working, done, idle; `cwd` optional) and
+`{"cmd":"session.end","source":"claude","id":"…"}`.
 Events after `subscribe` (preceded by the current device and battery state):
 
     {"type":"event","t_ms":…,"event":{"kind":"button","button":"key1","pressed":true}}
     {"type":"event","t_ms":…,"event":{"kind":"knob","delta":-1}}
     {"type":"event","t_ms":…,"event":{"kind":"battery","battery":{"millivolts":4105,"percent":100,"charging":true}}}
     {"type":"event","t_ms":…,"event":{"kind":"device","connected":true,"key_unit_online":true,"mode":"vendor"}}
+    {"type":"event","t_ms":…,"event":{"kind":"agent","state":"done"}}
 
 Buttons: `key1` (top), `key2` (middle), `key3` (bottom), `knob` (press).

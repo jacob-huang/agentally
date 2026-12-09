@@ -1,0 +1,161 @@
+# LED indicator states
+
+What the AU05's lights mean while `vibekeyd` runs, how the state is chosen,
+and how the firmware behaves underneath. Protocol details are in
+[PROTOCOL.md §6](PROTOCOL.md#6-lighting-01-0b-88).
+
+## The lights
+
+Four single-colour LEDs, all light amber (the colour is fixed):
+
+| LED | Where | Key's role |
+| --- | --- | --- |
+| key 1 | top key | voice |
+| key 2 | middle key | confirm |
+| key 3 | bottom key | cancel |
+| knob | knob ring | general activity |
+
+Each can be off, solid or breathing. Brightness is the unit's own setting
+(7 of 20 on ours); `vibekeyd` changes only the effect and, while an agent is
+active, the work time (see [Firmware behaviour](#firmware-behaviour)).
+
+## States
+
+With several agent sessions, the lights show the most urgent one (priority 1
+wins).
+
+| Priority | State | Meaning | Key 1 | Key 2 | Key 3 | Knob | Stays lit | Seen on our unit |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | waiting | An agent needs approval or an answer | off | breathe | breathe | breathe | yes | yes, 2026-12-08 |
+| 2 | error | A turn failed | off | off | solid | breathe | yes | not yet |
+| 3 | listening | Voice key held, recording | solid | off | off | solid | yes | not yet (no voice input until Phase 3) |
+| 4 | working | Tools running or model generating | off | off | off | breathe | yes | yes, 2026-12-08 |
+| 5 | done | Turn finished, not yet acknowledged | off | solid | off | solid | yes | yes, 2026-12-08 |
+| 6 | idle | Nothing active, or no sessions | off | off | off | solid | no: dims after a few seconds | knob solid yes; dimming inferred from the work-time test |
+
+The patterns follow the keys' roles: confirm and cancel breathe when a
+decision is needed, cancel lights on a failure, the voice key lights while
+recording, and the knob always carries the activity. Every state has a
+different pattern (unit test `lights::tests`).
+
+"Stays lit" means the lit LEDs use work time 255. Idle uses the unit's own work
+time (10 on ours), so the knob shows for a few seconds after the change and
+then goes dark, as Active mode normally behaves.
+
+## How a session's state is set
+
+### From Claude Code hooks
+
+`vibekey hooks install` adds `vibekey hook claude` to these events in
+`~/.claude/settings.json` (`vibekey hooks print` shows the entries,
+`vibekey hooks uninstall` removes them). The hook reads the event's JSON on
+stdin, prints nothing, gives up after about 100 ms and always exits 0.
+
+| Hook event | Session state |
+| --- | --- |
+| SessionStart | idle |
+| UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure | working |
+| PreCompact, PostCompact, ElicitationResult | working |
+| PermissionRequest, Elicitation | waiting |
+| Notification (`permission_prompt`, `idle_prompt`, `elicitation_dialog`, other) | waiting |
+| Notification (`auth_success`) | ignored |
+| Stop | done |
+| StopFailure | error |
+| SessionEnd | session removed |
+| SubagentStart, SubagentStop | ignored |
+
+- A failed tool call (PostToolUseFailure) is routine inside a turn, so it
+  counts as working; only a failed turn (StopFailure) is an error.
+- Subagent events are ignored because Claude Code fires SubagentStop a few
+  seconds after Stop for its own background work, in the same session, which
+  would undo `done` (seen 2026-12-08: Stop at 22:58:43, SubagentStop at
+  22:58:46). Inside a turn the tool events already report working.
+- Each session is keyed by `claude` + the hook's `session_id`; the hook's
+  `cwd` is kept for `vibekey sessions`.
+
+### By hand
+
+    vibekey session waiting            # also: error, listening, working, done, idle
+    vibekey session end                # remove the session
+    vibekey session working --id foo   # a second session; default id is "manual"
+    vibekey sessions                   # list sessions, most urgent first
+
+Other tools can send the same requests on the socket (see the README).
+
+### Changes the daemon makes on its own
+
+| Rule | Effect |
+| --- | --- |
+| A key press | Every `done` session becomes idle (the turn counts as seen) |
+| `done` for 10 minutes | Becomes idle |
+| `working` with no update for 30 minutes | Becomes idle (agent killed without a Stop hook) |
+| No update for 12 hours | Session forgotten |
+| `waiting` | Never decays: the user may simply be away |
+
+Your own message to Claude Code also ends `done`, because it starts a new
+turn (UserPromptSubmit → working). So to see `done`, look before you type.
+
+## What you will see in a normal Claude Code turn
+
+1. You send a prompt: knob breathing.
+2. Claude asks for permission: middle key, bottom key and knob breathing until
+   you answer, then back to knob breathing.
+3. The reply finishes: middle key and knob solid.
+4. You press any key: knob solid for a few seconds, then dark. Or you send the
+   next prompt, which goes back to step 1.
+
+## Firmware behaviour
+
+Found on our unit (firmware 4.6.3) and handled by the daemon:
+
+- **Active mode only.** The daemon drives the LEDs only when the unit's
+  lighting mode is Active (mode 2, called Work Mode in Studio's help). In Always
+  On or Always Off it leaves them alone, logs `lighting mode is N (not Active)`
+  once, and `vibekey status` says "not driven".
+- **Work time.** In Active mode each LED shows its effect for its work time
+  after a write to that LED, then goes dark, though the record still reads the
+  effect back. Work time 10 lasted a few seconds; 255 keeps the LED lit. The
+  daemon writes work time before the effect, so each change restarts the LED.
+- **No lights while handed back.** After the idle handoff (host-online `00`),
+  effect writes are acknowledged but not shown. So the daemon never hands back
+  while any session is non-idle, takes control again if a session becomes
+  active while handed back, and starts the 5-minute idle clock only once every
+  session is idle.
+- **Only changed fields are written,** as Ulanzi Studio does, at most one burst
+  every 250 ms. The record is re-read once a minute to catch changes made
+  elsewhere.
+- **Restore on exit.** On first contact the daemon saves your effects and work
+  times to `$XDG_STATE_HOME/vibekey/original-lights.json` (default
+  `~/.local/state`) and puts them back when it stops, including when it was
+  handed back. If it crashed, the next start restores from that file. Our
+  unit's originals: key 1–3 breathing, knob solid, work time 10 on all four.
+- **Stuck lights.** Once the unit showed no light at all, even in Always On at
+  full brightness, while every write was acknowledged. Unplugging the USB-C
+  cable and power-cycling the key unit fixed it. The read-back cannot detect
+  this state.
+
+## Checking what the daemon thinks
+
+    vibekey status        # agent state, session count, effect per LED, lighting mode
+    vibekey monitor       # live events, including "agent state → …"
+    journalctl --user -u vibekeyd
+
+The journal logs each session change with the hook event behind it and each
+change of the overall state with the pattern written:
+
+    session claude/cd3a1313: working → done (Stop)
+    agent state done → LEDs [0, 1, 0, 1]
+    key press: finished turns acknowledged
+
+Patterns are `[key 1, key 2, key 3, knob]` with 0 off, 1 solid, 2 breathing.
+`vibekey status` shows the effects as written, which can lead the device by up
+to half a second.
+
+## Not done yet
+
+- Seeing error and listening on the unit. Listening has no source until voice
+  input lands in Phase 3.
+- Brightness or breathing speed per state (both are per-LED fields the
+  firmware accepts; unused so far).
+- Codex and other agents' hooks.
+- A config file to change the patterns.
