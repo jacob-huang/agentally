@@ -1,0 +1,25 @@
+[package]
+name = "vibekey-hid"
+description = "hidapi transport for the Ulanzi Vibe Key (AU05) vendor channel."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+# Vendored from https://github.com/jiangzhuo/halokey (MIT, (c) 2026 jiangzhuo)
+# at commit d43275c; see THIRD_PARTY_NOTICES.md.
+license = "MIT"
+authors = ["jiangzhuo", "Jacob Huang"]
+
+[dependencies]
+vibekey-proto.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["linux-native-basic-udev"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+hidapi = { version = "2.6.7", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+
+[lints]
+workspace = true

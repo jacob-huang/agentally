@@ -1,0 +1,96 @@
+//! Unix socket server speaking the `vibekey-api` JSON-lines protocol.
+
+use std::fs;
+use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::Arc;
+use std::thread;
+
+use vibekey_api::{Event, Message, Request, PROTOCOL_VERSION};
+
+use crate::hub::{now_ms, Hub};
+
+/// Bind the socket, refusing if another daemon answers on it and replacing a
+/// stale socket file otherwise. Directory 0700, socket 0600.
+pub fn bind(path: &Path) -> io::Result<UnixListener> {
+    if let Some(dir) = path.parent() {
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    }
+    if path.exists() {
+        if UnixStream::connect(path).is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::AddrInUse,
+                format!("another vibekeyd is listening on {}", path.display()),
+            ));
+        }
+        fs::remove_file(path)?;
+    }
+    let listener = UnixListener::bind(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
+}
+
+pub fn serve(listener: UnixListener, hub: Arc<Hub>) {
+    for conn in listener.incoming() {
+        match conn {
+            Ok(stream) => {
+                let hub = hub.clone();
+                thread::spawn(move || {
+                    let _ = handle(stream, &hub);
+                });
+            }
+            Err(e) => eprintln!("socket accept failed: {e}"),
+        }
+    }
+}
+
+fn send(w: &mut impl Write, m: &Message) -> io::Result<()> {
+    let mut line = serde_json::to_string(m).map_err(io::Error::other)?;
+    line.push('\n');
+    w.write_all(line.as_bytes())
+}
+
+fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
+    let mut out = stream.try_clone()?;
+    for line in BufReader::new(stream).lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Request>(&line) {
+            Ok(Request::Ping) => Message::Pong {
+                protocol: PROTOCOL_VERSION,
+                daemon: env!("CARGO_PKG_VERSION").into(),
+            },
+            Ok(Request::Status) => Message::Status { status: hub.status() },
+            Ok(Request::Subscribe) => {
+                let rx = hub.subscribe();
+                send(&mut out, &Message::Subscribed)?;
+                let st = hub.status();
+                let mut snapshot = vec![Event::Device {
+                    connected: st.connected,
+                    key_unit_online: st.key_unit_online,
+                    mode: st.mode,
+                }];
+                if let Some(battery) = st.battery {
+                    snapshot.push(Event::Battery { battery });
+                }
+                for event in snapshot {
+                    send(&mut out, &Message::Event { t_ms: now_ms(), event })?;
+                }
+                for event_line in rx {
+                    out.write_all(event_line.as_bytes())?;
+                    out.write_all(b"\n")?;
+                }
+                return Ok(());
+            }
+            Err(e) => Message::Error {
+                message: format!("bad request: {e}"),
+            },
+        };
+        send(&mut out, &reply)?;
+    }
+    Ok(())
+}

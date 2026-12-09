@@ -1,0 +1,15 @@
+[Unit]
+Description=Ulanzi AU05 Vibe Key daemon
+Documentation=file://%h/Documents/homelab/ulanzi-vibekey-au05/README.md
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/vibekeyd
+Restart=on-failure
+RestartSec=2
+# SIGTERM makes vibekeyd hand the keys back to the firmware before exiting.
+KillSignal=SIGTERM
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target
