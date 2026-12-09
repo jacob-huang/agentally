@@ -1,0 +1,5 @@
+{"wall": 1796796927.5602, "agent": "claude-code", "event": "SessionStart", "state": "idle"}
+{"wall": 1796796942.7212, "agent": "claude-code", "event": "PermissionRequest", "state": "notification"}
+{"wall": 1796796957.8245, "agent": "claude-code", "event": "SessionStart", "state": "idle"}
+{"wall": 1796796972.9275, "agent": "claude-code", "event": "PermissionRequest", "state": "notification"}
+{"wall": 1796796988.0314, "agent": "claude-code", "event": "SessionStart", "state": "idle"}

@@ -1,0 +1,10 @@
+{"wall": 1796796233.772, "agent": "claude-code", "event": "SessionStart", "state": "idle"}
+{"wall": 1796796243.9368, "agent": "claude-code", "event": "UserPromptSubmit", "state": "thinking"}
+{"wall": 1796796254.0399, "agent": "claude-code", "event": "PreToolUse", "state": "working"}
+{"wall": 1796796264.1462, "agent": "claude-code", "event": "PostToolUseFailure", "state": "error"}
+{"wall": 1796796274.2512, "agent": "claude-code", "event": "PreToolUse", "state": "working"}
+{"wall": 1796796284.3624, "agent": "claude-code", "event": "Stop", "state": "attention"}
+{"wall": 1796796294.4709, "agent": "claude-code", "event": "PermissionRequest", "state": "notification"}
+{"wall": 1796796304.5798, "agent": "claude-code", "event": "PreCompact", "state": "sweeping"}
+{"wall": 1796796314.6833, "agent": "gemini-cli", "event": "SessionEnd", "state": "sleeping"}
+{"wall": 1796796324.7859, "agent": "claude-code", "event": "SessionStart", "state": "idle"}

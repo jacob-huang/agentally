@@ -141,11 +141,55 @@ mask `01` mode, `02` all-on brightness, `04` type, `08` work time, `10`
 breathing level, `20` breathing brightness, `40` solid brightness (STATIC
 vibekey-lite; OTHERS halokey for type on all four lights).
 
-OPEN: whether any command sets colour, and how Studio's per-agent-state
-lighting works. "Work time" suggests the firmware shows an effect for a time
-after an event and then reverts; the Studio Claude Code hook path (discovery
-step 6) is still the way to find the state commands. No project has captured
-`updateIndicatorLightByState` frames.
+Studio labels the global modes "Always Off" (0), "Always On" (1) and
+"Active" (2, called Work Mode in its help text) (OURS, Studio 3.4.16 UI).
+
+### Agent-state lighting as Ulanzi Studio does it (OURS, 2026-12-08)
+
+Captured on macOS with Studio 3.4.16 and "Agent Sync" enabled, by feeding its
+hook binary one synthetic event per state while `tools/au05cap_mac.py` logged
+the device's acknowledgements and polled the lighting record
+(`fixtures/2026-12-08-studio-states-*.jsonl`), cross-checked against Studio's
+decoded log (`tools/xlog_decode.py`).
+
+- Hook path: Claude Code hook → `ustudio-cli-hook --agent claude-code --event
+  <E>` → Studio over localhost. `mappings.js` reduces events to eight states:
+  SessionStart → idle, UserPromptSubmit → thinking, Pre/PostToolUse and
+  Subagent* → working, PostToolUseFailure/StopFailure → error, Stop →
+  attention, Notification/PermissionRequest → notification, PreCompact →
+  sweeping (SessionEnd → sleeping for other agents).
+- Enabling Agent Sync sets hooks mode `01 0b 89 04 01` (Studio log
+  `onSetDeviceHooksMode status: 1`). A GET afterwards still returned an empty
+  payload, so the GET reply layout for `0x89` is OPEN.
+- Device side: on **every** hook event Studio
+  (`UlanziDeck::updateIndicatorLightByState`) sends exactly three writes,
+  `01 0b 88 04 04 <led> …` (mask `04` = work type) for LEDs 1, 2, 3, each
+  acknowledged `81 0b 88 14 04 <led> …` with the written value echoed at
+  `8 + 5*led`. LED 0 (key 1) is never touched.
+- The only input is whether any session in Studio's per-device queue is in
+  `notification`: if yes, LEDs 1 and 2 = breathing (2); otherwise LEDs 1 and 2
+  = off (0). LED 3 (knob) = solid (1) in all states. thinking, working, error,
+  attention, sweeping and sleeping are indistinguishable on the AU05.
+- No other command is sent: no colour, no state opcode. The firmware has no
+  notion of agent state; Work Mode lighting is entirely host-driven through
+  the per-LED fields above, so a host can do more than Studio (per-LED type,
+  brightness, breathing level, work time on all four LEDs).
+- Studio writes the record on every tool call. Flash wear and whether these
+  writes persist across a power cycle are OPEN.
+
+- Visually confirmed (2026-12-08, `fixtures/2026-12-08-studio-contrast-*`,
+  idle/notification alternating every 15 s): keys 2 and 3 breathe on
+  notification and go dark on idle; key 1 keeps breathing, knob stays solid.
+
+**Stuck lights.** Before that run the unit showed no light at all, even in
+Always On at brightness 20, while the record read back mode 1 / brightness 20
+and every write was acknowledged. Unplugging the USB-C cable and power-cycling
+the key unit fixed it; re-plugging the cable did not turn the lights off, so it
+is not a charging behaviour. The read-back cannot detect this state. Possibly
+related to the firmware update Studio applied on 2026-12-01. Remedy:
+power-cycle the key unit.
+
+OPEN: LED colour (no source shows a colour setting).
 
 ## 7. Host-online mode, heartbeat and key events
 
