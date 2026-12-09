@@ -212,6 +212,12 @@ writing from Linux):
   "set AI button function + index"): values 1 and 2 were acknowledged
   (`81 06 21 14 <v>`), the GET still replies empty, and key 1 stayed dark
   for solid. Restored to 0 (OURS, 2026-12-09).
+  Nor does the mic switch (`01 01 2a 04 <v>`, olanzi "麦克风开关"): 1 was
+  acknowledged (`81 01 2a 14 01`), the GET replies empty, key 1 stayed dark;
+  restored to 0 and the USB mic still captured. Read-only on the same day:
+  `06 37` mic support = `01`, `06 39` LED-effect support = empty, `06 11`
+  LED effect = `06 01 b0 04`, `06 24` ("麦克风UI闪烁", mic UI blink) gave no
+  reply. Mic UI blink is the remaining candidate for key 1 (OPEN).
 - **Stuck lights again** (2026-12-09): after the USB hub carrying the
   receiver lost power overnight (key unit on battery), no LED lit at all
   although writes were acknowledged and read back correctly. Power-cycling
