@@ -10,6 +10,9 @@
 //!   and let the firmware drive the keys natively;
 //! - any report on the standard interface while handed back means the user
 //!   touched the unit: resume vendor mode;
+//! - while an agent is active (not idle) we never hand back, and resume
+//!   vendor mode if handed back: the firmware ignores host-driven LED
+//!   effects once host-online is `00` (verified on 4.6.3);
 //! - lights: the caller sets a desired [`Pattern`]; the engine reads the
 //!   lighting record, writes only the per-LED effect fields that differ (as
 //!   Ulanzi Studio does), and restores the original effects on shutdown.
@@ -19,7 +22,7 @@ use std::time::{Duration, Instant};
 use vibekey_api::{Battery, Button, Event, Mode};
 use vibekey_proto::{settings, status, Control, Lighting, VendorKeyEvent};
 
-use crate::lights::Pattern;
+use crate::lights::{Original, Pattern, OFF, WORK_TIME_STEADY};
 
 /// Minimum spacing between lighting write bursts (coalesces rapid hook events).
 const LIGHT_WRITE_SPACING: Duration = Duration::from_millis(250);
@@ -58,7 +61,7 @@ pub enum Action {
     Log(String),
     /// Persist (Some) or clear (None) the user's original LED effects, so a
     /// crash does not lose them.
-    SaveOriginal(Option<Pattern>),
+    SaveOriginal(Option<Original>),
 }
 
 #[derive(Debug)]
@@ -79,8 +82,10 @@ pub struct Engine {
     last_echo: Option<Instant>,
     heartbeats_sent: u64,
     lighting: Option<Lighting>,
-    original: Option<Pattern>,
+    original: Option<Original>,
     desired: Option<Pattern>,
+    agent_active: bool,
+    stopped: bool,
     next_light_write: Instant,
     mode_warned: bool,
     resumed_at: Option<Instant>,
@@ -90,7 +95,7 @@ impl Engine {
     /// `saved_original`: LED effects persisted by an earlier run that did not
     /// shut down cleanly; they are restored instead of whatever is on the
     /// device now.
-    pub fn new(cfg: Config, now: Instant, saved_original: Option<Pattern>) -> Engine {
+    pub fn new(cfg: Config, now: Instant, saved_original: Option<Original>) -> Engine {
         Engine {
             cfg,
             connected: false,
@@ -109,6 +114,8 @@ impl Engine {
             lighting: None,
             original: saved_original,
             desired: None,
+            agent_active: false,
+            stopped: false,
             next_light_write: now,
             mode_warned: false,
             resumed_at: None,
@@ -118,6 +125,12 @@ impl Engine {
     /// Desired LED effects; applied on the next tick when possible.
     pub fn set_pattern(&mut self, p: Pattern) {
         self.desired = Some(p);
+    }
+
+    /// Whether any agent session is in a state other than idle. Blocks the
+    /// idle handoff and wakes vendor mode on the next tick.
+    pub fn set_agent_active(&mut self, active: bool) {
+        self.agent_active = active;
     }
 
     /// Receiver opened: take control and ask for versions and presence.
@@ -146,14 +159,19 @@ impl Engine {
 
     /// Daemon stopping: hand control back so the keys keep working natively.
     pub fn on_shutdown(&mut self) -> Vec<Action> {
-        if !self.connected || self.mode == Mode::Native {
+        if !self.connected || self.stopped {
             return vec![];
         }
+        self.stopped = true;
+        let was_vendor = self.mode == Mode::Vendor;
         let mut out = vec![];
         if let (Some(orig), Some(cur)) = (self.original, self.lighting.clone()) {
             let mut want = cur.clone();
-            for (l, k) in want.lights.iter_mut().zip(orig) {
-                l.kind = k;
+            for (i, l) in want.lights.iter_mut().enumerate() {
+                l.kind = orig.kinds[i];
+                if let Some(w) = orig.work_times {
+                    l.work_time = w[i];
+                }
             }
             if want != cur {
                 if let Ok(writes) = settings::lighting_writes(&want, &cur) {
@@ -163,9 +181,11 @@ impl Engine {
             }
             out.push(Action::SaveOriginal(None));
         }
-        self.mode = Mode::Native;
-        out.push(Action::Send(status::software_online(false).to_vec()));
-        out.push(Action::Log("handing control back to firmware".into()));
+        if was_vendor {
+            self.mode = Mode::Native;
+            out.push(Action::Send(status::software_online(false).to_vec()));
+            out.push(Action::Log("handing control back to firmware".into()));
+        }
         out
     }
 
@@ -193,7 +213,18 @@ impl Engine {
         if !self.connected {
             return out;
         }
+        if self.stopped {
+            return out;
+        }
+        if self.mode == Mode::Native && self.agent_active {
+            out.push(Action::Log("agent active while handed back: resuming vendor mode".into()));
+            out.extend(self.enter_vendor(now));
+        }
         if self.mode == Mode::Vendor {
+            if self.agent_active {
+                // The idle clock starts when the agents go quiet.
+                self.idle_since = now;
+            }
             if let Some(idle) = self.cfg.idle_handoff {
                 if now.duration_since(self.idle_since) >= idle {
                     self.mode = Mode::Native;
@@ -297,10 +328,16 @@ impl Engine {
             }
         } else if settings::is_lighting_reply(f) {
             if let Ok(l) = settings::parse_lighting(f) {
-                if self.original.is_none() {
-                    let orig: Pattern = [l.lights[0].kind, l.lights[1].kind, l.lights[2].kind, l.lights[3].kind];
-                    self.original = Some(orig);
-                    out.push(Action::SaveOriginal(Some(orig)));
+                let kinds = [l.lights[0].kind, l.lights[1].kind, l.lights[2].kind, l.lights[3].kind];
+                let work = [l.lights[0].work_time, l.lights[1].work_time, l.lights[2].work_time, l.lights[3].work_time];
+                let updated = match self.original {
+                    None => Some(Original { kinds, work_times: Some(work) }),
+                    Some(o) if o.work_times.is_none() => Some(Original { work_times: Some(work), ..o }),
+                    Some(_) => None,
+                };
+                if let Some(o) = updated {
+                    self.original = Some(o);
+                    out.push(Action::SaveOriginal(Some(o)));
                 }
                 self.lighting = Some(l);
             }
@@ -338,8 +375,14 @@ impl Engine {
         }
         self.mode_warned = false;
         let mut next = cur.clone();
-        for (l, k) in next.lights.iter_mut().zip(want) {
-            l.kind = k;
+        let own_work = self.original.and_then(|o| o.work_times);
+        for (i, l) in next.lights.iter_mut().enumerate() {
+            l.kind = want[i];
+            l.work_time = if self.agent_active && want[i] != OFF {
+                WORK_TIME_STEADY
+            } else {
+                own_work.map_or(l.work_time, |w| w[i])
+            };
         }
         if next == cur {
             return vec![];
@@ -519,6 +562,41 @@ mod tests {
     }
 
     #[test]
+    fn active_agent_blocks_handoff_and_wakes_vendor_mode() {
+        let (mut e, t0) = engine(Some(300));
+        e.on_connect(t0);
+        e.set_agent_active(true);
+        e.tick(t0 + Duration::from_secs(1000));
+        assert_eq!(e.mode(), Some(Mode::Vendor));
+        e.set_agent_active(false);
+        e.tick(t0 + Duration::from_secs(1299));
+        assert_eq!(e.mode(), Some(Mode::Vendor));
+        e.tick(t0 + Duration::from_secs(1300));
+        assert_eq!(e.mode(), Some(Mode::Native));
+        e.set_agent_active(true);
+        let a = e.tick(t0 + Duration::from_secs(1400));
+        assert!(sends(&a).contains(&status::software_online(true).to_vec()));
+        assert_eq!(e.mode(), Some(Mode::Vendor));
+    }
+
+    #[test]
+    fn shutdown_while_handed_back_still_restores_leds() {
+        let (mut e, t0) = engine(Some(300));
+        e.on_connect(t0);
+        e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&LIGHTING, t0);
+        e.set_pattern([0, 2, 2, 2]);
+        e.tick(t0 + Duration::from_millis(1));
+        e.tick(t0 + Duration::from_secs(400)); // idle handoff
+        assert_eq!(e.mode(), Some(Mode::Native));
+        let a = e.on_shutdown();
+        assert!(sends(&a).iter().any(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]));
+        assert!(!sends(&a).contains(&status::software_online(false).to_vec()));
+        assert!(a.contains(&Action::SaveOriginal(None)));
+        assert!(e.on_shutdown().is_empty());
+    }
+
+    #[test]
     fn presence_changes_are_reported_once() {
         let (mut e, t0) = engine(None);
         e.on_connect(t0);
@@ -574,7 +652,7 @@ mod tests {
     #[test]
     fn writes_only_changed_led_effects_and_restores_on_shutdown() {
         let (mut e, t0, a) = online_with_lighting(&LIGHTING);
-        assert!(a.contains(&Action::SaveOriginal(Some([2, 2, 2, 1]))));
+        assert!(a.contains(&Action::SaveOriginal(Some(Original { kinds: [2, 2, 2, 1], work_times: Some([10; 4]) }))));
         e.set_pattern([0, 2, 2, 2]);
         let w = sends(&e.tick(t0 + Duration::from_millis(1)));
         let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
@@ -594,6 +672,42 @@ mod tests {
     }
 
     #[test]
+    fn active_agent_holds_lit_leds_steady_and_idle_uses_own_work_time() {
+        let (mut e, t0, _) = online_with_lighting(&LIGHTING);
+        e.set_agent_active(true);
+        e.set_pattern([0, 2, 2, 2]);
+        e.tick(t0 + Duration::from_millis(1));
+        let l = e.lighting.clone().unwrap();
+        let work: Vec<u8> = l.lights.iter().map(|x| x.work_time).collect();
+        assert_eq!(work, vec![10, 255, 255, 255]);
+        // Work time is written before the effect, so the write restarts the LED.
+        e.set_agent_active(false);
+        e.set_pattern([0, 0, 0, 1]);
+        let w = sends(&e.tick(t0 + Duration::from_secs(1)));
+        let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
+        assert!(w.iter().all(|f| f[9] == 10 && f[14] == 10 && f[19] == 10 && f[24] == 10));
+        assert_eq!(w.iter().filter(|f| f[4] == 0x08).count(), 3);
+        // Shutdown restores effects and work times.
+        e.set_agent_active(true);
+        e.set_pattern([0, 2, 2, 2]);
+        e.tick(t0 + Duration::from_secs(2));
+        let r: Vec<_> = sends(&e.on_shutdown()).into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
+        let last = r.last().unwrap();
+        assert_eq!((last[8], last[13], last[18], last[23]), (2, 2, 2, 1));
+        assert_eq!((last[9], last[14], last[19], last[24]), (10, 10, 10, 10));
+    }
+
+    #[test]
+    fn legacy_saved_original_learns_work_times_from_device() {
+        let t0 = Instant::now();
+        let mut e = Engine::new(Config::default(), t0, Some(Original { kinds: [2, 2, 2, 1], work_times: None }));
+        e.on_connect(t0);
+        e.on_frame(&ONLINE_ON, t0);
+        let a = e.on_frame(&LIGHTING, t0);
+        assert!(a.contains(&Action::SaveOriginal(Some(Original { kinds: [2, 2, 2, 1], work_times: Some([10; 4]) }))));
+    }
+
+    #[test]
     fn leaves_leds_alone_outside_active_mode() {
         let mut always_on = LIGHTING;
         always_on[6] = 1;
@@ -607,7 +721,7 @@ mod tests {
     #[test]
     fn saved_original_from_a_crash_wins_over_device_state() {
         let t0 = Instant::now();
-        let mut e = Engine::new(Config::default(), t0, Some([2, 2, 2, 1]));
+        let mut e = Engine::new(Config::default(), t0, Some(Original { kinds: [2, 2, 2, 1], work_times: Some([10; 4]) }));
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
         let mut left_by_crash = LIGHTING;

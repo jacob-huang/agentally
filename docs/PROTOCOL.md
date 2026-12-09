@@ -129,7 +129,7 @@ GET reply layout (OURS matches halokey's parser):
 | 6 | global mode: 0 all off, 1 all on, 2 work | 2 |
 | 7 | all-on brightness (0-20) | 7 |
 | 8+5i | light i work type: 0 off, 1 solid, 2 breathing | 2, 2, 2, 1 |
-| 9+5i | work time (255 ≈ always) | 10 |
+| 9+5i | work time: Active-mode display time after a write; 255 = stays lit (OURS) | 10 |
 | 10+5i | breathing level | 2 |
 | 11+5i | breathing brightness | 7 |
 | 12+5i | solid brightness | 7 |
@@ -188,6 +188,20 @@ the key unit fixed it; re-plugging the cable did not turn the lights off, so it
 is not a charging behaviour. The read-back cannot detect this state. Possibly
 related to the firmware update Studio applied on 2026-12-01. Remedy:
 power-cycle the key unit.
+
+**Work time and host-online in Active mode** (OURS, 2026-12-08, by eye while
+writing from Linux):
+
+- Each LED shows its effect for its own work time after a write to that LED,
+  then goes dark; the record still reads back the effect. Work time 10 lasted
+  "a few seconds". Re-writing the same type to one LED relit only that LED.
+- Work time 255 keeps the LED lit: keys 3 and knob at 255 kept breathing
+  while key 2 at 10 went dark. vibekeyd uses 255 on lit LEDs while an agent
+  is active and the user's own value otherwise, restoring it on exit.
+- With host-online `00` (after our idle handoff) a type write is acknowledged
+  but not shown: key 2 set to breathing stayed dark, and the record's solid
+  key 2 was not shown either. Only the knob stayed lit. vibekeyd therefore
+  never hands back while an agent is active.
 
 LED colour: light amber on all four lights, fixed (observed 2026-12-08; no
 source shows a colour setting). States can only differ by which lights are

@@ -16,6 +16,19 @@ pub const BREATHE: u8 = 2;
 /// `[key1, key2, key3, knob]`
 pub type Pattern = [u8; 4];
 
+/// In Active mode each LED shows its effect for `work_time` after a write to
+/// it, then goes dark (10 ≈ a few seconds on 4.6.3). 255 keeps it lit
+/// (verified on our unit), so LEDs that signal an agent use it.
+pub const WORK_TIME_STEADY: u8 = 255;
+
+/// The user's own LED settings, restored on exit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Original {
+    pub kinds: Pattern,
+    /// `None` when loaded from a file written before work times were saved.
+    pub work_times: Option<[u8; 4]>,
+}
+
 pub fn pattern(state: AgentState) -> Pattern {
     match state {
         // Decision needed: confirm + cancel + knob all breathe.

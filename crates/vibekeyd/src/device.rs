@@ -13,7 +13,7 @@ use vibekey_hid::{HidApi, InputWatch, Transport};
 
 use crate::engine::{Action, Config, Engine};
 use crate::hub::Hub;
-use crate::lights::{self, Pattern};
+use crate::lights::{self, Original};
 
 const POLL: Duration = Duration::from_millis(20);
 const RETRY: Duration = Duration::from_secs(1);
@@ -107,6 +107,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>) {
                 last_agent = Some(agent);
             }
             engine.set_pattern(lights::pattern(agent));
+            engine.set_agent_active(agent != AgentState::Idle);
             if let Some(w) = watch.as_mut() {
                 match w.saw_activity(Duration::ZERO) {
                     Ok(true) => ok &= execute(engine.on_native_report(now), &mut transport, &hub),
@@ -171,19 +172,36 @@ fn original_path() -> Option<PathBuf> {
     Some(base.join("vibekey").join("original-lights.json"))
 }
 
-fn load_original() -> Option<Pattern> {
+/// `{"kinds":[..4],"work_times":[..4]}`; a bare `[..4]` array is the
+/// earlier format (effects only).
+fn load_original() -> Option<Original> {
     let text = std::fs::read_to_string(original_path()?).ok()?;
-    let p: Pattern = serde_json::from_str(&text).ok()?;
-    p.iter().all(|k| *k <= 2).then_some(p)
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let four = |v: &serde_json::Value| -> Option<[u8; 4]> {
+        let a = v.as_array().filter(|a| a.len() == 4)?;
+        let mut out = [0u8; 4];
+        for (o, x) in out.iter_mut().zip(a) {
+            *o = u8::try_from(x.as_u64()?).ok()?;
+        }
+        Some(out)
+    };
+    let (kinds, work_times) = match v.get("kinds") {
+        Some(k) => (four(k)?, v.get("work_times").and_then(four)),
+        None => (four(&v)?, None),
+    };
+    kinds.iter().all(|k| *k <= 2).then_some(Original { kinds, work_times })
 }
 
-fn save_original(p: Option<Pattern>) {
+fn save_original(p: Option<Original>) {
     let Some(path) = original_path() else { return };
     let result = match p {
         Some(p) => path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|_| std::fs::write(&path, serde_json::to_string(&p).unwrap())),
+            .and_then(|_| {
+                let v = serde_json::json!({ "kinds": p.kinds, "work_times": p.work_times });
+                std::fs::write(&path, v.to_string())
+            }),
         None => match std::fs::remove_file(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             r => r,
