@@ -183,11 +183,11 @@ pub fn describe(entries: &[KeyEntry]) -> String {
             (0x01, "Ctrl"),
             (0x02, "Shift"),
             (0x04, "Alt"),
-            (0x08, "Super"),
+            (0x08, "Super/Cmd"),
             (0x10, "RightCtrl"),
             (0x20, "RightShift"),
             (0x40, "RightAlt"),
-            (0x80, "RightSuper"),
+            (0x80, "RightSuper/Cmd"),
         ] {
             if e.code & bit != 0 {
                 parts.push(name.into());
@@ -239,7 +239,7 @@ mod tests {
     fn describes_bindings() {
         let t = ours();
         let d: Vec<String> = t.iter().map(|e| describe(e.as_ref().unwrap())).collect();
-        assert_eq!(d[0], "Super+E");
+        assert_eq!(d[0], "Super/Cmd+E");
         assert_eq!(d[1], "ErrorRollOver (ignored by the OS)");
         assert_eq!(d[2], "Escape");
         assert_eq!(describe(&[KeyEntry::mouse(MouseCode::WheelDown)]), "Wheel down");

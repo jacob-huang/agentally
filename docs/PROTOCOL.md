@@ -114,7 +114,10 @@ button N+1, `05`/`06` wheel up/down; halokey). Up to 4 pairs.
 
 Type `0x03` is a modifier bitmask, not "system/multimedia" as olanzi
 guessed: slot 0 = `03 08` + `02 08` types Super+E (`03 08 00 08…` on
-interface 2, section 1) (OURS). The table holds one binding per control
+interface 2, section 1) (OURS). The user set it in Ulanzi Studio on macOS as
+Cmd+E (Orca's voice dictation shortcut); Cmd and Super are the same bit
+(`0x08`, Left GUI), so Studio stores a Mac shortcut as the plain USB modifier
+and Linux sees it as Super+E. The table holds one binding per control
 (up to 4 entries); olanzi's tap/double/long gestures, macros, layers and
 profiles are host-side, the table being only the firmware's fallback.
 
@@ -133,7 +136,8 @@ bindings).
 
 **CONFLICT**: the plan's "factory" row (confirm = Enter, knob = wheel) is from
 vibekey-driver; olanzi measured arrows/Backspace on fw 4.4.2. Our unit was
-reconfigured, presumably by Ulanzi Studio during pairing. Back up this table
+reconfigured in Ulanzi Studio: slot 0 by the user (Cmd+E on macOS, above);
+where the `02 01` on slots 1, 3, 4 and 5 came from is not known. Back up this table
 before any write (`fixtures/2026-12-08-readonly-queries.txt` has it via
 `halokey keys`).
 
