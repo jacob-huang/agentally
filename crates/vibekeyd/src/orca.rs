@@ -121,11 +121,15 @@ pub fn sync(
             continue;
         }
         present.push(a.id.clone());
+        // Still listed: not forgotten, and working stays working.
+        reg.touch(SOURCE, &a.id, now);
+        // A terminal agent whose handle is unknown (terminal list failed)
+        // could duplicate a hook session; wait for the next poll.
+        if a.pane.is_some() && handle.is_none() {
+            continue;
+        }
         let key = (a.state.clone(), a.updated_ms);
         if seen.get(&a.id) == Some(&key) {
-            if state != AgentState::Done {
-                reg.touch(SOURCE, &a.id, now);
-            }
             continue;
         }
         let first = !seen.contains_key(&a.id);
@@ -145,6 +149,7 @@ pub fn sync(
             (state, now)
         };
         let prev = reg.update(SOURCE, &a.id, state, a.cwd.clone(), at);
+        reg.touch(SOURCE, &a.id, now);
         if let Some(h) = handle {
             reg.set_orca(SOURCE, &a.id, OrcaTerminal { handle: h.clone(), cli: cli.map(str::to_owned) });
         }
@@ -218,6 +223,17 @@ pub fn spawn(hub: Arc<Hub>) {
                         eprintln!("orca: cannot read agent states ({e}); retrying every {} s", BACKOFF.as_secs());
                         last_error = Some(e);
                     }
+                    // Orca quit or broke: its agents' last states are not
+                    // news any more (a stale waiting would light the keys
+                    // and block the idle handoff for hours). Handles may
+                    // change when Orca restarts.
+                    let mut r = hub.registry.lock().unwrap();
+                    for id in r.ids(SOURCE) {
+                        r.end(SOURCE, &id);
+                    }
+                    drop(r);
+                    seen.clear();
+                    terminals.clear();
                     thread::sleep(BACKOFF.max(poll));
                 }
             }

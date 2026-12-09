@@ -50,7 +50,11 @@ struct Session {
     state: AgentState,
     cwd: Option<String>,
     orca: Option<OrcaTerminal>,
+    /// Last state report: ranks sessions and times decay.
     updated: Instant,
+    /// Last sign of life (a report, or the agent still listed by Orca):
+    /// times `forget` only.
+    alive: Instant,
 }
 
 #[derive(Debug, Default)]
@@ -76,9 +80,10 @@ impl Registry {
         let entry = self
             .sessions
             .entry((source.to_owned(), id.to_owned()))
-            .or_insert(Session { state, cwd: None, orca: None, updated: now });
+            .or_insert(Session { state, cwd: None, orca: None, updated: now, alive: now });
         entry.state = state;
         entry.updated = now;
+        entry.alive = entry.alive.max(now);
         if cwd.is_some() {
             entry.cwd = cwd;
         }
@@ -92,10 +97,11 @@ impl Registry {
         }
     }
 
-    /// Keep a session alive without changing its state.
+    /// Keep a session from being forgotten, without changing its state or
+    /// its rank.
     pub fn touch(&mut self, source: &str, id: &str, now: Instant) {
         if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
-            s.updated = now;
+            s.alive = now;
         }
     }
 
@@ -198,13 +204,14 @@ impl Registry {
     pub fn expire(&mut self, now: Instant) -> bool {
         let t = self.timeouts.clone();
         let before = self.sessions.len();
-        self.sessions.retain(|_, s| now.duration_since(s.updated) < t.forget);
+        self.sessions.retain(|_, s| now.duration_since(s.alive) < t.forget);
         let mut changed = self.sessions.len() != before;
         for s in self.sessions.values_mut() {
-            let age = now.duration_since(s.updated);
             let decay = match s.state {
-                AgentState::Working => age >= t.working_stale,
-                AgentState::Done => age >= t.done_decay,
+                // Working counts as alive while reports (or Orca's listing)
+                // keep coming; a finished turn fades from when it finished.
+                AgentState::Working => now.duration_since(s.alive) >= t.working_stale,
+                AgentState::Done => now.duration_since(s.updated) >= t.done_decay,
                 _ => false,
             };
             if decay {
@@ -318,6 +325,35 @@ mod tests {
         assert_eq!(r.orca_target(s(181)).unwrap().handle, "ta");
         // After `select` the usual rule (waiting first) applies again.
         assert_eq!(r.orca_target(s(183)).unwrap().handle, "tb");
+    }
+
+    #[test]
+    fn keep_alive_does_not_change_rank_or_fade() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let term = |h: &str| OrcaTerminal { handle: h.into(), cli: None };
+        let mut r = Registry::default();
+        r.update("claude", "hook", Done, None, s(10));
+        r.set_orca("claude", "hook", term("ta"));
+        r.update("orca", "polled", Done, None, s(1));
+        r.set_orca("orca", "polled", term("tb"));
+        // Polled every few seconds afterwards: still ranks by its report.
+        r.touch("orca", "polled", s(20));
+        assert_eq!(r.orca_target(s(21)).unwrap().handle, "ta");
+        // Listed by Orca for 13 h: not forgotten.
+        for h in 1..=13 {
+            r.touch("orca", "polled", s(h * 3600));
+        }
+        r.expire(s(13 * 3600 + 1));
+        assert!(r.ids("orca").contains(&"polled".to_owned()));
+        assert!(r.ids("claude").is_empty(), "the silent hook session is forgotten");
+        // Done still fades from when it finished.
+        assert_eq!(r.list(s(13 * 3600 + 1))[0].state, Idle);
+        // Working stays working while listed.
+        r.update("orca", "w", Working, None, s(0));
+        r.touch("orca", "w", s(3000));
+        r.expire(s(3001));
+        assert_eq!(r.list(s(3001)).iter().find(|x| x.id == "w").unwrap().state, Working);
     }
 
     #[test]

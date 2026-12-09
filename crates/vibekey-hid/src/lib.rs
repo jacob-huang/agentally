@@ -330,13 +330,14 @@ impl InputWatch {
     pub fn read_reports(&mut self) -> Result<Vec<Vec<u8>>, Error> {
         let mut out = Vec::new();
         let mut buf = [0u8; 64];
-        loop {
+        while out.len() < 64 {
             let n = self.device.read_timeout(&mut buf, 0)?;
-            if n == 0 || out.len() >= 64 {
-                return Ok(out);
+            if n == 0 {
+                break;
             }
             out.push(buf[..n].to_vec());
         }
+        Ok(out)
     }
 
     /// 在 `timeout` 内是否收到了任何输入报文；读到就丢弃。
