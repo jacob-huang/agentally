@@ -80,13 +80,17 @@ are:
 | UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure | working |
 | PreCompact, PostCompact, ElicitationResult | working |
 | PermissionRequest, Elicitation | waiting |
-| Notification (`permission_prompt`, `idle_prompt`, `elicitation_dialog`, other) | waiting |
-| Notification (`auth_success`) | ignored |
+| Notification (`permission_prompt`, `elicitation_dialog`, other) | waiting |
+| Notification (`idle_prompt`, `auth_success`) | ignored |
 | Stop | done |
 | StopFailure | error |
 | SessionEnd | session removed |
 | SubagentStart, SubagentStop | ignored |
 
+- `idle_prompt` arrives a minute after every turn and only means "your
+  turn", which done already shows. Mapped to waiting (until 2026-12-09) it
+  made every finished turn breathe a minute later, indistinguishable from a
+  permission prompt.
 - A failed tool call (PostToolUseFailure) is routine inside a turn, so it
   counts as working; only a failed turn (StopFailure) is an error.
 - Subagent events are ignored because Claude Code fires SubagentStop a few

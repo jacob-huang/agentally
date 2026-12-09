@@ -287,6 +287,10 @@ PermissionRequest = "waiting"
 Elicitation = "waiting"
 Notification = "waiting"
 "Notification:auth_success" = "ignore"
+# Sent a minute after every turn; it only means "your turn", which done
+# already shows. Real requests (permission_prompt, elicitation_dialog) stay
+# waiting.
+"Notification:idle_prompt" = "ignore"
 Stop = "done"
 StopFailure = "error"
 # Claude Code fires SubagentStop after Stop for its own background work.

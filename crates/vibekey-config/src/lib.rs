@@ -647,7 +647,8 @@ mod tests {
         assert_eq!(c.lights(AgentState::Idle), StateLights { pattern: [0, 0, 0, 1], steady: false });
         assert_eq!(c.hook("claude", "Stop", None), HookOutcome::State(AgentState::Done));
         assert_eq!(c.hook("claude", "Notification", Some("auth_success")), HookOutcome::Ignore);
-        assert_eq!(c.hook("claude", "Notification", Some("idle_prompt")), HookOutcome::State(AgentState::Waiting));
+        assert_eq!(c.hook("claude", "Notification", Some("idle_prompt")), HookOutcome::Ignore);
+        assert_eq!(c.hook("claude", "Notification", Some("permission_prompt")), HookOutcome::State(AgentState::Waiting));
         assert_eq!(c.hook("claude", "SessionEnd", None), HookOutcome::End);
         assert_eq!(c.hook("claude", "SubagentStop", None), HookOutcome::Ignore);
         assert_eq!(c.hook("codex", "Stop", None), HookOutcome::Ignore);
