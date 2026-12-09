@@ -1,5 +1,9 @@
 # Before making the repo public
 
+**Decided 2026-12-09:** publish the TEA key with the README notice (option A),
+MIT for the whole repo, and commit author rewritten to the GitHub `noreply`
+address; session links, hostname and serial kept.
+
 Decisions to make before the first push to a public remote. Checked on
 2026-12-09 against the repo and the reference clones in `refs/` (ignored by
 git). Nothing here is legal advice.

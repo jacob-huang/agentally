@@ -4,6 +4,7 @@ description = "Config file for vibekeyd: bindings, gestures, LED patterns, hook 
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 vibekey-api.workspace = true

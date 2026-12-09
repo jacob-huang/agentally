@@ -4,6 +4,24 @@ Unaffiliated with Ulanzi. Linux first; macOS planned. See the
 [plan](Ulanzi%20AU05%20Vibe%20Key%20open%20driver%20plan%20and%20design%20for%20Linux%20and%20macOS.md),
 [protocol notes](docs/PROTOCOL.md), [configuration](docs/CONFIG.md), [LED states](docs/LIGHTS.md), [voice input](docs/VOICE.md) and [Phase 0 report](docs/phase0-report.md).
 
+## Licence and notices
+
+MIT; see `LICENSE`. `crates/vibekey-proto` and `crates/vibekey-hid` are derived
+from [HaloKey](https://github.com/jiangzhuo/halokey) (MIT); see
+`THIRD_PARTY_NOTICES.md`.
+
+- **Unofficial.** Not made, endorsed or supported by Ulanzi. "Ulanzi", "Vibe
+  Key", "AU05" and "Ulanzi Studio" are trademarks of their owners, used here
+  only to say which device this works with.
+- **Reverse engineered for interoperability**, so a device you own works
+  without the vendor app. No Ulanzi source code, binaries or assets are
+  included. The fixed TEA key the device protocol uses is a protocol constant,
+  the same for every unit, and is published in `crates/vibekey-proto` as in
+  other open AU05 tools. If you are a rights holder and object to something
+  here, open an issue.
+- **Tested with** receiver and key unit firmware 4.6.3. Firmware updates and
+  pairing stay with Ulanzi Studio; vibekey never sends firmware frames.
+
 ## Layout
 
 | Path | What |

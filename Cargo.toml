@@ -6,6 +6,7 @@ members = ["crates/vibekey-proto", "crates/vibekey-hid", "crates/vibekey-api", "
 version = "0.1.0"
 edition = "2021"
 publish = false
+license = "MIT"
 
 [workspace.dependencies]
 vibekey-proto = { path = "crates/vibekey-proto" }
