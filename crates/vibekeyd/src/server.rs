@@ -67,8 +67,17 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 daemon: env!("CARGO_PKG_VERSION").into(),
             },
             Ok(Request::Status) => Message::Status { status: hub.status() },
-            Ok(Request::SessionUpdate { source, id, state, cwd }) => {
-                hub.registry.lock().unwrap().update(&source, &id, state, cwd, Instant::now());
+            Ok(Request::SessionUpdate { source, id, state, cwd, event }) => {
+                let prev = hub.registry.lock().unwrap().update(&source, &id, state, cwd, Instant::now());
+                if prev != Some(state) {
+                    let short: String = id.chars().take(8).collect();
+                    eprintln!(
+                        "session {source}/{short}: {} → {} ({})",
+                        prev.map_or("new", |p| p.name()),
+                        state.name(),
+                        event.as_deref().unwrap_or("manual")
+                    );
+                }
                 Message::Ok
             }
             Ok(Request::SessionEnd { source, id }) => {

@@ -45,8 +45,12 @@ pub fn claude_action(event: &str, payload: &Value) -> HookAction {
     match event {
         "SessionStart" => HookAction::Update(Idle),
         "SessionEnd" => HookAction::End,
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "SubagentStart" | "SubagentStop"
-        | "PreCompact" | "PostCompact" | "ElicitationResult" => HookAction::Update(Working),
+        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PreCompact" | "PostCompact"
+        | "ElicitationResult" => HookAction::Update(Working),
+        // Claude Code runs background subagents after Stop (seen: SubagentStop
+        // 3 s after Stop, same session id), which would undo `done`. Inside a
+        // turn the tool events already report Working.
+        "SubagentStart" | "SubagentStop" => HookAction::Ignore,
         // A failed tool call is routine inside a turn; only a failed turn is an error.
         "PostToolUseFailure" => HookAction::Update(Working),
         "PermissionRequest" | "Elicitation" => HookAction::Update(Waiting),
@@ -199,6 +203,7 @@ mod tests {
             HookAction::Update(AgentState::Waiting)
         );
         assert_eq!(claude_action("TeammateIdle", &none), HookAction::Ignore);
+        assert_eq!(claude_action("SubagentStop", &none), HookAction::Ignore);
     }
 
     #[test]

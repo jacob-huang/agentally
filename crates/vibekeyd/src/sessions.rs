@@ -45,7 +45,9 @@ impl Registry {
         Registry { sessions: HashMap::new(), timeouts }
     }
 
-    pub fn update(&mut self, source: &str, id: &str, state: AgentState, cwd: Option<String>, now: Instant) {
+    /// Returns the previous state (`None` for a new session).
+    pub fn update(&mut self, source: &str, id: &str, state: AgentState, cwd: Option<String>, now: Instant) -> Option<AgentState> {
+        let prev = self.sessions.get(&(source.to_owned(), id.to_owned())).map(|s| s.state);
         let entry = self
             .sessions
             .entry((source.to_owned(), id.to_owned()))
@@ -55,6 +57,7 @@ impl Registry {
         if cwd.is_some() {
             entry.cwd = cwd;
         }
+        prev
     }
 
     pub fn end(&mut self, source: &str, id: &str) -> bool {

@@ -86,6 +86,9 @@ pub enum Request {
         state: AgentState,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
+        /// Hook event that caused the update (diagnostics).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        event: Option<String>,
     },
     /// Forget one session.
     #[serde(rename = "session.end")]
@@ -227,7 +230,8 @@ mod tests {
                 source: "claude".into(),
                 id: "s1".into(),
                 state: AgentState::Waiting,
-                cwd: None
+                cwd: None,
+                event: None
             }
         );
         assert!(AgentState::Waiting < AgentState::Idle);

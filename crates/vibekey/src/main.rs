@@ -123,6 +123,7 @@ fn run_hook(path: &PathBuf, agent: &str) {
             id,
             state,
             cwd: payload.get("cwd").and_then(|v| v.as_str()).map(str::to_owned),
+            event: Some(event.to_owned()),
         },
         hooks::HookAction::End => Request::SessionEnd { source, id },
         hooks::HookAction::Ignore => return,
@@ -155,7 +156,7 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             } else {
                 let state = AgentState::parse(&state)
                     .ok_or_else(|| format!("unknown state {state:?} (waiting, error, listening, working, done, idle, end)"))?;
-                Request::SessionUpdate { source, id, state, cwd: None }
+                Request::SessionUpdate { source, id, state, cwd: None, event: None }
             };
             match simple(path, &req)? {
                 Message::Ok => {}
