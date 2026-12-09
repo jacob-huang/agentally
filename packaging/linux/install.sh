@@ -17,3 +17,4 @@ systemctl --user enable --now vibekeyd.service
 cmp -s packaging/linux/70-vibekey.rules /etc/udev/rules.d/70-vibekey.rules 2>/dev/null \
   || echo "warning: the installed udev rule differs from packaging/linux/70-vibekey.rules; reinstall it (see the top of this script)"
 systemctl --user --no-pager status vibekeyd.service | head -5
+echo "installed; run packaging/linux/check.sh to verify"

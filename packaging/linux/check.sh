@@ -1,0 +1,82 @@
+#!/bin/sh
+# Read-only checks after packaging/linux/install.sh: services, udev rule,
+# receiver, input-device hold, key table, Orca polling and voice. Sends
+# nothing to the device beyond what vibekeyd itself does.
+#   packaging/linux/check.sh
+cd "$(dirname "$0")/../.." || exit 1
+fails=0
+pass() { printf '  ok    %s\n' "$1"; }
+fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+note() { printf '  --    %s\n' "$1"; }
+
+echo "services"
+for u in vibekeyd vibekey-whisper; do
+    if systemctl --user is-active -q "$u"; then pass "$u running"; else fail "$u not running"; fi
+done
+since=$(systemctl --user show vibekeyd -p ActiveEnterTimestamp --value)
+note "vibekeyd up since $since"
+
+echo "udev rule"
+if cmp -s packaging/linux/70-vibekey.rules /etc/udev/rules.d/70-vibekey.rules; then
+    pass "installed rule matches the repo"
+else
+    fail "installed rule differs or is missing (see the top of install.sh)"
+fi
+
+# Give a fresh daemon time to connect, read the key table and poll Orca.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    vibekey status 2>/dev/null | grep -q "key unit *online" && break
+    sleep 1
+done
+sleep 6
+st=$(vibekey status 2>&1)
+
+echo "device"
+echo "$st" | grep -q "receiver *connected" && pass "receiver connected" || fail "receiver not connected"
+echo "$st" | grep -q "key unit *online" && pass "key unit online" || fail "key unit offline (press a key to wake it)"
+echo "$st" | grep -q "vendor mode" && pass "vendor mode" || fail "not in vendor mode"
+echo "$st" | grep -E "^battery" | sed 's/^/  --    /'
+if echo "$st" | grep -q "input devices *held"; then
+    pass "input devices held"
+else
+    fail "input devices not held: $(echo "$st" | grep 'input devices' | sed 's/^input devices *//')"
+fi
+
+echo "key table"
+if keys=$(vibekey keys 2>&1); then
+    pass "read from the device"
+    echo "$keys" | grep -E "^  (top|middle|bottom|knob)" | sed 's/^/        /'
+else
+    fail "$keys"
+fi
+
+echo "orca"
+jl=$(journalctl --user -u vibekeyd --since "$since" --no-pager 2>/dev/null)
+if echo "$jl" | grep -q "orca: cannot read agent states"; then
+    note "polling failed: $(echo "$jl" | grep 'orca: cannot read' | tail -1 | sed 's/.*(\(.*\)); retrying.*/\1/')"
+    note "(expected if Orca is not running)"
+else
+    n=$(vibekey sessions 2>/dev/null | grep -c "orca/")
+    if [ "$n" -gt 0 ]; then
+        pass "polling; $n agent(s) from Orca"
+    else
+        note "no agents from Orca yet (all reported by hooks, none open, or not polled yet)"
+    fi
+fi
+
+echo "voice"
+echo "$st" | grep -E "^voice delivery" | sed 's/^/  --    /'
+if curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8178/ | grep -q 200; then
+    pass "whisper server answers"
+else
+    fail "whisper server not answering on 8178"
+fi
+errs=$(echo "$st" | grep -E "^(voice error|config )" | grep -i error)
+if [ -n "$errs" ]; then echo "$errs" | sed 's/^/  FAIL  /'; fails=$((fails + 1)); fi
+
+echo "journal since start"
+echo "$jl" | grep -E "holding the standard|device key table|cannot hold|key actions disabled|config not applied" | sed 's/^.*vibekeyd\[[0-9]*\]: /        /'
+
+echo
+if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; fi
+exit "$fails"
