@@ -1,4 +1,4 @@
-//! 用真机证据日志做回归：olanzi `docs/evidence/2026-10-16-linux-hidraw-mouse-type.log`。
+//! Regression test from a hardware evidence log: olanzi `docs/evidence/2026-10-16-linux-hidraw-mouse-type.log`.
 
 use vibekey_proto::keyconfig::{self, ACCESS_READ_REPLY};
 use vibekey_proto::{frame, status, Control, EntryKind, KeyEntry, MouseCode, VendorKeyEvent};
@@ -65,7 +65,7 @@ fn mouse_page_write_requests_and_acks() {
         assert!(keyconfig::is_write_ack(&hex(ack), 0));
         assert!(!keyconfig::is_write_ack(&hex(ack), 1));
     }
-    // 按下时接口 2 的鼠标报文按钮字节：07 03 → 0x08，07 04 → 0x10。
+    // Button byte of interface 2's mouse report while pressed: 07 03 → 0x08, 07 04 → 0x10.
     assert_eq!(MouseCode::Button(4).report_bit(), Some(0x08));
     assert_eq!(MouseCode::Button(5).report_bit(), Some(0x10));
 }
@@ -106,12 +106,12 @@ fn vendor_events_for_all_six_controls_from_linux_monitor() {
         );
         assert!(!status::is_battery_notice(&plaintext));
     }
-    // 心跳回显不是按键事件，也不是回复。
+    // A heartbeat echo is neither a key event nor a reply.
     let echo = hex("06 01 23 00 01");
     assert_eq!(VendorKeyEvent::decode(&echo), None);
     assert!(!frame::is_reply(&echo));
     assert_eq!(echo, status::HEARTBEAT);
-    // 同一监听里的电量广播与 `status` 读到的 60% / 3791 mV 一致。
+    // The battery notice in the same capture matches the 60% / 3791 mV that `status` read.
     let notice = status::parse_battery_notice(&hex("0b 7b d0 0e 00 3c c6 01")).unwrap();
     assert_eq!((notice.millivolts, notice.percent), (3792, Some(60)));
 }

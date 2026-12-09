@@ -1,18 +1,18 @@
 use core::fmt;
 
 
-/// 协议层错误。只描述"帧不合法"这一类事实，不包含传输错误。
+/// Protocol-level error. Describes only facts of the "frame is invalid" kind, never transport errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// 报文长度或 report ID 不符合厂商通道格式。
+    /// Report length or report ID does not match the vendor-channel format.
     InvalidFrame,
-    /// 请求超过 64 字节明文上限。
+    /// Request exceeds the 64-byte plaintext limit.
     RequestTooLong,
-    /// 按键配置的条目数量或布局不合法。
+    /// Key binding entry count or layout is invalid.
     InvalidEntries,
-    /// 控件编号超出可写范围。
+    /// Control index is outside the writable range.
     InvalidControl,
-    /// 键码不在已确认可用的范围内。
+    /// Key code is outside the range confirmed to work.
     UnsupportedKey,
 }
 

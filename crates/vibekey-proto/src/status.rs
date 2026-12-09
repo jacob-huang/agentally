@@ -1,28 +1,28 @@
-//! 接收器 / 本体状态类命令：在线查询、电量、心跳、主机接管。
+//! Receiver / unit status commands: presence query, battery, heartbeat, host takeover.
 //!
-//! [CONFIRMED] 在线查询由接收器应答，所以永远有回复；要看回复里的 status 字节，
-//! 不能把"有回复"当成"本体在线"。
+//! [CONFIRMED] The presence query is answered by the receiver, so there is always a reply; read its status byte,
+//! never take "got a reply" to mean "the unit is online".
 
 use crate::Error;
 
-/// Studio 专用心跳 `06 01 23 00 01`，约每秒一次；持续发送后按键改走厂商事件。
+/// Studio's heartbeat `06 01 23 00 01`, about once a second; while it keeps coming, keys arrive as vendor events.
 pub const HEARTBEAT: [u8; 5] = [0x06, 0x01, 0x23, 0x00, 0x01];
-/// 设备在线状态查询 `06 03 0a 01`（接收器应答）。
+/// Device presence query `06 03 0a 01` (answered by the receiver).
 pub const ONLINE_REQUEST: [u8; 4] = [0x06, 0x03, 0x0A, 0x01];
-/// 电量查询 `01 01 02 01`（本体应答，关机时无回复）。
+/// Battery query `01 01 02 01` (answered by the unit; no reply while it is off).
 pub const BATTERY_REQUEST: [u8; 4] = [0x01, 0x01, 0x02, 0x01];
 
-/// 主机接管 / 交还（VibeKey Lite 的用法）：`01 01 10 00 03` 软件在线，`01 01 10 00 00` 软件离线。
+/// Host takeover / handback (as VibeKey Lite uses it): `01 01 10 00 03` software online, `01 01 10 00 00` software offline.
 pub const fn software_online(online: bool) -> [u8; 5] {
     [0x01, 0x01, 0x10, 0x00, if online { 0x03 } else { 0x00 }]
 }
 
-/// 是否为在线状态回复 `06 03 0a 11 …`。
+/// Whether this is a presence reply `06 03 0a 11 …`.
 pub fn is_online_reply(frame: &[u8]) -> bool {
     frame.len() >= 5 && frame[0] & 0x1F == 0x06 && frame[1..4] == [0x03, 0x0A, 0x11]
 }
 
-/// 解析在线状态；status 字节只接受 0 / 1。
+/// Parse presence; only 0 / 1 are accepted as the status byte.
 pub fn parse_online(frame: &[u8]) -> Result<bool, Error> {
     if !is_online_reply(frame) || frame[4] > 1 {
         return Err(Error::InvalidFrame);
@@ -30,26 +30,26 @@ pub fn parse_online(frame: &[u8]) -> Result<bool, Error> {
     Ok(frame[4] == 1)
 }
 
-/// 电量读数。
+/// Battery reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Battery {
-    /// 电压，毫伏。
+    /// Voltage in millivolts.
     pub millivolts: u16,
-    /// 百分比；超出 0–100 视为未知。
+    /// Percentage; outside 0–100 counts as unknown.
     pub percent: Option<u8>,
-    /// 充电状态；字段缺失或不是 0 / 1 视为未知。
+    /// Charging state; a missing field or a value other than 0 / 1 counts as unknown.
     pub charging: Option<bool>,
 }
 
-/// 是否为电量回复 `81 01 02 11 …`。
+/// Whether this is a battery reply `81 01 02 11 …`.
 pub fn is_battery_reply(frame: &[u8]) -> bool {
     frame.len() >= 4 && frame[0] & 0x1F == 0x01 && frame[1..4] == [0x01, 0x02, 0x11]
 }
 
-/// 解析电量回复。
+/// Parse a battery reply.
 ///
-/// [CONFIRMED] Studio 的解析器按小端 16 位读取电压（帧偏移 4–5）与百分比（6–7），
-/// 充电状态在偏移 10。百分比不是由电压估算的。
+/// [CONFIRMED] Studio's parser reads the voltage (frame offsets 4–5) and percentage (6–7) as little-endian 16-bit values,
+/// and the charging state at offset 10. The percentage is not estimated from the voltage.
 pub fn parse_battery(frame: &[u8]) -> Result<Battery, Error> {
     if !is_battery_reply(frame) || frame.len() < 8 {
         return Err(Error::InvalidFrame);
@@ -71,22 +71,22 @@ pub fn parse_battery(frame: &[u8]) -> Result<Battery, Error> {
     })
 }
 
-/// 通知帧（cmd `0x0B`）的子类型字节位置。
+/// Position of the subtype byte in notice frames (cmd `0x0B`).
 pub const NOTICE_CMD: u8 = 0x0B;
-/// 电量广播通知的子类型。
+/// Subtype of the battery notice.
 pub const NOTICE_BATTERY: u8 = 0x7B;
 
-/// 是否为电量广播 `0b 7b …`。设备每隔数秒主动发送，不需要请求。
+/// Whether this is a battery notice `0b 7b …`. The device sends it unasked every few seconds.
 pub fn is_battery_notice(frame: &[u8]) -> bool {
     frame.len() >= 6 && frame[0] & 0x1F == NOTICE_CMD && frame[1] == NOTICE_BATTERY
 }
 
-/// 解析电量广播。
+/// Parse a battery notice.
 ///
-/// [INFERRED] 帧偏移 2–3 为小端电压（毫伏），偏移 5 为百分比：2026-10-16 Linux 上
-/// 四个样本的电压与百分比都和随后的 `01 01 02 01` 读数一致（`cf 0e` / `d0 0e` = 3791 / 3792 mV，
-/// `3c` = 60%）。偏移 6（`c6`、`c1`、`c0`、`bb`）与偏移 7（恒为 `01`）含义未解，
-/// 所以这里不给出充电状态。
+/// [INFERRED] Frame offsets 2–3 are the little-endian voltage (mV) and offset 5 the percentage: on Linux on 2026-10-16
+/// the voltage and percentage of four samples all matched the `01 01 02 01` reading that followed (`cf 0e` / `d0 0e` = 3791 / 3792 mV,
+/// `3c` = 60%). The meaning of offset 6 (`c6`, `c1`, `c0`, `bb`) and offset 7 (always `01`) is unknown,
+/// so no charging state is given here.
 pub fn parse_battery_notice(frame: &[u8]) -> Result<Battery, Error> {
     if !is_battery_notice(frame) {
         return Err(Error::InvalidFrame);

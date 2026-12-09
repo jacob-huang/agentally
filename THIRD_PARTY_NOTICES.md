@@ -5,7 +5,8 @@
 (https://github.com/jiangzhuo/halokey, commit d43275c), used under the MIT
 licence below. Changes: crates renamed, the `halokey-i18n` dependency removed
 (English strings only), firmware version offset fixed for fw 4.6.3, tests added.
-Source comments are kept in the original Chinese.
+Source comments were translated from Chinese to English on 2026-12-09 (code
+unchanged); compare with upstream by code, not by comment text.
 
     MIT License
 

@@ -1,29 +1,29 @@
-//! AU05 的六个物理控件及其在按键表中的编号。
+//! The AU05's six physical controls and their numbers in the key table.
 //!
-//! [CONFIRMED] index 0–5 与控件的对应关系及出厂键码；index 6、7 存在但未使用。
+//! [CONFIRMED] Mapping of index 0–5 to controls and the factory key codes; indices 6 and 7 exist but are unused.
 
 use crate::Error;
 
-/// 物理控件。`as u8` 即按键表 index。
+/// Physical control. `as u8` is its key-table index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Control {
-    /// 键 1（上）。
+    /// Key 1 (top).
     Key1 = 0,
-    /// 键 2（中）。
+    /// Key 2 (middle).
     Key2 = 1,
-    /// 键 3（下）。
+    /// Key 3 (bottom).
     Key3 = 2,
-    /// 旋钮按下。
+    /// Knob press.
     KnobPress = 3,
-    /// 旋钮 → 右拧（顺时针）。
+    /// Knob → turned right (clockwise).
     KnobRight = 4,
-    /// 旋钮 ← 左拧（逆时针）。
+    /// Knob ← turned left (counter-clockwise).
     KnobLeft = 5,
 }
 
 impl Control {
-    /// 全部六个控件，按 index 顺序。
+    /// All six controls, in index order.
     pub const ALL: [Control; 6] = [
         Control::Key1,
         Control::Key2,
@@ -33,15 +33,15 @@ impl Control {
         Control::KnobLeft,
     ];
 
-    /// 出厂键码（类型 0x02）。键 1 的 `0x01` 是 ErrorRollOver，等于无效码。
+    /// Factory key code (type 0x02). Key 1's `0x01` is ErrorRollOver, i.e. no usable code.
     pub const FACTORY_CODES: [u8; 6] = [0x01, 0x28, 0x29, 0x46, 0x4F, 0x2A];
 
-    /// 按键表 index。
+    /// Key-table index.
     pub const fn index(self) -> u8 {
         self as u8
     }
 
-    /// 由 index 得到控件；6、7 不是可用控件。
+    /// Control for an index; 6 and 7 are not usable controls.
     pub const fn from_index(index: u8) -> Result<Control, Error> {
         Ok(match index {
             0 => Control::Key1,
@@ -54,17 +54,17 @@ impl Control {
         })
     }
 
-    /// 出厂键码。
+    /// Factory key code.
     pub const fn factory_code(self) -> u8 {
         Self::FACTORY_CODES[self as usize]
     }
 
-    /// 是否为旋钮转动：转动只产生 0–10 ms 的脉冲，没有"按住"的概念。
+    /// Whether this is a knob turn: a turn produces only a 0–10 ms pulse and cannot be "held".
     pub const fn is_rotation(self) -> bool {
         matches!(self, Control::KnobRight | Control::KnobLeft)
     }
 
-    /// 显示名称，跟随当前语言。
+    /// Display name (English only; halokey's translations were removed).
     pub fn name(self) -> String {
         match self {
             Control::Key1 => "Key 1".to_string(),

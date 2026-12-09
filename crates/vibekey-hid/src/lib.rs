@@ -1,11 +1,11 @@
-//! AU05 厂商通道的 hidapi 传输层。
+//! hidapi transport for the AU05 vendor channel.
 //!
-//! 一个 [`Transport`] 对应接收器的接口 3（usage page `0xFFFC`）。所有方法都是同步阻塞的，
-//! 设计上由一个专门的设备线程串行调用；不在回调里写设备。
+//! One [`Transport`] is the receiver's interface 3 (usage page `0xFFFC`). Every method is synchronous and blocking,
+//! meant to be called in turn from one dedicated device thread; nothing writes to the device from a callback.
 //!
-//! 平台后端：Linux 走纯 Rust 的 hidraw 实现（不需要 libudev），macOS 走 IOKit
-//! （hidapi 按设备逐个 `IOHIDDeviceOpen`，不是全有全无的 `IOHIDManagerOpen`），
-//! Windows 走原生 HID。Windows 要求输出报告与描述符等长，所以线上永远发满 64 字节。
+//! Platform backends: Linux uses the pure-Rust hidraw implementation (no libudev needed), macOS uses IOKit
+//! (hidapi calls `IOHIDDeviceOpen` per device, not the all-or-nothing `IOHIDManagerOpen`),
+//! Windows uses native HID. Windows requires output reports as long as the descriptor says, so a full 64 bytes always goes on the wire.
 
 #![forbid(unsafe_code)]
 
@@ -18,22 +18,22 @@ use vibekey_proto::{keyconfig, status, Battery, KeyConfigReply, KeyEntry};
 
 pub use hidapi::HidApi;
 
-/// 传输层错误。
+/// Transport error.
 #[derive(Debug)]
 pub enum Error {
-    /// hidapi 报告的错误。
+    /// An error reported by hidapi.
     Hid(hidapi::HidError),
-    /// 没有找到 AU05 接收器的厂商通道接口。
+    /// No vendor-channel interface of an AU05 receiver was found.
     NoDevice,
-    /// 指定时间内没有收到匹配的回复。
+    /// No matching reply arrived within the time allowed.
     Timeout,
-    /// 回复格式不合法。
+    /// The reply is malformed.
     Protocol(vibekey_proto::Error),
-    /// 写入后读回的内容与写入不一致。
+    /// What was read back after a write differs from what was written.
     ReadbackMismatch {
-        /// 期望写入的条目。
+        /// The entries that were to be written.
         expected: Vec<KeyEntry>,
-        /// 设备实际保存的条目。
+        /// The entries the device actually stored.
         actual: Vec<KeyEntry>,
     },
 }
@@ -64,16 +64,16 @@ impl From<vibekey_proto::Error> for Error {
     }
 }
 
-/// 一个可打开的厂商通道接口。
+/// A vendor-channel interface that can be opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceId {
-    /// hidapi 设备路径（平台相关的不透明字符串）。
+    /// hidapi device path (an opaque, platform-specific string).
     pub path: CString,
-    /// USB 序列号；接收器有多个时用它区分。
+    /// USB serial number; tells receivers apart when there are several.
     pub serial: Option<String>,
-    /// USB 接口号；厂商通道是 3。
+    /// USB interface number; the vendor channel is 3.
     pub interface: i32,
-    /// usage page；厂商通道是 `0xFFFC`。某些后端枚举不到时为 0。
+    /// Usage page; the vendor channel is `0xFFFC`. 0 when a backend cannot enumerate it.
     pub usage_page: u16,
 }
 
@@ -87,7 +87,7 @@ impl DeviceId {
         }
     }
 
-    /// 是否为厂商通道：优先看 usage page，枚举不到 usage page 的后端退回接口号。
+    /// Whether this is the vendor channel: by usage page first, falling back to the interface number on backends that cannot enumerate usage pages.
     fn is_vendor_channel(info: &hidapi::DeviceInfo) -> bool {
         info.vendor_id() == vibekey_proto::VENDOR_ID
             && info.product_id() == vibekey_proto::PRODUCT_ID
@@ -96,7 +96,7 @@ impl DeviceId {
     }
 }
 
-/// 列出所有 AU05 厂商通道接口。
+/// List every AU05 vendor-channel interface.
 pub fn enumerate(api: &HidApi) -> Vec<DeviceId> {
     api.device_list()
         .filter(|info| DeviceId::is_vendor_channel(info))
@@ -104,10 +104,10 @@ pub fn enumerate(api: &HidApi) -> Vec<DeviceId> {
         .collect()
 }
 
-/// 未匹配到当前请求的帧交给这个回调（厂商按键事件、通知、迟到的回复）。
+/// Frames that match no pending request go to this callback (vendor key events, notices, late replies).
 pub type FrameSink = Box<dyn FnMut(&Plaintext) + Send>;
 
-/// 打开的厂商通道。
+/// An open vendor channel.
 pub struct Transport {
     device: hidapi::HidDevice,
     id: DeviceId,
@@ -125,13 +125,13 @@ impl fmt::Debug for Transport {
 }
 
 impl Transport {
-    /// 打开第一个找到的厂商通道。
+    /// Open the first vendor channel found.
     pub fn open_first(api: &HidApi) -> Result<Transport, Error> {
         let id = enumerate(api).into_iter().next().ok_or(Error::NoDevice)?;
         Transport::open(api, &id)
     }
 
-    /// 打开指定接口。
+    /// Open the given interface.
     pub fn open(api: &HidApi, id: &DeviceId) -> Result<Transport, Error> {
         let device = api.open_path(&id.path)?;
         device.set_blocking_mode(false)?;
@@ -143,22 +143,22 @@ impl Transport {
         })
     }
 
-    /// 接口信息。
+    /// Interface information.
     pub fn id(&self) -> &DeviceId {
         &self.id
     }
 
-    /// 已发送的心跳数。
+    /// Number of heartbeats sent.
     pub fn heartbeats_sent(&self) -> u64 {
         self.heartbeats_sent
     }
 
-    /// 设置未匹配帧的接收回调。
+    /// Set the callback that receives unmatched frames.
     pub fn set_sink(&mut self, sink: Option<FrameSink>) {
         self.sink = sink;
     }
 
-    /// 发送一条请求明文（至多 64 字节）。
+    /// Send one request plaintext (at most 64 bytes).
     pub fn send(&mut self, request: &[u8]) -> Result<(), Error> {
         let wire = frame::encode_request(request)?;
         let written = self.device.write(&wire)?;
@@ -171,7 +171,7 @@ impl Transport {
         Ok(())
     }
 
-    /// 读取一帧并解密；`timeout` 内没有数据返回 `None`。
+    /// Read and decrypt one frame; `None` if nothing arrives within `timeout`.
     pub fn recv(&mut self, timeout: Duration) -> Result<Option<Plaintext>, Error> {
         let mut buf = [0u8; 64];
         let millis = timeout.as_millis().min(i32::MAX as u128) as i32;
@@ -185,7 +185,7 @@ impl Transport {
         }
     }
 
-    /// 把 `timeout` 内收到的所有帧交给 sink；用于监听模式。
+    /// Pass every frame received within `timeout` to the sink; used for monitoring.
     pub fn pump(&mut self, timeout: Duration) -> Result<usize, Error> {
         let deadline = Instant::now() + timeout;
         let mut count = 0;
@@ -206,7 +206,7 @@ impl Transport {
         }
     }
 
-    /// 发送请求并等待第一帧满足 `is_match` 的回复；其他帧交给 sink。
+    /// Send a request and wait for the first reply that satisfies `is_match`; other frames go to the sink.
     pub fn transact(
         &mut self,
         request: &[u8],
@@ -232,19 +232,19 @@ impl Transport {
         }
     }
 
-    /// 发送一次 Studio 专用心跳。没有已验证的应答约定，所以不等待回复。
+    /// Send one Studio heartbeat. There is no verified reply convention, so no reply is awaited.
     pub fn heartbeat(&mut self) -> Result<(), Error> {
         self.send(&status::HEARTBEAT)?;
         self.heartbeats_sent += 1;
         Ok(())
     }
 
-    /// 主机接管（`true`）或交还（`false`）。只发送，不等待。
+    /// Host takeover (`true`) or handback (`false`). Sends only, does not wait.
     pub fn set_software_online(&mut self, online: bool) -> Result<(), Error> {
         self.send(&status::software_online(online))
     }
 
-    /// 查询本体是否在线。接收器永远应答，看的是 status 字节。
+    /// Ask whether the unit is online. The receiver always answers; the status byte is what counts.
     pub fn query_online(&mut self, timeout: Duration) -> Result<bool, Error> {
         let reply = self.transact(&status::ONLINE_REQUEST, timeout, |f| {
             status::is_online_reply(f)
@@ -252,7 +252,7 @@ impl Transport {
         Ok(status::parse_online(&reply)?)
     }
 
-    /// 查询电量。本体关机时没有回复。
+    /// Query the battery. No reply while the unit is off.
     pub fn query_battery(&mut self, timeout: Duration) -> Result<Battery, Error> {
         let reply = self.transact(&status::BATTERY_REQUEST, timeout, |f| {
             status::is_battery_reply(f)
@@ -260,7 +260,7 @@ impl Transport {
         Ok(status::parse_battery(&reply)?)
     }
 
-    /// 读一个控件的按键配置。
+    /// Read one control's key binding.
     pub fn read_key(&mut self, index: u8, timeout: Duration) -> Result<KeyConfigReply, Error> {
         let request = keyconfig::read_request(index)?;
         let reply = self.transact(&request, timeout, |f| {
@@ -269,7 +269,7 @@ impl Transport {
         Ok(keyconfig::parse_read_reply(&reply)?)
     }
 
-    /// 写一个控件的按键配置：等写确认，再读回核对；不一致视为失败。
+    /// Write one control's key binding: wait for the write acknowledgement, then read back and compare; a mismatch is a failure.
     pub fn write_key(
         &mut self,
         index: u8,
@@ -289,9 +289,9 @@ impl Transport {
     }
 }
 
-/// 接收器标准 HID 接口（接口 2）的只读监听，用于在交还控制后发现设备活动。
+/// Read-only watch of the receiver's standard HID interface (interface 2), used to notice device activity after handing control back.
 ///
-/// 读到任何报文（键盘、鼠标、多媒体）都说明用户碰了设备；不解析内容，不发送任何东西。
+/// Any report read (keyboard, mouse, media) means the user touched the device; contents are not parsed and nothing is sent.
 pub struct InputWatch {
     device: hidapi::HidDevice,
     path: String,
@@ -304,7 +304,7 @@ impl fmt::Debug for InputWatch {
 }
 
 impl InputWatch {
-    /// 打开与给定厂商通道同一接收器（同序列号）的接口 2。
+    /// Open interface 2 of the same receiver (same serial number) as the given vendor channel.
     pub fn open(api: &HidApi, vendor: &DeviceId) -> Result<InputWatch, Error> {
         let info = api
             .device_list()
@@ -340,7 +340,7 @@ impl InputWatch {
         Ok(out)
     }
 
-    /// 在 `timeout` 内是否收到了任何输入报文；读到就丢弃。
+    /// Whether any input report arrived within `timeout`; reports read are discarded.
     pub fn saw_activity(&mut self, timeout: Duration) -> Result<bool, Error> {
         let mut buf = [0u8; 64];
         let millis = timeout.as_millis().min(i32::MAX as u128) as i32;
@@ -348,7 +348,7 @@ impl InputWatch {
         if n == 0 {
             return Ok(false);
         }
-        // 排空同一批次的其余报文，避免一次操作触发多次恢复。
+        // Drain the rest of the same batch so one action does not trigger several resumes.
         while self.device.read_timeout(&mut buf, 0)? > 0 {}
         Ok(true)
     }

@@ -1,45 +1,46 @@
-//! 设备端可编程按键表（`01 06 50`）。
+//! The device's programmable key table (`01 06 50`).
 //!
 //! ```text
-//! 读:  → 01 06 50 01 <index>
+//! read:  → 01 06 50 01 <index>
 //!      ← 81 06 50 11 <index> 01 <num> (<type|sign<<7> <code>) ×num
-//! 写:  → 01 06 50 04 <index> 01 <num> (<type|sign<<7> <code>) ×num
-//!      ← 81 06 50 14 …                 access 0x14 = 写确认
+//! write: → 01 06 50 04 <index> 01 <num> (<type|sign<<7> <code>) ×num
+//!      ← 81 06 50 14 …                 access 0x14 = write acknowledged
 //! ```
 //!
-//! [CONFIRMED] 类型 `0x02` 键盘页（键码 = HID Usage ID），类型 `0x07` 鼠标页
-//! （键码 N = 鼠标按键 N+1，`0x05` / `0x06` = 滚轮上 / 下，没有指针移动）。
-//! [INFERRED] 类型 `0x03` 系统 / 多媒体页的取值范围、`num > 1` 组合键的实际行为、
-//! `sign` 位的语义都未实测；本模块只原样保留它们，不做解释。
+//! [CONFIRMED] Type `0x02` is the keyboard page (code = HID Usage ID), type `0x07` the mouse page
+//! (code N = mouse button N+1, `0x05` / `0x06` = wheel up / down, no pointer movement).
+//! [INFERRED] The value range of type `0x03` (system / media page), what `num > 1` combinations actually do,
+//! and the meaning of the `sign` bit are untested; this module keeps them as they are without interpreting them.
+//! (On our unit, type `0x03` holds a modifier mask; see `docs/PROTOCOL.md`.)
 
 use crate::Error;
 
-/// 读回复的 access 字节。
+/// Access byte of a read reply.
 pub const ACCESS_READ_REPLY: u8 = 0x11;
-/// 写确认的 access 字节。
+/// Access byte of a write acknowledgement.
 pub const ACCESS_WRITE_ACK: u8 = 0x14;
-/// 一个控件最多保存的条目数（厂商 SDK 的上限，组合键行为未实测）。
+/// Most entries one control can hold (the vendor SDK's limit; combination behaviour untested).
 pub const MAX_ENTRIES: usize = 4;
-/// 可读的 index 上限（6、7 存在但未使用）。
+/// Highest readable index (6 and 7 exist but are unused).
 pub const MAX_READ_INDEX: u8 = 7;
-/// 可写的 index 上限：只允许六个真实控件。
+/// Highest writable index: only the six real controls.
 pub const MAX_WRITE_INDEX: u8 = 5;
 
-/// 条目类型字节（已去掉 sign 位）。
+/// Entry type byte (sign bit removed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntryKind {
-    /// `0x02`：键盘页，键码为 HID Usage ID。
+    /// `0x02`: keyboard page; the code is an HID Usage ID.
     Keyboard,
-    /// `0x03`：系统 / 多媒体页，取值范围未实测。
+    /// `0x03`: system / media page; value range untested.
     System,
-    /// `0x07`：鼠标页。
+    /// `0x07`: mouse page.
     Mouse,
-    /// 其他未见过的类型，原样保留。
+    /// Any other type not seen before, kept as is.
     Other(u8),
 }
 
 impl EntryKind {
-    /// 由类型字节解析，自动忽略 sign 位。
+    /// Parse from the type byte, ignoring the sign bit.
     pub const fn from_byte(byte: u8) -> EntryKind {
         match byte & 0x7F {
             0x02 => EntryKind::Keyboard,
@@ -49,7 +50,7 @@ impl EntryKind {
         }
     }
 
-    /// 类型字节（不含 sign 位）。
+    /// Type byte (without the sign bit).
     pub const fn byte(self) -> u8 {
         match self {
             EntryKind::Keyboard => 0x02,
@@ -60,19 +61,19 @@ impl EntryKind {
     }
 }
 
-/// 鼠标页键码。
+/// Mouse-page code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MouseCode {
-    /// 鼠标按键 1–5；[INFERRED] 1–3 为左 / 右 / 中键，[CONFIRMED] 4、5 实测。
+    /// Mouse buttons 1–5; [INFERRED] 1–3 are left / right / middle, [CONFIRMED] 4 and 5 tested.
     Button(u8),
-    /// `0x05`。
+    /// `0x05`.
     WheelUp,
-    /// `0x06`。
+    /// `0x06`.
     WheelDown,
 }
 
 impl MouseCode {
-    /// 由键码解析；`0x07` 及以上未定义。
+    /// Parse from the code; `0x07` and above are undefined.
     pub const fn from_code(code: u8) -> Option<MouseCode> {
         match code {
             0x00..=0x04 => Some(MouseCode::Button(code + 1)),
@@ -82,7 +83,7 @@ impl MouseCode {
         }
     }
 
-    /// 键码。
+    /// The code.
     pub const fn code(self) -> u8 {
         match self {
             MouseCode::Button(n) => n - 1,
@@ -91,7 +92,7 @@ impl MouseCode {
         }
     }
 
-    /// 按键在标准 HID 鼠标报文（report ID 0x02）按钮字节中的位；滚轮没有对应位。
+    /// The button's bit in the button byte of the standard HID mouse report (report ID 0x02); the wheel has no bit.
     pub const fn report_bit(self) -> Option<u8> {
         match self {
             MouseCode::Button(n) => Some(1 << (n - 1)),
@@ -100,19 +101,19 @@ impl MouseCode {
     }
 }
 
-/// 一个条目：类型、键码与 sign 位。
+/// One entry: type, code and sign bit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct KeyEntry {
-    /// 条目类型。
+    /// Entry type.
     pub kind: EntryKind,
-    /// 键码；含义随类型而定。
+    /// Code; its meaning depends on the type.
     pub code: u8,
-    /// 类型字节的最高位，语义未实测，原样保留。
+    /// Top bit of the type byte; meaning untested, kept as is.
     pub sign: bool,
 }
 
 impl KeyEntry {
-    /// 键盘页条目。
+    /// Keyboard-page entry.
     pub const fn keyboard(code: u8) -> KeyEntry {
         KeyEntry {
             kind: EntryKind::Keyboard,
@@ -121,7 +122,7 @@ impl KeyEntry {
         }
     }
 
-    /// 鼠标页条目。
+    /// Mouse-page entry.
     pub const fn mouse(code: MouseCode) -> KeyEntry {
         KeyEntry {
             kind: EntryKind::Mouse,
@@ -130,7 +131,7 @@ impl KeyEntry {
         }
     }
 
-    /// 由线上的两个字节解析。
+    /// Parse from the two wire bytes.
     pub const fn from_bytes(kind: u8, code: u8) -> KeyEntry {
         KeyEntry {
             kind: EntryKind::from_byte(kind),
@@ -139,7 +140,7 @@ impl KeyEntry {
         }
     }
 
-    /// 线上的两个字节。
+    /// The two wire bytes.
     pub const fn to_bytes(self) -> [u8; 2] {
         [
             self.kind.byte() | if self.sign { 0x80 } else { 0 },
@@ -147,7 +148,7 @@ impl KeyEntry {
         ]
     }
 
-    /// 鼠标页条目的解释；非鼠标页或未定义键码返回 `None`。
+    /// Interpretation of a mouse-page entry; `None` for other pages or undefined codes.
     pub const fn mouse_code(self) -> Option<MouseCode> {
         match self.kind {
             EntryKind::Mouse => MouseCode::from_code(self.code),
@@ -156,12 +157,12 @@ impl KeyEntry {
     }
 }
 
-/// [CONFIRMED] 键盘页里已确认可写入的键码：无效码 `0x00` / `0x01`、字母数字符号、F1–F24、修饰键。
+/// [CONFIRMED] Keyboard-page codes confirmed writable: the null codes `0x00` / `0x01`, letters, digits, symbols, F1–F24, modifiers.
 pub const fn is_allowed_keyboard_code(code: u8) -> bool {
     matches!(code, 0x00 | 0x01 | 0x04..=0x63 | 0x65 | 0x68..=0x73 | 0xE0..=0xE7)
 }
 
-/// 读请求 `01 06 50 01 <index>`。
+/// Read request `01 06 50 01 <index>`.
 pub fn read_request(index: u8) -> Result<[u8; 5], Error> {
     if index > MAX_READ_INDEX {
         return Err(Error::InvalidControl);
@@ -169,10 +170,10 @@ pub fn read_request(index: u8) -> Result<[u8; 5], Error> {
     Ok([0x01, 0x06, 0x50, 0x01, index])
 }
 
-/// 写请求 `01 06 50 04 <index> 01 <num> …`。
+/// Write request `01 06 50 04 <index> 01 <num> …`.
 ///
-/// 只允许六个真实控件、1–[`MAX_ENTRIES`] 个条目，键盘页键码受 [`is_allowed_keyboard_code`]
-/// 约束，鼠标页键码限于 `0x00`–`0x06`；系统页与未知类型不做范围检查。
+/// Only the six real controls and 1–[`MAX_ENTRIES`] entries are allowed; keyboard-page codes are limited by [`is_allowed_keyboard_code`],
+/// mouse-page codes to `0x00`–`0x06`; the system page and unknown types are not range-checked.
 pub fn write_request(index: u8, entries: &[KeyEntry]) -> Result<Vec<u8>, Error> {
     if index > MAX_WRITE_INDEX {
         return Err(Error::InvalidControl);
@@ -197,16 +198,16 @@ pub fn write_request(index: u8, entries: &[KeyEntry]) -> Result<Vec<u8>, Error> 
     Ok(request)
 }
 
-/// 解析后的读回复。
+/// Parsed read reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyConfigReply {
-    /// 控件 index。
+    /// Control index.
     pub index: u8,
-    /// 条目列表，可能为空（未配置）。
+    /// Entries; may be empty (not configured).
     pub entries: Vec<KeyEntry>,
 }
 
-/// 帧是否为指定 access 与 index 的按键表回复。
+/// Whether the frame is a key-table reply with the given access byte and index.
 pub fn matches(frame: &[u8], access: u8, index: u8) -> bool {
     frame.len() >= 5
         && frame[0] & 0x1F == 0x01
@@ -216,12 +217,12 @@ pub fn matches(frame: &[u8], access: u8, index: u8) -> bool {
         && frame[4] == index
 }
 
-/// 是否为指定 index 的写确认。
+/// Whether this is a write acknowledgement for the given index.
 pub fn is_write_ack(frame: &[u8], index: u8) -> bool {
     matches(frame, ACCESS_WRITE_ACK, index)
 }
 
-/// 解析任意 index 的读回复（`81 06 50 11 …`）。
+/// Parse a read reply for any index (`81 06 50 11 …`).
 pub fn parse_read_reply(frame: &[u8]) -> Result<KeyConfigReply, Error> {
     if frame.len() < 7 || frame[0] & 0x1F != 0x01 || frame[1] != 0x06 || frame[2] != 0x50 {
         return Err(Error::InvalidFrame);
