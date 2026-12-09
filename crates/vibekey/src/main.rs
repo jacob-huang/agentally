@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
-use vibekey_api::{AgentState, Event, Message, Mode, Request, Status};
+use vibekey_api::{AgentState, Event, Message, Mode, Request, Status, TESTED_FIRMWARE};
 
 #[derive(Parser)]
 #[command(version, about = "Client for the vibekeyd Vibe Key daemon")]
@@ -367,7 +367,11 @@ fn print_status(s: &Status) {
     }
     let or = |v: &Option<String>| v.clone().unwrap_or_else(|| "?".into());
     println!("receiver          connected, serial {}, firmware {}", or(&s.serial), or(&s.receiver_firmware));
-    println!("key unit          {}, firmware {}", online(s.key_unit_online), or(&s.key_unit_firmware));
+    let untested = match s.key_unit_firmware.as_deref() {
+        Some(v) if !TESTED_FIRMWARE.contains(&v) => " (untested: LEDs left alone unless device.untested_firmware)",
+        _ => "",
+    };
+    println!("key unit          {}, firmware {}{untested}", online(s.key_unit_online), or(&s.key_unit_firmware));
     println!("mode              {}", mode_name(s.mode));
     if let Some(b) = s.battery {
         println!("battery           {}", describe(&Event::Battery { battery: b }).trim_start_matches("battery "));
@@ -503,7 +507,7 @@ fn keys_cmd(path: &std::path::PathBuf, refresh: bool) -> Result<(), String> {
             "knob_left" => "knob left",
             c => c,
         };
-        println!("  {name:<11} {}{}", k.binding, if k.wake { "" } else if k.control.starts_with("knob_") { "" } else { "   (wake press only wakes)" });
+        println!("  {name:<11} {}{}", k.binding, if k.wake || k.control.starts_with("knob_") { "" } else { "   (wake press only wakes)" });
     }
     println!();
     println!(

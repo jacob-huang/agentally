@@ -19,11 +19,11 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match self {
-            Error::InvalidFrame => format!("Invalid device frame"),
-            Error::RequestTooLong => format!("Request exceeds the 64-byte plaintext limit"),
-            Error::InvalidEntries => format!("Key table entries are incomplete or invalid"),
-            Error::InvalidControl => format!("Control index is outside the writable range"),
-            Error::UnsupportedKey => format!("This keycode has not been confirmed to work"),
+            Error::InvalidFrame => "Invalid device frame".to_string(),
+            Error::RequestTooLong => "Request exceeds the 64-byte plaintext limit".to_string(),
+            Error::InvalidEntries => "Key table entries are incomplete or invalid".to_string(),
+            Error::InvalidControl => "Control index is outside the writable range".to_string(),
+            Error::UnsupportedKey => "This keycode has not been confirmed to work".to_string(),
         };
         f.write_str(&text)
     }

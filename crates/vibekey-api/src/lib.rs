@@ -144,9 +144,14 @@ pub struct OrcaTerminal {
     pub cli: Option<String>,
 }
 
+/// Key-unit firmware versions whose lighting record layout has been checked on
+/// hardware. vibekeyd writes the LEDs only on these unless told otherwise.
+pub const TESTED_FIRMWARE: &[&str] = &["4.6.3"];
+
 /// Daemon → client.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // a few messages a second at most
 pub enum Message {
     Pong { protocol: u32, daemon: String },
     Status { status: Status },

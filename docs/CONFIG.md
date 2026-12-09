@@ -243,6 +243,7 @@ and where the text goes. Setup and troubleshooting are in
 | `sessions.ack_on_any_key` | true | Any key press marks finished turns as seen |
 | `device.idle_handoff_s` | 300 | Hand the keys back to the firmware after this long without input and with no active agent; 0 = never |
 | `device.drive_lights` | true | Drive the LEDs from agent state |
+| `device.untested_firmware` | false | Write the LEDs even when the key unit reports firmware other than the tested 4.6.3. Off, the LEDs are left alone there (logged once; `vibekey status` marks the firmware untested); keys and voice work either way |
 
 ## Orca
 

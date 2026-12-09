@@ -332,7 +332,7 @@ fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &
             if target.is_none() {
                 eprintln!("voice: no agent session in an Orca terminal; typing instead");
             }
-            let resolved = target.map(|t| (cli.clone().or(t.cli).or_else(|| crate::orca::cli(&hub)), t.handle));
+            let resolved = target.map(|t| (cli.clone().or(t.cli).or_else(|| crate::orca::cli(hub)), t.handle));
             match resolved {
                 Some((Some(cli), handle)) => Some((cli, handle)),
                 Some((None, _)) => {

@@ -76,6 +76,7 @@ impl Controls {
             select: c.orca.select,
         });
         engine.set_idle_handoff(self.settings.idle_handoff_override.unwrap_or(c.device.idle_handoff));
+        engine.set_untested_firmware(c.device.untested_firmware);
     }
 
     fn stamp(&self) -> Option<(SystemTime, u64)> {

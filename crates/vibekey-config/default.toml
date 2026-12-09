@@ -187,6 +187,10 @@ ack_on_any_key = true
 idle_handoff_s = 300
 # Drive the LEDs from agent state. false leaves them as the unit has them.
 drive_lights = true
+# LED writes change the unit's stored lighting record, whose layout is only
+# checked on key-unit firmware 4.6.3. On other firmware the LEDs are left
+# alone unless this is true (keys and voice work either way).
+untested_firmware = false
 
 [orca]
 # Read agent states from Orca every this many seconds, so agents without

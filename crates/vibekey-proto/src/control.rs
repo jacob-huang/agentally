@@ -67,12 +67,12 @@ impl Control {
     /// 显示名称，跟随当前语言。
     pub fn name(self) -> String {
         match self {
-            Control::Key1 => format!("Key 1"),
-            Control::Key2 => format!("Key 2"),
-            Control::Key3 => format!("Key 3"),
-            Control::KnobPress => format!("Knob press"),
-            Control::KnobRight => format!("Knob right"),
-            Control::KnobLeft => format!("Knob left"),
+            Control::Key1 => "Key 1".to_string(),
+            Control::Key2 => "Key 2".to_string(),
+            Control::Key3 => "Key 3".to_string(),
+            Control::KnobPress => "Knob press".to_string(),
+            Control::KnobRight => "Knob right".to_string(),
+            Control::KnobLeft => "Knob left".to_string(),
         }
     }
 }

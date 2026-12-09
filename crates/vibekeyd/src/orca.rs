@@ -101,6 +101,7 @@ pub type Seen = HashMap<String, (String, u64)>;
 /// - A `done` older than `done_decay` when first seen is imported as idle
 ///   (terminals, for `orca_next`) or not at all (chats).
 /// - Agents gone from the list, or now covered by a hook session, end.
+#[allow(clippy::too_many_arguments)] // one call site; a struct would only rename them
 pub fn sync(
     reg: &mut Registry,
     seen: &mut Seen,

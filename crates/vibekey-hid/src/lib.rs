@@ -42,8 +42,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Hid(e) => f.write_str(&format!("HID error: {e}")),
-            Error::NoDevice => f.write_str(&format!("Vibe Key receiver not found (no vendor-channel interface)")),
-            Error::Timeout => f.write_str(&format!("The device did not reply in time")),
+            Error::NoDevice => f.write_str("Vibe Key receiver not found (no vendor-channel interface)"),
+            Error::Timeout => f.write_str("The device did not reply in time"),
             Error::Protocol(e) => f.write_str(&format!("Protocol error: {e}")),
             Error::ReadbackMismatch { expected, actual } => f.write_str(&format!("Read-back after write does not match: expected {expected:?}, got {actual:?}")),
         }

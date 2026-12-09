@@ -42,6 +42,8 @@ pub struct Config {
     pub online_poll: Duration,
     /// How often to refresh battery and charging state.
     pub battery_poll: Duration,
+    /// Write the LEDs on key-unit firmware outside `TESTED_FIRMWARE`.
+    pub untested_firmware: bool,
 }
 
 impl Default for Config {
@@ -51,6 +53,7 @@ impl Default for Config {
             idle_handoff: Some(Duration::from_secs(300)),
             online_poll: Duration::from_secs(5),
             battery_poll: Duration::from_secs(60),
+            untested_firmware: false,
         }
     }
 }
@@ -93,6 +96,7 @@ pub struct Engine {
     stopped: bool,
     next_light_write: Instant,
     mode_warned: bool,
+    firmware_warned: bool,
     resumed_at: Option<Instant>,
     /// Rewrite every lit LED's effect at the next light write: after the key
     /// unit comes online (power cycle, wake) or vendor mode resumes, the
@@ -145,6 +149,7 @@ impl Engine {
             stopped: false,
             next_light_write: now,
             mode_warned: false,
+            firmware_warned: false,
             resumed_at: None,
             relight: true,
             keys: Default::default(),
@@ -201,6 +206,16 @@ impl Engine {
         self.steady = false;
     }
 
+    pub fn set_untested_firmware(&mut self, allow: bool) {
+        self.cfg.untested_firmware = allow;
+    }
+
+    /// Whether LED writes are allowed: the key unit's firmware is known and
+    /// tested, or untested firmware is allowed.
+    pub fn firmware_tested(&self) -> Option<bool> {
+        self.key_unit_firmware.as_deref().map(|v| vibekey_api::TESTED_FIRMWARE.contains(&v))
+    }
+
     pub fn set_idle_handoff(&mut self, d: Option<Duration>) {
         self.cfg.idle_handoff = d;
     }
@@ -217,6 +232,7 @@ impl Engine {
         self.key_unit_online = None;
         self.receiver_firmware = None;
         self.key_unit_firmware = None;
+        self.firmware_warned = false;
         self.last_echo = None;
         let mut out = vec![Action::Send(settings::DONGLE_VERSION_REQUEST.to_vec())];
         out.extend(self.enter_vendor(now));
@@ -533,6 +549,22 @@ impl Engine {
         let Some(want) = self.desired.or(self.original.map(|o| o.kinds)) else {
             return vec![];
         };
+        match self.firmware_tested() {
+            // Version not read yet (it is asked for when the unit comes online).
+            None => return vec![],
+            Some(false) if !self.cfg.untested_firmware => {
+                if !self.firmware_warned {
+                    self.firmware_warned = true;
+                    return vec![Action::Log(format!(
+                        "key unit firmware {} is untested (tested: {}); leaving LEDs alone (device.untested_firmware = true to drive them)",
+                        self.key_unit_firmware.as_deref().unwrap_or("?"),
+                        vibekey_api::TESTED_FIRMWARE.join(", ")
+                    ))];
+                }
+                return vec![];
+            }
+            _ => {}
+        }
         if cur.mode != 2 {
             if !self.mode_warned {
                 self.mode_warned = true;
@@ -687,6 +719,8 @@ mod tests {
 
     const ONLINE_ON: [u8; 5] = [0x06, 0x03, 0x0A, 0x11, 0x01];
     const ONLINE_OFF: [u8; 5] = [0x06, 0x03, 0x0A, 0x11, 0x00];
+    /// Key-unit version reply for 4.6.3 (fixtures/2026-12-08-readonly-queries.txt).
+    const FW_TESTED: [u8; 13] = [0x81, 0x04, 0x04, 0x11, 0x41, 0, 0, 0x28, 0x28, 0x01, 0x04, 0x06, 0x03];
 
     #[test]
     fn connect_takes_control_and_heartbeats_on_schedule() {
@@ -767,6 +801,7 @@ mod tests {
         let (mut e, t0) = engine(Some(300));
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
         e.on_frame(&LIGHTING, t0);
         e.set_pattern([0, 2, 2, 2]);
         e.tick(t0 + Duration::from_millis(1));
@@ -784,6 +819,7 @@ mod tests {
         let (mut e, t0) = engine(None);
         e.on_connect(t0);
         let a = e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
         assert_eq!(emits(&a).len(), 1);
         assert!(sends(&a).contains(&status::BATTERY_REQUEST.to_vec()));
         assert!(emits(&e.on_frame(&ONLINE_ON, t0)).is_empty());
@@ -828,6 +864,7 @@ mod tests {
         let (mut e, t0) = engine(None);
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
         let a = e.on_frame(lighting, t0);
         (e, t0, a)
     }
@@ -929,6 +966,7 @@ mod tests {
         let mut e = Engine::new(Config::default(), t0, Some(Original { kinds: [2, 2, 2, 1], work_times: None }));
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
         let a = e.on_frame(&LIGHTING, t0);
         assert!(a.contains(&Action::SaveOriginal(Some(Original { kinds: [2, 2, 2, 1], work_times: Some([10; 4]) }))));
     }
@@ -950,6 +988,7 @@ mod tests {
         let mut e = Engine::new(Config::default(), t0, Some(Original { kinds: [2, 2, 2, 1], work_times: Some([10; 4]) }));
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
         let mut left_by_crash = LIGHTING;
         left_by_crash[8] = 0; // key 1 off, as a crashed run left it
         let a = e.on_frame(&left_by_crash, t0);
@@ -984,6 +1023,7 @@ mod tests {
         let (mut e, t0) = engine(Some(300));
         e.on_connect(t0);
         let a = e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
         let reads: Vec<Vec<u8>> = sends(&a).into_iter().filter(|f| f[..4] == [0x01, 0x06, 0x50, 0x01]).collect();
         assert_eq!(reads.len(), 6, "all six slots requested when the unit comes online");
         for (i, entries) in [&[0x03, 0x08, 0x02, 0x08][..], &[0x02, 0x01], &[0x02, 0x29], &[0x02, 0x01], &[0x02, 0x01], &[0x02, 0x01]]
@@ -1049,10 +1089,34 @@ mod tests {
     }
 
     #[test]
+    fn untested_firmware_leaves_the_leds_alone_unless_allowed() {
+        let led = |a: &[Action]| sends(a).into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).count();
+        let (mut e, t0) = engine(None);
+        e.on_connect(t0);
+        e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&LIGHTING, t0);
+        e.set_pattern([0, 2, 2, 2]);
+        // Version not read yet: wait.
+        assert_eq!(led(&e.tick(t0 + Duration::from_millis(1))), 0);
+        let mut fw = FW_TESTED;
+        fw[12] = 9; // 4.6.9
+        e.on_frame(&fw, t0);
+        assert_eq!(e.firmware_tested(), Some(false));
+        let a = e.tick(t0 + Duration::from_millis(2));
+        assert_eq!(led(&a), 0);
+        assert!(a.iter().any(|x| matches!(x, Action::Log(m) if m.contains("4.6.9 is untested"))));
+        // Warned once.
+        assert!(!e.tick(t0 + Duration::from_millis(3)).iter().any(|x| matches!(x, Action::Log(_))));
+        e.set_untested_firmware(true);
+        assert!(led(&e.tick(t0 + Duration::from_millis(4))) > 0);
+    }
+
+    #[test]
     fn led_settings_changed_elsewhere_become_the_ones_restored() {
         let (mut e, t0) = engine(None);
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
+        e.on_frame(&FW_TESTED, t0);
         e.on_frame(&LIGHTING, t0); // user's own: breathing, breathing, breathing, solid
         e.set_pattern([0, 2, 2, 2]);
         e.tick(t0 + Duration::from_millis(1)); // our pattern written
@@ -1062,6 +1126,7 @@ mod tests {
         e.on_disconnect();
         e.on_connect(t0 + Duration::from_secs(10));
         e.on_frame(&ONLINE_ON, t0 + Duration::from_secs(10));
+        e.on_frame(&FW_TESTED, t0 + Duration::from_secs(10));
         let mut reply = LIGHTING;
         for (i, l) in ours.lights.iter().enumerate() {
             reply[8 + 5 * i] = l.kind;
@@ -1075,6 +1140,7 @@ mod tests {
         e.on_disconnect();
         e.on_connect(t0 + Duration::from_secs(20));
         e.on_frame(&ONLINE_ON, t0 + Duration::from_secs(20));
+        e.on_frame(&FW_TESTED, t0 + Duration::from_secs(20));
         let mut studio = LIGHTING;
         for i in 0..4 {
             studio[8 + 5 * i] = 1;

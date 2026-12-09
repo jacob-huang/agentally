@@ -115,6 +115,8 @@ pub struct Orca {
 pub struct Device {
     pub idle_handoff: Option<Duration>,
     pub drive_lights: bool,
+    /// Write the LEDs even on key-unit firmware not in TESTED_FIRMWARE.
+    pub untested_firmware: bool,
 }
 
 /// A delivery choice by name, resolved against the `[voice]` settings.
@@ -393,6 +395,7 @@ struct RawSessions {
 struct RawDevice {
     idle_handoff_s: u64,
     drive_lights: bool,
+    untested_firmware: bool,
 }
 
 fn validate(t: Table) -> Result<Config, String> {
@@ -512,6 +515,7 @@ fn validate(t: Table) -> Result<Config, String> {
         device: Device {
             idle_handoff: (raw.device.idle_handoff_s > 0).then(|| secs(raw.device.idle_handoff_s)),
             drive_lights: raw.device.drive_lights,
+            untested_firmware: raw.device.untested_firmware,
         },
         orca: Orca {
             poll: (raw.orca.poll_s > 0).then(|| secs(raw.orca.poll_s.max(2))),
