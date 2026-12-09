@@ -57,6 +57,7 @@ back in once.
 **As a Debian/Ubuntu package:**
 
     packaging/debian/build-deb.sh      # -> target/debian/vibekey_<version>_<arch>.deb
+                                       # (or download vibekey-deb from a CI run)
     sudo apt install ./target/debian/vibekey_*.deb
     systemctl --user daemon-reload && systemctl --user start vibekeyd
     /usr/share/vibekey/whisper-setup.sh   # optional: local speech-to-text
