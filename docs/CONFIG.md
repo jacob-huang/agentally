@@ -103,6 +103,8 @@ Timing (`[gestures]`): `hold_ms` (default 500), `double_tap_ms` (300),
 | `"voice_submit"` | Submit dictation: finish a running recording and press Return after its text, or press Return after the text still being transcribed, or Enter in the Orca terminal that got a dictation in the last 30 s; otherwise just Return |
 | `"Return"`, `"ctrl+shift+t"` | Press a key or shortcut |
 | `{ keys = ["Down", "Return"] }` | Several shortcuts in a row |
+| `{ macro = "name" }` | Run a macro from `[macros]` (below) |
+| `{ macro = ["Ctrl+L", { wait_ms = 300 }, { text = "hi" }] }` | An inline macro |
 | `{ text = "yes\n" }` | Type text (US layout, ASCII; `\n` is Enter) |
 | `{ command = "notify-send hi" }` | Run `sh -c` with `VIBEKEY_CONTROL` and `VIBEKEY_GESTURE` set; output discarded |
 | `{ scroll = 3 }` | Mouse wheel; positive scrolls up |
@@ -126,6 +128,30 @@ of `packaging/linux/70-vibekey.rules`; without it, `vibekey status` shows
 While vibekeyd runs, the unit's own key table is not used: the keys type
 nothing except what is bound here. When the daemon hands the keys back to the
 firmware (idle, or stopped), the firmware's table applies again.
+
+## Macros
+
+A macro is a list of steps run in order. Name it under `[macros]` to reuse
+it on several controls, or write it inline in a binding.
+
+    [macros]
+    clear_and_ask = ["Ctrl+U", { text = "/clear" }, "Return", { wait_ms = 500 }, { text = "status?" }, "Return"]
+
+    [bindings.key3]
+    double = { macro = "clear_and_ask" }
+
+| Step | Does |
+| --- | --- |
+| `"Ctrl+L"` | Press a shortcut |
+| `{ keys = ["End", "Return"] }` | Several shortcuts |
+| `{ text = "hello" }` | Type text (US layout, ASCII) |
+| `{ command = "notify-send hi" }` | Start a command (`sh -c`); the macro does not wait for it |
+| `{ wait_ms = 300 }` | Pause, 1-10000 ms |
+
+At most 64 steps and 10 s of waits per macro: actions run one at a time,
+so a long macro delays the next key press. Macros cannot contain voice or
+other macros. The step list is olanzi's macro model without app switching
+(use a `command` step, e.g. `wmctrl -a Firefox`).
 
 ## Default bindings
 
@@ -241,9 +267,7 @@ again every 30 s.
 - Profiles or layers (for example a different knob mapping per application,
   or olanzi-style momentary layers). `vibekeyd --config PATH` selects
   another whole file.
-- Macros with waits or app switching, and a library of named macros reused
-  across controls (olanzi has both, with a QMK-style text form). Today a
-  binding can press several shortcuts in a row (`{ keys = ["Ctrl+A", "Ctrl+C"] }`),
-  type text, or run a command, which can script anything else.
+- App-switch macro steps that wait until the app is in front, and
+  olanzi's QMK-style macro text form.
 - Repeat counts (olanzi's "burst" output).
 - LED brightness and breathing speed per state.

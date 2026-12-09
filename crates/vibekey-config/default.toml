@@ -285,6 +285,23 @@ command = ""
 [voice.replace]
 
 # ---------------------------------------------------------------------------
+# Macros: named step lists, bound with { macro = "name" } on any control and
+# gesture (or inline: { macro = [ … ] }). Steps run in order:
+#   "Ctrl+L"                a shortcut
+#   { keys = ["A", "B"] }   several shortcuts
+#   { text = "hello" }      typed text (US layout, ASCII)
+#   { command = "…" }       started with sh -c, not waited for
+#   { wait_ms = 300 }       pause (1-10000 ms; at most 10 s per macro)
+# Example:
+#   [macros]
+#   clear_and_ask = ["Ctrl+U", { text = "/clear" }, "Return", { wait_ms = 500 }, { text = "status?" }, "Return"]
+#   [bindings.key3]
+#   double = { macro = "clear_and_ask" }
+# ---------------------------------------------------------------------------
+
+[macros]
+
+# ---------------------------------------------------------------------------
 # Agent hooks: event name -> session state
 #
 # `vibekey hook <agent>` sends each hook event; these tables decide what it

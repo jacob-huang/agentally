@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vibekey_api::{Button, Gesture};
-use vibekey_config::{keys, Action, Combo};
+use vibekey_config::{keys, Action, Combo, Step};
 
 use crate::uinput::Keyboard;
 
@@ -103,41 +103,24 @@ impl Worker {
                 }
                 Ok(())
             }),
-            Action::Text(text) => self.with_kb(|kb| {
-                for ch in text.chars() {
-                    if let Some((key, shift)) = keys::char_key(ch) {
-                        let mods: &[u16] = if shift { &[keys::KEY_LEFTSHIFT] } else { &[] };
-                        kb.tap(mods, key)?;
+            Action::Text(text) => self.with_kb(|kb| type_text(kb, &text)),
+            Action::Macro(steps) => {
+                for step in steps {
+                    match step {
+                        Step::Keys(c) => self.with_kb(|kb| kb.tap(&c.mods, c.key)),
+                        Step::Text(t) => self.with_kb(|kb| type_text(kb, &t)),
+                        Step::Command(cmd) => spawn_command(&cmd, control, gesture),
+                        Step::Wait(d) => thread::sleep(d),
                     }
                 }
-                Ok(())
-            }),
+            }
             Action::Scroll(n) => self.with_kb(|kb| kb.wheel(n)),
             Action::Hold { combo, .. } => {
                 let c = combo.clone();
                 self.with_kb(|kb| kb.down(&c.mods, c.key));
                 self.held.insert(control, combo);
             }
-            Action::Command(cmd) => {
-                let spawned = Command::new("sh")
-                    .arg("-c")
-                    .arg(&cmd)
-                    .env("VIBEKEY_CONTROL", control.name())
-                    .env("VIBEKEY_GESTURE", gesture.name())
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn();
-                match spawned {
-                    // Reap it in the background so it never becomes a zombie.
-                    Ok(mut child) => {
-                        thread::spawn(move || {
-                            let _ = child.wait();
-                        });
-                    }
-                    Err(e) => eprintln!("command {cmd:?} failed to start: {e}"),
-                }
-            }
+            Action::Command(cmd) => spawn_command(&cmd, control, gesture),
         }
     }
 
@@ -145,6 +128,37 @@ impl Worker {
         if let Some(c) = self.held.remove(&control) {
             self.with_kb(|kb| kb.up(&c.mods, c.key));
         }
+    }
+}
+
+fn type_text(kb: &mut Keyboard, text: &str) -> std::io::Result<()> {
+    for ch in text.chars() {
+        if let Some((key, shift)) = keys::char_key(ch) {
+            let mods: &[u16] = if shift { &[keys::KEY_LEFTSHIFT] } else { &[] };
+            kb.tap(mods, key)?;
+        }
+    }
+    Ok(())
+}
+
+fn spawn_command(cmd: &str, control: Button, gesture: Gesture) {
+    let spawned = Command::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .env("VIBEKEY_CONTROL", control.name())
+        .env("VIBEKEY_GESTURE", gesture.name())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    match spawned {
+        // Reap it in the background so it never becomes a zombie.
+        Ok(mut child) => {
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(e) => eprintln!("command {cmd:?} failed to start: {e}"),
     }
 }
 

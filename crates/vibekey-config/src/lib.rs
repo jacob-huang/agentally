@@ -51,7 +51,25 @@ pub enum Action {
     /// text, or press Return after the text still being transcribed, or
     /// just press Return.
     VoiceSubmit,
+    /// Steps run in order: shortcuts, text, commands and waits.
+    Macro(Vec<Step>),
 }
+
+/// One step of a macro.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Keys(Combo),
+    Text(String),
+    /// Started in the background; the macro does not wait for it.
+    Command(String),
+    Wait(Duration),
+}
+
+/// Most steps in one macro.
+pub const MACRO_STEPS: usize = 64;
+/// Longest total wait in one macro: actions run one at a time, so a macro
+/// delays whatever is pressed after it.
+pub const MACRO_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookOutcome {
@@ -291,6 +309,8 @@ struct Raw {
     voice: RawVoice,
     orca: RawOrca,
     hooks: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    macros: BTreeMap<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -389,6 +409,11 @@ fn validate(t: Table) -> Result<Config, String> {
         return Err(format!("gestures.debounce_ms = {} (allowed 0-200)", g.debounce_ms));
     }
 
+    let mut macros = HashMap::new();
+    for (name, v) in &raw.macros {
+        macros.insert(name.clone(), parse_steps(v).map_err(|e| format!("macros.{name}: {e}"))?);
+    }
+
     let mut bindings = HashMap::new();
     for (control, gestures) in &raw.bindings {
         let button = Button::parse(control)
@@ -401,7 +426,7 @@ fn validate(t: Table) -> Result<Config, String> {
             if gesture.is_rotation() && button != Button::Knob {
                 return Err(format!("{at}: only the knob turns"));
             }
-            let action = parse_action(value).map_err(|e| format!("{at}: {e}"))?;
+            let action = parse_action(value, &macros).map_err(|e| format!("{at}: {e}"))?;
             if matches!(action, Action::Hold { .. }) && gesture != Gesture::Hold {
                 return Err(format!("{at}: {{ hold = … }} only works on the hold gesture"));
             }
@@ -588,7 +613,63 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
     })
 }
 
-fn parse_action(v: &Value) -> Result<Action, String> {
+/// A macro: a list of steps. A string is a shortcut; tables are
+/// `{ text = … }`, `{ command = … }`, `{ wait_ms = … }` or `{ keys = … }`.
+fn parse_steps(v: &Value) -> Result<Vec<Step>, String> {
+    let list = v.as_array().ok_or("a macro is a list of steps")?;
+    let mut steps = Vec::new();
+    for (i, s) in list.iter().enumerate() {
+        let at = |e: String| format!("step {}: {e}", i + 1);
+        match s {
+            Value::String(k) => steps.push(Step::Keys(keys::parse_combo(k).map_err(at)?)),
+            Value::Table(t) if t.len() == 1 => {
+                let (k, x) = t.iter().next().unwrap();
+                match k.as_str() {
+                    "text" => {
+                        let s = x.as_str().ok_or_else(|| at("text must be a string".into()))?;
+                        if let Some(c) = s.chars().find(|c| keys::char_key(*c).is_none()) {
+                            return Err(at(format!("text contains {c:?}, which cannot be typed (US layout, ASCII only)")));
+                        }
+                        steps.push(Step::Text(s.to_owned()));
+                    }
+                    "command" => steps.push(Step::Command(
+                        x.as_str().ok_or_else(|| at("command must be a string".into()))?.to_owned(),
+                    )),
+                    "wait_ms" => {
+                        let ms = x.as_integer().filter(|n| (1..=10_000).contains(n));
+                        let ms = ms.ok_or_else(|| at("wait_ms must be 1 to 10000".into()))?;
+                        steps.push(Step::Wait(Duration::from_millis(ms as u64)));
+                    }
+                    "keys" => {
+                        let list: Vec<&Value> = match x {
+                            Value::Array(a) => a.iter().collect(),
+                            other => vec![other],
+                        };
+                        for k in list {
+                            let k = k.as_str().ok_or_else(|| at("keys must be strings".into()))?;
+                            steps.push(Step::Keys(keys::parse_combo(k).map_err(at)?));
+                        }
+                    }
+                    other => return Err(at(format!("unknown step {other:?} (text, command, wait_ms, keys)"))),
+                }
+            }
+            _ => return Err(at("a step is a shortcut string or one of { text | command | wait_ms | keys = … }".into())),
+        }
+    }
+    if steps.is_empty() {
+        return Err("no steps".into());
+    }
+    if steps.len() > MACRO_STEPS {
+        return Err(format!("{} steps; at most {MACRO_STEPS}", steps.len()));
+    }
+    let wait: Duration = steps.iter().map(|s| if let Step::Wait(d) = s { *d } else { Duration::ZERO }).sum();
+    if wait > MACRO_WAIT {
+        return Err(format!("waits add up to {} ms; at most {} ms", wait.as_millis(), MACRO_WAIT.as_millis()));
+    }
+    Ok(steps)
+}
+
+fn parse_action(v: &Value, macros: &HashMap<String, Vec<Step>>) -> Result<Action, String> {
     match v {
         Value::String(s) if s == "none" => Ok(Action::None),
         Value::String(s) if s == "ack" => Ok(Action::Ack),
@@ -605,6 +686,17 @@ fn parse_action(v: &Value) -> Result<Action, String> {
                     None => Ok(()),
                 }
             };
+            if let Some(m) = t.get("macro") {
+                only("macro", &["macro"])?;
+                return match m {
+                    Value::String(name) => macros
+                        .get(name)
+                        .cloned()
+                        .map(Action::Macro)
+                        .ok_or_else(|| format!("no macro {name:?} in [macros]")),
+                    steps => Ok(Action::Macro(parse_steps(steps)?)),
+                };
+            }
             if let Some(k) = t.get("keys") {
                 only("keys", &["keys"])?;
                 let list = match k {
@@ -743,6 +835,35 @@ mod tests {
         assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice { deliver: Some(DeliverMode::Orca) });
         assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle { deliver: Some(DeliverMode::Type) });
         assert!(c.voice_starts_on(Button::Key1));
+    }
+
+    #[test]
+    fn macros_named_and_inline() {
+        let c = Config::parse(Some(
+            r#"
+[macros]
+ask = ["Ctrl+U", { text = "status?" }, { wait_ms = 250 }, { keys = ["End", "Return"] }, { command = "true" }]
+[bindings.key3]
+double = { macro = "ask" }
+[bindings.knob]
+hold = { macro = ["Ctrl+L", { text = "hi" }] }
+"#,
+        ))
+        .unwrap();
+        let Action::Macro(steps) = c.action(Button::Key3, Gesture::Double) else { panic!("not a macro") };
+        assert_eq!(steps.len(), 6);
+        assert_eq!(steps[1], Step::Text("status?".into()));
+        assert_eq!(steps[2], Step::Wait(Duration::from_millis(250)));
+        assert_eq!(steps[5], Step::Command("true".into()));
+        assert!(matches!(c.action(Button::Knob, Gesture::Hold), Action::Macro(s) if s.len() == 2));
+
+        let err = |toml: &str| Config::parse(Some(toml)).unwrap_err();
+        assert!(err("[bindings.key3]\ndouble = { macro = \"nope\" }\n").contains("no macro \"nope\""));
+        assert!(err("[macros]\nm = [{ wait_ms = 6000 }, { wait_ms = 6000 }]\n").contains("at most 10000 ms"));
+        assert!(err("[macros]\nm = [{ wait_ms = 0 }]\n").contains("macros.m: step 1"));
+        assert!(err("[macros]\nm = [{ sleep = 5 }]\n").contains("unknown step \"sleep\""));
+        assert!(err("[macros]\nm = []\n").contains("no steps"));
+        assert!(err("[macros]\nm = [{ text = \"é\" }]\n").contains("cannot be typed"));
     }
 
     #[test]
