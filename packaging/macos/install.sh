@@ -43,4 +43,6 @@ if [ "$hooks" = 1 ] && [ -d "$HOME/.claude" ]; then
 fi
 pgrep -xq UlanziDeck && echo "note: Ulanzi Studio is running; vibekey waits until you quit it"
 echo "installed; log: $log"
-echo "macOS asks for Accessibility (key actions) now and Microphone at the first dictation."
+echo "Allow Vibekey when macOS asks: Accessibility (key actions; macOS 27 calls it"
+echo "Device Control and Data Access) now, Microphone at the first dictation."
+echo "Check with packaging/macos/check.sh"

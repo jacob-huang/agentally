@@ -57,7 +57,7 @@ The table still matters in three places:
 - **Idle handoff:** after `device.idle_handoff_s` the keys go back to the
   firmware so the key unit can sleep. vibekeyd holds the unit's input
   devices exclusively, so the press that wakes it is not typed on the
-  desktop (needs the udev rule, see `vibekey status`: `input devices
+  desktop (on Linux this needs the udev rule; see `vibekey status`: `input devices
   held`). If the table gives that control a binding no other control
   shares, the wake press also counts as a gesture: holding the top key
   after an idle period starts dictation. Controls bound alike (the
@@ -120,10 +120,15 @@ Key names: `a`–`z`, `0`–`9`, `F1`–`F24`, `Return` (`Enter`), `Escape` (`Es
 Modifiers: `ctrl`, `shift`, `alt`, `altgr`, `super` (also `meta`, `win`,
 `cmd`). Names are case-insensitive.
 
-Keys, text and scrolling go to the focused window through a virtual keyboard
+On Linux, keys, text and scrolling go to the focused window through a virtual keyboard
 on `/dev/uinput`, which works on Wayland and X11. That needs the uinput line
 of `packaging/linux/70-vibekey.rules`; without it, `vibekey status` shows
 `key actions disabled` and commands, `ack` and socket events still work.
+
+On macOS they are posted as system events, which needs the Accessibility
+permission (macOS 27: Device Control and Data Access). `super` (`cmd`) is
+Command and `alt` is Option; shortcuts are not translated, so write `Cmd+C`
+where Linux has `Ctrl+C`.
 
 While vibekeyd runs, the unit's own key table is not used: the keys type
 nothing except what is bound here. When the daemon hands the keys back to the
@@ -213,8 +218,8 @@ and where the text goes. Setup and troubleshooting are in
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `voice.source` | `"auto"` | PipeWire node to record from; `auto` finds the AU05 microphone |
-| `voice.capture` | `""` | Custom capture command instead of `pw-record`: raw s16le mono 16 kHz on stdout until killed |
+| `voice.source` | `"auto"` | Microphone: a PipeWire node, or on macOS part of an input device's name; `auto` finds the AU05 |
+| `voice.capture` | `""` | Custom capture command instead of the built-in capture (`pw-record` on Linux): raw s16le mono 16 kHz on stdout until killed |
 | `voice.cancel` | `"key3"` | Pressing this while recording discards the recording (and does nothing else); `"none"` disables |
 | `voice.max_s` | 120 | Recording stops by itself after this long |
 | `voice.min_ms` | 400 | Shorter recordings are dropped |
@@ -230,7 +235,7 @@ and where the text goes. Setup and troubleshooting are in
 | `voice.submit` | false | Press Return after typing |
 | `[voice.replace]` | empty | Fixes applied to every transcript: `"vibe key d" = "vibekeyd"`. Whole words or phrases, any letter case, longest first. Matches the transcript as written, so copy the wrong words from a real transcript (`journalctl --user -u vibekeyd` does not log text; check what landed) |
 | `voice.stt.backend` | `"http"` | `"http"` (OpenAI-compatible) or `"command"` |
-| `voice.stt.url` | `http://127.0.0.1:8178/v1/audio/transcriptions` | Endpoint; the default is the local whisper.cpp server from `packaging/linux/whisper-setup.sh` |
+| `voice.stt.url` | `http://127.0.0.1:8178/v1/audio/transcriptions` | Endpoint; the default is the local whisper.cpp server from `whisper-setup.sh` in `packaging/linux/` or `packaging/macos/` |
 | `voice.stt.model` | `"whisper-1"` | Sent as the `model` field |
 | `voice.stt.api_key_env` | `""` | Environment variable holding a bearer token |
 | `voice.stt.command` | `""` | With `backend = "command"`: `sh -c`, WAV path in `VIBEKEY_WAV`, transcript on stdout |
@@ -259,7 +264,7 @@ with `orca_next`. `vibekey sessions` lists polled agents as `orca/…`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `orca.poll_s` | 5 | Seconds between polls; each runs the Orca CLI (about 0.3 s of CPU). 0 = off |
-| `orca.cli` | `""` | Orca CLI path; empty = `voice.orca_cli`, else the path hooks report (`ORCA_CLI_COMMAND`), else `~/.config/orca/linux-orca-cli-shim/orca`. Never `orca` on PATH: on GNOME that is the Orca screen reader |
+| `orca.cli` | `""` | Orca CLI path; empty = `voice.orca_cli`, else the path hooks report (`ORCA_CLI_COMMAND`), else `~/.config/orca/linux-orca-cli-shim/orca` (macOS: the one inside `Orca.app`). Never `orca` on PATH: on GNOME that is the Orca screen reader |
 | `orca.select_s` | 300 | How long an agent picked with `orca_next` stays the dictation target |
 
 When Orca is not running the poll fails; vibekeyd logs it once and tries
@@ -293,6 +298,9 @@ A profile changes some bindings while a given application has the focus:
   vibekeyd's socket, and re-sends it every minute so a restarted daemon
   catches up. On other desktops call `vibekey focus <app> [--name <other>]`
   from a window-manager hook; `vibekey focus` alone means no application.
+  On macOS vibekeyd looks itself, once a second and only if there are
+  profiles; the names are the bundle id (`com.google.Chrome`) and the
+  application's name.
 - **Finding the names.** `vibekey status` shows the focused application
   (`bindings ... (focus: firefox)`), and `vibekey monitor` prints each change.
   The extra names (application id and so on) are matched too; the window

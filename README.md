@@ -6,8 +6,8 @@ AI coding agents. vibekey runs it without Ulanzi Studio: a small daemon owns
 the USB receiver, shows your agents' state on the keypad's LEDs, turns key
 presses into actions, and dictates speech into the agent that needs you.
 
-Linux works today (tested on Ubuntu with GNOME on Wayland); a macOS port is
-planned. Unaffiliated with Ulanzi; see [Licence and notices](#licence-and-notices).
+Works on Linux (tested on Ubuntu with GNOME on Wayland) and macOS (tested on
+an M1 Mac mini with macOS 27). Unaffiliated with Ulanzi; see [Licence and notices](#licence-and-notices).
 
 ## What it does
 
@@ -24,7 +24,10 @@ planned. Unaffiliated with Ulanzi; see [Licence and notices](#licence-and-notice
   on-device key table is read, never written.
 - **Per-application profiles.** Different bindings while a given app has
   the focus, e.g. the knob switches browser tabs in Firefox and scrolls
-  elsewhere; a small GNOME Shell extension reports the focused app.
+  elsewhere. macOS needs nothing extra; on GNOME a small Shell extension
+  reports the focused app.
+- **Moves between computers.** Put the receiver on a KVM switch and run
+  vibekey on each machine: the one that gets it takes over by itself.
 - **Plays nice with the firmware.** After 5 idle minutes the keys go back to
   the firmware so the key unit can sleep; the next press wakes vibekey and
   still counts. Stopping the daemon restores your own LED settings.
@@ -76,6 +79,32 @@ devices and `/dev/uinput`. Ulanzi Studio and vibekey fight over the device,
 hence quitting Studio first. `vibekey config init` writes the commented
 defaults to `~/.config/vibekey/config.toml`.
 
+## Install (macOS)
+
+Needs the Xcode command line tools (`xcode-select --install`) and Rust (cargo).
+
+    packaging/macos/install.sh         # ~/Applications/Vibekey.app, login agent,
+                                       # ~/.local/bin/vibekey, Claude Code hooks
+    packaging/macos/whisper-setup.sh   # optional: local speech-to-text (Metal)
+    packaging/macos/check.sh
+
+Run it in a terminal on the Mac's own desktop. macOS asks for two permissions,
+both for Vibekey:
+
+- **Accessibility**, called **Device Control and Data Access** in macOS 27
+  (System Settings > Privacy & Security): key actions and typed dictation.
+- **Microphone**, at the first dictation.
+
+Running the installer again updates everything; the app is signed with a
+certificate made on your Mac, so the permissions survive updates. The log is
+`~/Library/Logs/vibekey/vibekeyd.log`.
+
+Ulanzi Studio can stay installed, but not running: if it is open when vibekey
+starts, vibekey asks you to quit it and carries on once it has closed. Studio
+opened later finds the keypad in use.
+
+## Everyday use
+
 Everyday commands: `vibekey status`, `vibekey monitor` (live events),
 `vibekey sessions`, `vibekey keys`, `vibekey voice deliver [type|orca]`.
 
@@ -101,10 +130,12 @@ Everyday commands: `vibekey status`, `vibekey monitor` (live events),
 | `tools/` | Python capture and test tools used for protocol discovery |
 | `fixtures/` | Decrypted captures from our unit, replayed by the tests |
 | `packaging/linux/` | udev rule, systemd user units, install and check scripts, local whisper.cpp setup |
+| `packaging/macos/` | App bundle and signing, login agent, install and check scripts, local whisper.cpp setup |
 
 ## Socket protocol
 
-`$XDG_RUNTIME_DIR/vibekey/vibekeyd.sock`, one JSON object per line.
+`$XDG_RUNTIME_DIR/vibekey/vibekeyd.sock` (macOS:
+`~/Library/Application Support/vibekey/vibekeyd.sock`), one JSON object per line.
 Requests: `{"cmd":"ping"}`, `{"cmd":"status"}`, `{"cmd":"subscribe"}`,
 `{"cmd":"sessions"}`,
 `{"cmd":"hook","agent":"claude","event":"Stop","session_id":"…","cwd":"…","detail":"…"}`

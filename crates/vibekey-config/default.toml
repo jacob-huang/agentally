@@ -62,7 +62,9 @@
 # VolumeUp, VolumeDown, Mute, MicMute, PlayPause, Next, Previous, Stop.
 # Modifiers: ctrl, shift, alt, altgr, super (also meta, win, cmd).
 #
-# Key actions need write access to /dev/uinput (packaging/linux/70-vibekey.rules).
+# Key actions need write access to /dev/uinput (packaging/linux/70-vibekey.rules);
+# on macOS the Accessibility permission (macOS 27: Device Control and Data
+# Access). cmd = super there; write Cmd+C where Linux has Ctrl+C.
 # ---------------------------------------------------------------------------
 
 [gestures]
@@ -198,7 +200,8 @@ untested_firmware = false
 # poll runs the Orca CLI (about 0.3 s of CPU).
 poll_s = 5
 # Orca CLI; empty = voice.orca_cli, else the path Claude Code hooks report
-# (ORCA_CLI_COMMAND), else ~/.config/orca/linux-orca-cli-shim/orca. Never
+# (ORCA_CLI_COMMAND), else ~/.config/orca/linux-orca-cli-shim/orca, or on
+# macOS the one inside Orca.app. Never
 # `orca` on PATH: on GNOME that is the Orca screen reader.
 cli = ""
 # An agent picked with orca_next stays the dictation target this long.
@@ -218,9 +221,9 @@ select_s = 300
 
 [voice]
 # PipeWire node to record from. "auto" finds the AU05 microphone; see
-# `pw-record --list-targets` for names.
+# `pw-record --list-targets` for names. On macOS: part of an input device's name.
 source = "auto"
-# Custom capture command instead of pw-record. It must write raw signed
+# Custom capture command instead of the built-in capture. It must write raw signed
 # 16-bit little-endian mono 16 kHz audio to stdout until killed, e.g.
 # "arecord -q -D plughw:AU05 -f S16_LE -r 16000 -c 1 -t raw".
 capture = ""
@@ -308,7 +311,8 @@ command = ""
 # their usual binding). `match` lists application ids or window classes, any
 # case, ".desktop" optional; the first profile by name that matches wins.
 # Needs the GNOME Shell extension (packaging/gnome-shell/install.sh) or
-# `vibekey focus <app>`; `vibekey status` shows the focused app's names.
+# `vibekey focus <app>`; macOS needs nothing extra and matches bundle ids such
+# as com.google.Chrome. `vibekey status` shows the focused app's names.
 # Example:
 #   [profiles.browser]
 #   match = ["firefox", "org.mozilla.firefox", "google-chrome"]
