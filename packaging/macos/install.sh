@@ -4,7 +4,8 @@
 #
 # ~/Applications/Vibekey.app (daemon and CLI), a login agent, the `vibekey`
 # command in ~/.local/bin, and the Claude Code hooks if ~/.claude exists.
-# Safe to run again. Quit Ulanzi Studio first: both want the receiver.
+# Safe to run again. Asks you to quit Ulanzi Studio if it is running: both
+# want the receiver.
 set -eu
 [ "$(id -u)" -ne 0 ] || { echo "run as your own user, not root" >&2; exit 1; }
 hooks=1
@@ -15,6 +16,11 @@ app="$HOME/Applications/Vibekey.app"
 log="$HOME/Library/Logs/vibekey/vibekeyd.log"
 agent="$HOME/Library/LaunchAgents/$label.plist"
 domain="gui/$(id -u)"
+
+while pgrep -xq UlanziDeck && [ -t 0 ]; do
+    printf 'Ulanzi Studio is running. Quit it, then press Return (Ctrl+C to stop): '
+    read -r _
+done
 
 "$here/build-app.sh"
 
@@ -35,6 +41,6 @@ launchctl bootstrap "$domain" "$agent"
 if [ "$hooks" = 1 ] && [ -d "$HOME/.claude" ]; then
     "$HOME/.local/bin/vibekey" hooks install
 fi
-pgrep -xq UlanziDeck && echo "note: Ulanzi Studio is running; quit it so vibekey can use the receiver"
+pgrep -xq UlanziDeck && echo "note: Ulanzi Studio is running; vibekey waits until you quit it"
 echo "installed; log: $log"
 echo "macOS asks for Accessibility (key actions) now and Microphone at the first dictation."

@@ -388,7 +388,10 @@ fn mode_name(m: Option<Mode>) -> &'static str {
 fn print_status(s: &Status) {
     println!("daemon            {}", s.daemon);
     if !s.connected {
-        println!("receiver          not connected");
+        match &s.conflict {
+            Some(c) => println!("receiver          not used: {c}"),
+            None => println!("receiver          not connected"),
+        }
         return;
     }
     let or = |v: &Option<String>| v.clone().unwrap_or_else(|| "?".into());

@@ -9,6 +9,8 @@ pub mod lights;
 pub mod server;
 pub mod sessions;
 #[cfg(target_os = "macos")]
+pub mod studio;
+#[cfg(target_os = "macos")]
 pub mod audioqueue;
 #[cfg(target_os = "macos")]
 pub mod focus_macos;

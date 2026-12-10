@@ -319,6 +319,10 @@ pub struct Status {
     /// Receiver (USB dongle) is present and open.
     pub connected: bool,
     pub serial: Option<String>,
+    /// Why the receiver is left alone although it is plugged in (macOS:
+    /// Ulanzi Studio is running).
+    #[serde(default)]
+    pub conflict: Option<String>,
     pub receiver_firmware: Option<String>,
     pub key_unit_firmware: Option<String>,
     /// Key unit reachable over the radio link (receiver's status byte).
