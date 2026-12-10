@@ -243,7 +243,22 @@ writing from Linux):
   restored to 0 and the USB mic still captured. Read-only on the same day:
   `06 37` mic support = `01`, `06 39` LED-effect support = empty, `06 11`
   LED effect = `06 01 b0 04`, `06 24` ("麦克风UI闪烁", mic UI blink) gave no
-  reply. Mic UI blink is the remaining candidate for key 1 (OPEN).
+  reply. Mic UI blink is the remaining untested idea for key 1.
+- **Key 1 lights in Always On, but only together with the rest** (OURS,
+  2026-12-09, by eye). Studio's "Always On" is the single write
+  `01 0b 88 04 01 00 01 …` (mask `01`, mode 1; ack `81 0b 88 14 01 00 01`)
+  and lights all four LEDs solid, key 1 included, so the LED itself works.
+  In that mode per-LED effects are stored but ignored: with keys 2, 3 and the
+  knob set to off, key 2 then set to breathing, and key 1 set to off, all
+  four stayed solid. Key 1 therefore cannot show a state of its own by any
+  command we know, and vibekeyd leaves it alone. Under Studio with Agent Sync
+  off, key 1 stayed dark in Active mode, tapped or held, and Studio sent no
+  lighting command for the press
+  (`fixtures/2026-12-09-studio-key1-mac.jsonl`; frames with serial numbers
+  and device ids removed).
+- **Studio rewrites the key table on connect** (OURS, same capture): six acks
+  `81 06 50 14 <slot> …`, one per slot, within a second of connecting. The
+  values matched what was already stored.
 - **Stuck lights again** (2026-12-09): after the USB hub carrying the
   receiver lost power overnight (key unit on battery), no LED lit at all
   although writes were acknowledged and read back correctly. Power-cycling

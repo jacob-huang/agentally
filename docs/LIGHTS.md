@@ -43,11 +43,12 @@ decision is needed, cancel lights on a failure, the voice key lights while
 recording, and the knob always carries the activity. Every state has a
 different pattern (unit test `lights::tests`).
 
-**Key 1's LED cannot be driven** (2026-12-09). Solid or breathing, work time
+**Key 1's LED cannot be driven on its own** (2026-12-09). Solid or breathing, work time
 255 or the unit's own 10, toggled on and off seven times: it never lit, while
-keys 2, 3 and the knob followed every write. Under Studio it breathed from its
-stored effect, so the LED works; the firmware apparently keeps it for itself
-in vendor mode, or Studio lights it with a command not yet captured. Every
+keys 2, 3 and the knob followed every write. The LED itself works: Studio's
+"Always On" mode lights it, but that mode lights all four solid and ignores
+the per-key effects (tested from Linux), so it cannot show a state. A capture
+of Studio showed no other command that lights it. Every
 default pattern therefore differs in keys 2, 3 and the knob alone; key 1's
 column is kept so a pattern still applies if it ever responds. Listening was
 first designed as key 1 + knob solid and showed only the knob.
