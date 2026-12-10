@@ -159,11 +159,21 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   `~/.local/state`) and puts them back when it stops, including when it was
   handed back. If it crashed, the next start restores from that file. Our
   unit's originals: key 1–3 breathing, knob solid, work time 10 on all four.
-  When the receiver comes back after an unplug, the daemon compares the
-  record with what it last wrote: the same means its own pattern was left
-  on the LEDs and your saved settings stay; anything else means you changed
-  the lighting elsewhere (Ulanzi Studio on a Mac), and that becomes what is
-  restored on exit.
+- **Moving between computers** (a KVM switch, or carrying the receiver). The
+  computer you leave cannot restore anything, so while a daemon drives the
+  LEDs it keeps your original effects on the key unit itself, encoded in
+  key 1's work time (160 to 240; that LED ignores the field in Active mode).
+  The next vibekeyd reads the marker on connecting and uses those as the
+  settings to restore, whichever computer stops its daemon. Work times are
+  not encoded: a computer that never saw the originals restores 10, the
+  unit's own value. A pattern left by a vibekey version without the marker is
+  replaced by our unit's originals. (Tested on the unit 2026-12-09 by killing
+  the daemon and deleting its saved file.)
+- **Changed elsewhere.** If the record has no marker after a reconnect and
+  differs from what the daemon last wrote, you changed the lighting elsewhere
+  (Ulanzi Studio), and that becomes what is restored on exit. While the marker
+  is there, changes by Studio's Agent Sync are ignored: it only writes its own
+  status patterns.
 - **Stuck lights.** Once the unit showed no light at all, even in Always On at
   full brightness, while every write was acknowledged. Unplugging the USB-C
   cable and power-cycling the key unit fixed it. The read-back cannot detect

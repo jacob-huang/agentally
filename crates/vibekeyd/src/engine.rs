@@ -291,7 +291,8 @@ impl Engine {
                 }
             }
             if want != cur {
-                if let Ok(writes) = settings::lighting_writes(&want, &cur) {
+                if let Ok(mut writes) = settings::lighting_writes(&want, &cur) {
+                    marker_last(&mut writes);
                     out.extend(writes.into_iter().map(Action::Send));
                     out.push(Action::Log(format!("restored LED effects {orig:?}")));
                 }
@@ -517,8 +518,13 @@ impl Engine {
                 // (Ulanzi Studio on another computer). Adopt it, field by
                 // field, as the setting to restore on exit; keep the rest.
                 let left = self.left_behind.take();
+                // A marked record shows a pattern of vibekey's, ours or that
+                // of another computer this receiver was on. The marker holds
+                // the original; nothing else in the record is the user's. Only
+                // the first read after connecting can bring news.
+                let marked = Original::from_marker(work[0]).filter(|_| self.lighting.is_none());
                 let adopted = match (left, self.original) {
-                    (Some(left), Some(o)) => self.changed_elsewhere(left, kinds, work, o),
+                    (Some(left), Some(o)) if marked.is_none() => self.changed_elsewhere(left, kinds, work, o),
                     _ => None,
                 };
                 if let Some(o) = adopted {
@@ -529,6 +535,12 @@ impl Engine {
                 }
                 let updated = match self.original {
                     _ if adopted.is_some() => adopted,
+                    own if marked.is_some() => {
+                        let work_times = own.and_then(|o| o.work_times).or(Original::FACTORY.work_times);
+                        marked.map(|kinds| Original { kinds, work_times }).filter(|o| own != Some(*o))
+                    }
+                    // Left by a vibekey version without markers.
+                    None if work.contains(&WORK_TIME_STEADY) => Some(Original::FACTORY),
                     None => Some(Original { kinds, work_times: Some(work) }),
                     Some(o) if o.work_times.is_none() => Some(Original { work_times: Some(work), ..o }),
                     Some(_) => None,
@@ -628,6 +640,7 @@ impl Engine {
         self.mode_warned = false;
         let mut next = cur.clone();
         let own_work = self.original.and_then(|o| o.work_times);
+        let marker = self.original.filter(|_| self.desired.is_some()).and_then(|o| o.marker());
         for (i, l) in next.lights.iter_mut().enumerate() {
             l.kind = want[i];
             l.work_time = if self.steady && self.desired.is_some() && want[i] != OFF {
@@ -636,12 +649,18 @@ impl Engine {
                 own_work.map_or(l.work_time, |w| w[i])
             };
         }
+        if let Some(m) = marker {
+            next.lights[0].work_time = m;
+        }
         let relight = std::mem::take(&mut self.relight) && self.desired.is_some();
         if next == cur && !relight {
             return vec![];
         }
         match settings::lighting_writes(&next, &cur) {
             Ok(mut writes) => {
+                if marker.is_none() {
+                    marker_last(&mut writes);
+                }
                 // The firmware relights an LED only on an effect write. A lit
                 // LED whose effect stays the same but whose work time changes
                 // (idle's dimmed knob becoming steady) needs its effect
@@ -736,6 +755,16 @@ impl Engine {
     }
     pub fn lighting_mode(&self) -> Option<u8> {
         self.lighting.as_ref().map(|l| l.mode)
+    }
+}
+
+/// `lighting_writes` starts with key 1's work time, so the marker goes out
+/// before any of the pattern. When it is removed it must go last instead: an
+/// unmarked pattern would pass for the user's settings if the receiver is
+/// switched away in between.
+fn marker_last(writes: &mut [Vec<u8>]) {
+    if writes.first().is_some_and(|f| f[4] == 0x08 && f[5] == 0) {
+        writes.rotate_left(1);
     }
 }
 
@@ -933,16 +962,19 @@ mod tests {
         let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
         // Key 1 breathe→off and knob solid→breathe, then keys 2 and 3
         // rewritten unchanged because the unit just came online.
-        assert_eq!(w.iter().map(|f| f[5]).collect::<Vec<_>>(), vec![0, 3, 1, 2]);
-        assert_eq!((w[0][4], w[0][5], w[0][8]), (0x04, 0, 0));
-        assert_eq!((w[1][4], w[1][5], w[1][8 + 15]), (0x04, 3, 2));
+        assert_eq!(w.iter().map(|f| f[5]).collect::<Vec<_>>(), vec![0, 0, 3, 1, 2]);
+        // The marker (original [2, 2, 2, 1]) goes out before the pattern.
+        assert_eq!((w[0][4], w[0][5], w[0][9]), (0x08, 0, 239));
+        assert_eq!((w[1][4], w[1][5], w[1][8]), (0x04, 0, 0));
+        assert_eq!((w[2][4], w[2][5], w[2][8 + 15]), (0x04, 3, 2));
         assert_eq!(e.lights(), Some([0, 2, 2, 2]));
         // Same pattern again: nothing to write.
         let again = sends(&e.tick(t0 + Duration::from_secs(1)));
         assert!(again.iter().all(|f| f[..4] != [0x01, 0x0B, 0x88, 0x04]));
         let a = e.on_shutdown();
         let restore: Vec<_> = sends(&a).into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
-        assert_eq!(restore.len(), 2);
+        assert_eq!(restore.len(), 3);
+        assert_eq!((restore[2][4], restore[2][5], restore[2][9]), (0x08, 0, 10), "marker removed last");
         assert!(a.contains(&Action::SaveOriginal(None)));
         assert_eq!(sends(&a).last().unwrap(), &status::software_online(false).to_vec());
     }
@@ -956,14 +988,14 @@ mod tests {
         e.tick(t0 + Duration::from_millis(1));
         let l = e.lighting.clone().unwrap();
         let work: Vec<u8> = l.lights.iter().map(|x| x.work_time).collect();
-        assert_eq!(work, vec![10, 255, 255, 255]);
+        assert_eq!(work, vec![239, 255, 255, 255]);
         // Work time is written before the effect, so the write restarts the LED.
         e.set_agent_active(false);
         e.set_steady(false);
         e.set_pattern([0, 0, 0, 1]);
         let w = sends(&e.tick(t0 + Duration::from_secs(1)));
         let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
-        assert!(w.iter().all(|f| f[9] == 10 && f[14] == 10 && f[19] == 10 && f[24] == 10));
+        assert!(w.iter().all(|f| f[9] == 239 && f[14] == 10 && f[19] == 10 && f[24] == 10));
         assert_eq!(w.iter().filter(|f| f[4] == 0x08).count(), 3);
         // Shutdown restores effects and work times.
         e.set_agent_active(true);
@@ -995,7 +1027,7 @@ mod tests {
         assert_eq!(knob, vec![0x08, 0x04]);
         assert!(w.iter().filter(|f| f[5] == 3).all(|f| f[8 + 15] == 1 && f[9 + 15] == 255));
         let key1: Vec<u8> = w.iter().filter(|f| f[5] == 0).map(|f| f[4]).collect();
-        assert_eq!(key1, vec![0x08, 0x04]);
+        assert_eq!(key1, vec![0x04], "key 1's work time stays the marker");
     }
 
     #[test]
@@ -1173,6 +1205,56 @@ mod tests {
         let o = e.original.unwrap();
         assert_eq!(o.kinds, [1, 2, 2, 1], "only key 1 adopted; knob keeps the user's solid");
         assert_eq!(o.work_times, Some([10; 4]), "our steady 255 never becomes the original");
+    }
+
+    /// Effects and work times the key unit would hold after `e`'s writes.
+    fn record(e: &Engine) -> ([u8; 4], [u8; 4]) {
+        let l = &e.lighting.as_ref().unwrap().lights;
+        (l.map(|x| x.kind), l.map(|x| x.work_time))
+    }
+
+    fn plug_in(e: &mut Engine, (kinds, work): ([u8; 4], [u8; 4]), now: Instant) -> Vec<Action> {
+        e.on_connect(now);
+        e.on_frame(&ONLINE_ON, now);
+        e.on_frame(&FW_TESTED, now);
+        e.on_frame(&lighting_reply(kinds, work), now)
+    }
+
+    #[test]
+    fn switching_between_computers_keeps_the_users_light_settings() {
+        let user = ([2, 1, 0, 1], [10; 4]);
+        let original = Original { kinds: user.0, work_times: Some(user.1) };
+        let (mut a, t0) = engine(None);
+        let (mut b, _) = engine(None);
+        let mut now = t0;
+        let mut on_unit = user;
+        for pattern in [[0, 0, 0, 2], [0, 1, 0, 1], [0, 2, 2, 2], [1, 1, 1, 1]] {
+            for (e, steady) in [(&mut a, true), (&mut b, false)] {
+                now += Duration::from_secs(10);
+                plug_in(e, on_unit, now);
+                assert_eq!(e.original, Some(original));
+                e.set_pattern(pattern);
+                e.set_steady(steady);
+                e.tick(now + Duration::from_secs(1));
+                on_unit = record(e);
+                assert_eq!(on_unit.0, pattern);
+                e.on_disconnect(); // switched away, nothing restored
+            }
+        }
+        // Whichever computer stops its daemon restores the user's settings.
+        now += Duration::from_secs(10);
+        plug_in(&mut a, on_unit, now);
+        let a = a.on_shutdown();
+        let last = sends(&a).into_iter().rfind(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).unwrap();
+        assert_eq!([last[8], last[13], last[18], last[23]], user.0);
+        assert_eq!([last[9], last[14], last[19], last[24]], user.1);
+    }
+
+    #[test]
+    fn pattern_left_by_a_version_without_markers_is_not_the_original() {
+        let (mut e, t0) = engine(None);
+        plug_in(&mut e, ([0, 0, 0, 2], [10, 10, 10, 255]), t0);
+        assert_eq!(e.original, Some(Original::FACTORY));
     }
 
     #[test]
