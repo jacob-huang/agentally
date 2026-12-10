@@ -4,14 +4,13 @@ Documentation=https://github.com/jacob-huang/vibekey/blob/main/docs/VOICE.md
 
 [Service]
 Type=simple
-# Model file name under ~/.local/share/vibekey/models (ggml-<model>.bin).
-# small.en: best accuracy for English at about 1 s per 10 s of speech on a
-# recent 8-core CPU; base.en is about 3x faster and a little less accurate.
+# `vibekey setup` downloads the model, writes both settings to
+# vibekey-whisper.service.d/vibekey.conf and enables this unit.
 Environment=MODEL=small.en
-Environment=THREADS=8
+Environment=THREADS=4
 # Serves an OpenAI-compatible endpoint at
 # http://127.0.0.1:8178/v1/audio/transcriptions (the vibekey default).
-ExecStart=%h/.local/src/whisper.cpp/build/bin/whisper-server \
+ExecStart=/usr/lib/vibekey/whisper/whisper-server \
     -m %h/.local/share/vibekey/models/ggml-${MODEL}.bin \
     --host 127.0.0.1 --port 8178 \
     --inference-path /v1/audio/transcriptions \

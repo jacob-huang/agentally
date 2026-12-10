@@ -19,7 +19,7 @@ jobs:
       # Tests include decoding every captured frame in fixtures/.
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: for f in packaging/*/*.sh; do sh -n "$f" || exit 1; done
+      - run: for f in install.sh packaging/*.sh packaging/*/*.sh; do sh -n "$f" || exit 1; done
       - run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
@@ -31,6 +31,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get install -y -q dpkg-dev
+      - uses: actions/cache@v4
+        with:
+          path: build/whisper-v*-Linux-*
+          key: whisper-${{ runner.os }}-${{ hashFiles('packaging/build-whisper.sh') }}
       - id: build
         run: echo "deb=$(packaging/debian/build-deb.sh | tail -1)" >> "$GITHUB_OUTPUT"
       # Install and purge it, so a broken maintainer script fails here. The
@@ -39,6 +43,7 @@ jobs:
           sudo dpkg -i "${{ steps.build.outputs.deb }}"
           /usr/bin/vibekey --version
           systemctl --global is-enabled vibekeyd.service
+          ! ldd /usr/lib/vibekey/whisper/whisper-server | grep 'not found'
           sudo test ! -e /root/.claude
           sudo dpkg --purge vibekey
           test ! -e /usr/bin/vibekeyd

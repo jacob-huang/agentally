@@ -306,11 +306,20 @@ command = ""
 #   [macros]
 
 # ---------------------------------------------------------------------------
+# Updates: look for a new release on GitHub and offer it. Nothing is
+# installed unless you say so. `vibekey update` does it by hand.
+# ---------------------------------------------------------------------------
+
+[updates]
+check = true
+every_h = 24
+
+# ---------------------------------------------------------------------------
 # Per-application profiles: bindings that apply while a matching application
 # has the focus, laid over [bindings] (gestures a profile leaves out keep
 # their usual binding). `match` lists application ids or window classes, any
 # case, ".desktop" optional; the first profile by name that matches wins.
-# Needs the GNOME Shell extension (packaging/gnome-shell/install.sh) or
+# Needs the GNOME Shell extension (`vibekey setup`) or
 # `vibekey focus <app>`; macOS needs nothing extra and matches bundle ids such
 # as com.google.Chrome. `vibekey status` shows the focused app's names.
 # Example:

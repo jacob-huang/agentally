@@ -68,6 +68,8 @@ pub struct Hub {
     deliver_override: Mutex<Option<DeliverMode>>,
     /// `vibekey keys --refresh`: re-read the key table on the next loop.
     pub keys_refresh: std::sync::atomic::AtomicBool,
+    /// A newer release, if the last check found one.
+    update: Mutex<Option<String>>,
 }
 
 impl Hub {
@@ -79,6 +81,7 @@ impl Hub {
             config: Mutex::new(Configs::new(config)),
             deliver_override: Mutex::new(None),
             keys_refresh: Default::default(),
+            update: Mutex::default(),
         }
     }
 
@@ -162,6 +165,14 @@ impl Hub {
         rx
     }
 
+    /// True if this is news.
+    pub fn set_update(&self, version: Option<String>) -> bool {
+        let mut u = self.update.lock().unwrap();
+        let changed = *u != version;
+        *u = version;
+        changed
+    }
+
     pub fn set_status(&self, status: Status) {
         *self.status.lock().unwrap() = status;
     }
@@ -176,6 +187,7 @@ impl Hub {
         drop(r);
         s.voice_deliver = Some(self.deliver_mode().name().into());
         s.voice_deliver_switched = self.deliver_override.lock().unwrap().is_some();
+        s.update = self.update.lock().unwrap().clone();
         {
             let c = self.config.lock().unwrap();
             s.focus_app = c.app.clone();

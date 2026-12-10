@@ -4,7 +4,7 @@ Documentation=https://github.com/jacob-huang/vibekey
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/vibekeyd
+ExecStart=/usr/bin/vibekeyd
 Restart=on-failure
 RestartSec=2
 # SIGTERM makes vibekeyd hand the keys back to the firmware before exiting.

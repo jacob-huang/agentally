@@ -122,21 +122,29 @@ pub fn uninstall(settings: &mut Value) -> usize {
 
 /// Read, edit and write the settings file, keeping a timestamped backup.
 pub fn edit_settings(path: &Path, f: impl FnOnce(&mut Value) -> Result<usize, String>) -> Result<(usize, Option<PathBuf>), String> {
-    let (mut value, backup) = match fs::read_to_string(path) {
-        Ok(text) => {
-            let v: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (mut value, old) = match fs::read_to_string(path) {
+        Ok(text) => (serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?, Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (json!({}), None),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let before = value.clone();
+    let n = f(&mut value)?;
+    // Set up again (an update): leave the file alone.
+    if old.is_some() && value == before {
+        return Ok((n, None));
+    }
+    let backup = match old {
+        Some(text) => {
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
             let b = path.with_extension(format!("json.vibekey-backup-{stamp}"));
             fs::write(&b, &text).map_err(|e| format!("backup {}: {e}", b.display()))?;
-            (v, Some(b))
+            Some(b)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (json!({}), None),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
+        None => None,
     };
-    let n = f(&mut value)?;
     let mut text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
     text.push('\n');
     if let Some(dir) = path.parent() {
@@ -152,6 +160,21 @@ pub fn edit_settings(path: &Path, f: impl FnOnce(&mut Value) -> Result<usize, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installing_twice_leaves_the_file_and_makes_one_backup() {
+        let dir = std::env::temp_dir().join(format!("vibekey-hooks-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, r#"{"model":"x"}"#).unwrap();
+        let exe = Path::new("/usr/bin/vibekey");
+        let first = edit_settings(&path, |v| install(v, exe)).unwrap();
+        assert_eq!(fs::read_to_string(first.1.unwrap()).unwrap(), r#"{"model":"x"}"#);
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(edit_settings(&path, |v| install(v, exe)).unwrap(), (first.0, None));
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn install_keeps_other_hooks_and_uninstall_restores() {

@@ -21,4 +21,5 @@ pub mod keyboard;
 pub mod grab;
 pub mod native;
 pub mod orca;
+pub mod updates;
 pub mod voice;

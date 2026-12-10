@@ -1,6 +1,7 @@
 //! `vibekey`: command-line client for `vibekeyd`.
 
 mod hooks;
+mod update;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -85,6 +86,31 @@ enum Cmd {
     Hooks {
         #[command(subcommand)]
         action: HooksAction,
+    },
+    /// Set vibekey up for your user: speech-to-text, Claude Code hooks, the
+    /// GNOME extension. Safe to run again.
+    Setup {
+        /// Skip parts with --no-voice, --no-hooks or --no-gnome; pick another
+        /// whisper model with --model NAME (default small.en).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Check an installed vibekey: services, keypad, key actions, voice.
+    Check,
+    /// Install the latest release, after asking.
+    Update {
+        /// Only say whether there is a newer release.
+        #[arg(long)]
+        check: bool,
+        /// With --check: print JSON.
+        #[arg(long, requires = "check")]
+        json: bool,
+        /// Do not ask.
+        #[arg(long, short)]
+        yes: bool,
+        /// Report the result as a desktop notification.
+        #[arg(long, hide = true)]
+        notify: bool,
     },
     /// Config file: bindings, gestures, LED patterns, hook mapping, timings.
     Config {
@@ -290,6 +316,10 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 }
             }
         }
+        Cmd::Setup { args } => return update::script("setup.sh", &args),
+        Cmd::Check => return update::script("check.sh", &[]),
+        Cmd::Update { check: true, json, .. } => return update::check(json),
+        Cmd::Update { yes, notify, .. } => return update::update(yes, notify),
         Cmd::Ping => {
             let (s, mut r) = connect(path, &Request::Ping)?;
             s.set_read_timeout(Some(Duration::from_secs(2))).ok();
@@ -387,13 +417,41 @@ fn mode_name(m: Option<Mode>) -> &'static str {
 
 fn print_status(s: &Status) {
     println!("daemon            {}", s.daemon);
-    if !s.connected {
+    if let Some(v) = &s.update {
+        println!("update            {v} is available; install it with `vibekey update`");
+    }
+    if s.connected {
+        print_device(s);
+    } else {
         match &s.conflict {
             Some(c) => println!("receiver          not used: {c}"),
             None => println!("receiver          not connected"),
         }
-        return;
     }
+    if let Some(a) = s.agent_state {
+        println!("agent state       {} ({} sessions)", a.name(), s.sessions);
+    }
+    match (&s.config_path, &s.config_error) {
+        (_, Some(e)) => println!("config            ERROR, previous config in effect: {e}"),
+        (Some(p), None) if std::path::Path::new(p).exists() => println!("config            {p}"),
+        _ => println!("config            built-in defaults"),
+    }
+    if let Some(e) = &s.injection_error {
+        println!("key actions       {e}");
+    }
+    if let Some(d) = &s.voice_deliver {
+        println!("voice delivery    {d}{}", if s.voice_deliver_switched { " (switched at runtime)" } else { "" });
+    }
+    if s.focus_app.is_some() || s.profile.is_some() {
+        println!("{}", profile_line(s));
+    }
+    if let Some(e) = &s.voice_error {
+        println!("voice input       last attempt failed: {e}");
+    }
+    println!("subscribers       {}", s.subscribers);
+}
+
+fn print_device(s: &Status) {
     let or = |v: &Option<String>| v.clone().unwrap_or_else(|| "?".into());
     println!("receiver          connected, serial {}, firmware {}", or(&s.serial), or(&s.receiver_firmware));
     let untested = match s.key_unit_firmware.as_deref() {
@@ -411,9 +469,6 @@ fn print_status(s: &Status) {
     }
     if let Some(ms) = s.last_input_ms_ago {
         println!("last input        {:.1} s ago", ms as f64 / 1000.0);
-    }
-    if let Some(a) = s.agent_state {
-        println!("agent state       {} ({} sessions)", a.name(), s.sessions);
     }
     if let Some(l) = s.lights {
         let name = |k: u8| match k {
@@ -435,29 +490,11 @@ fn print_status(s: &Status) {
             }
         );
     }
-    match (&s.config_path, &s.config_error) {
-        (_, Some(e)) => println!("config            ERROR, previous config in effect: {e}"),
-        (Some(p), None) if std::path::Path::new(p).exists() => println!("config            {p}"),
-        _ => println!("config            built-in defaults"),
-    }
-    if let Some(e) = &s.injection_error {
-        println!("key actions       {e}");
-    }
     match (&s.input_grab_error, s.input_grabbed) {
         (_, true) => println!("input devices     held (wake presses do not reach the desktop)"),
         (Some(e), false) => println!("input devices     not held: {e}"),
         _ => {}
     }
-    if let Some(d) = &s.voice_deliver {
-        println!("voice delivery    {d}{}", if s.voice_deliver_switched { " (switched at runtime)" } else { "" });
-    }
-    if s.focus_app.is_some() || s.profile.is_some() {
-        println!("{}", profile_line(s));
-    }
-    if let Some(e) = &s.voice_error {
-        println!("voice input       last attempt failed: {e}");
-    }
-    println!("subscribers       {}", s.subscribers);
 }
 
 fn config_cmd(action: ConfigAction) -> Result<(), String> {

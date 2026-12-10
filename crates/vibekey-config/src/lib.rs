@@ -112,6 +112,12 @@ pub struct Orca {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct Updates {
+    /// Look for a new release this often; `None` = never.
+    pub check: Option<Duration>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Device {
     pub idle_handoff: Option<Duration>,
     pub drive_lights: bool,
@@ -221,6 +227,7 @@ pub struct Config {
     pub device: Device,
     pub voice: Voice,
     pub orca: Orca,
+    pub updates: Updates,
     hooks: HashMap<String, HashMap<String, HookOutcome>>,
 }
 
@@ -384,6 +391,7 @@ struct Raw {
     device: RawDevice,
     voice: RawVoice,
     orca: RawOrca,
+    updates: RawUpdates,
     hooks: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     macros: BTreeMap<String, Value>,
@@ -456,6 +464,13 @@ struct RawLights {
 
 fn yes() -> bool {
     true
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawUpdates {
+    check: bool,
+    every_h: u64,
 }
 
 #[derive(Deserialize)]
@@ -598,6 +613,7 @@ fn validate(t: Table) -> Result<Config, String> {
             cli: Some(raw.orca.cli.trim().to_owned()).filter(|c| !c.is_empty()).or_else(|| voice.orca_cli.clone()),
             select: secs(raw.orca.select_s.max(1)),
         },
+        updates: Updates { check: raw.updates.check.then(|| secs(raw.updates.every_h.clamp(1, 24 * 365) * 3600)) },
         voice,
         hooks,
     })
