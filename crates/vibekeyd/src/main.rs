@@ -71,6 +71,8 @@ fn main() -> ExitCode {
         thread::spawn(move || server::serve(listener, hub));
     }
     vibekeyd::orca::spawn(hub.clone());
+    #[cfg(target_os = "macos")]
+    vibekeyd::focus_macos::spawn(hub.clone());
 
     let cfg = Config {
         heartbeat_interval: Duration::from_millis(args.heartbeat_ms.max(100)),

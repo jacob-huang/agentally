@@ -10,6 +10,8 @@ pub mod server;
 pub mod sessions;
 #[cfg(target_os = "macos")]
 pub mod audioqueue;
+#[cfg(target_os = "macos")]
+pub mod focus_macos;
 #[cfg_attr(target_os = "macos", path = "cgevent.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "uinput.rs")]
 pub mod keyboard;

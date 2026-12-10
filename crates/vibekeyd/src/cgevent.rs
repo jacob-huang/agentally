@@ -17,7 +17,7 @@ use vibekey_config::keys::{KEY_LEFTALT, KEY_LEFTCTRL, KEY_LEFTMETA, KEY_LEFTSHIF
 pub const OPEN_HINT: &str = "cannot post key events";
 pub const PERMISSION_HINT: &str = "allow Vibekey in System Settings > Privacy & Security > Accessibility";
 
-type Ref = *mut c_void;
+type Ref = *const c_void;
 
 const SOURCE_HID_STATE: i32 = 1;
 const TAP_HID: u32 = 0;
