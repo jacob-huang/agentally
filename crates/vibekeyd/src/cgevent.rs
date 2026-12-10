@@ -15,7 +15,7 @@ use vibekey_config::keys::{KEY_LEFTALT, KEY_LEFTCTRL, KEY_LEFTMETA, KEY_LEFTSHIF
 
 /// Shown when key actions cannot run.
 pub const OPEN_HINT: &str = "cannot post key events";
-pub const PERMISSION_HINT: &str = "allow Vibekey in System Settings > Privacy & Security > Accessibility";
+pub const PERMISSION_HINT: &str = "in System Settings > Privacy & Security, allow Vibekey under Accessibility (macOS 27: Device Control and Data Access)";
 
 type Ref = *const c_void;
 
@@ -27,8 +27,8 @@ const FLAG_SHIFT: u64 = 0x2_0000;
 const FLAG_CONTROL: u64 = 0x4_0000;
 const FLAG_OPTION: u64 = 0x8_0000;
 const FLAG_COMMAND: u64 = 0x10_0000;
-/// Flags the system sets for arrows and function keys; kept as they are.
-const FLAGS_KEY_OWN: u64 = 0x20_0000 | 0x80_0000;
+const FLAG_KEYPAD: u64 = 0x20_0000;
+const FLAG_FN: u64 = 0x80_0000;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
@@ -37,9 +37,9 @@ extern "C" {
     fn CGEventSourceCreate(state: i32) -> Ref;
     fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Ref;
     fn CGEventCreateScrollWheelEvent2(source: Ref, unit: u32, count: u32, w1: i32, w2: i32, w3: i32) -> Ref;
-    fn CGEventGetFlags(event: Ref) -> u64;
     fn CGEventSetFlags(event: Ref, flags: u64);
     fn CGEventPost(tap: u32, event: Ref);
+    fn AXIsProcessTrusted() -> bool;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -108,6 +108,19 @@ fn mac_key(code: u16) -> Option<u16> {
     })
 }
 
+/// Flags a Mac keyboard sends with the key itself: arrows and the other
+/// navigation and function keys carry Fn. Set for exactly those keys; a
+/// letter with a stray Fn is a system shortcut (Fn+E opens the emoji panel),
+/// so nothing is taken over from the system's current state.
+fn own_flags(mac: u16) -> u64 {
+    match mac {
+        123..=126 => FLAG_FN | FLAG_KEYPAD,
+        114..=117 | 119 | 121 => FLAG_FN, // Help, Home, Page Up, Delete, End, Page Down
+        64 | 79 | 80 | 90 | 96..=101 | 103 | 105..=107 | 109 | 111 | 113 | 118 | 120 | 122 => FLAG_FN, // F1..F20
+        _ => 0,
+    }
+}
+
 fn modifier_flag(code: u16) -> u64 {
     match code {
         KEY_LEFTSHIFT => FLAG_SHIFT,
@@ -123,7 +136,9 @@ impl Keyboard {
         static ASKED: AtomicBool = AtomicBool::new(false);
         // SAFETY: plain C calls without arguments or with a constant.
         unsafe {
-            if !CGPreflightPostEventAccess() {
+            // The first answers from a cache filled when the process started,
+            // the second follows a permission granted while it runs.
+            if !CGPreflightPostEventAccess() && !AXIsProcessTrusted() {
                 if !ASKED.swap(true, Ordering::Relaxed) {
                     CGRequestPostEventAccess();
                 }
@@ -157,7 +172,7 @@ impl Keyboard {
             if ev.is_null() {
                 return Err(io::Error::other("CGEventCreateKeyboardEvent failed"));
             }
-            CGEventSetFlags(ev, (CGEventGetFlags(ev) & FLAGS_KEY_OWN) | self.flags);
+            CGEventSetFlags(ev, own_flags(key) | self.flags);
             CGEventPost(TAP_HID, ev);
             CFRelease(ev);
         }
@@ -229,14 +244,31 @@ impl Drop for Keyboard {
 
 #[cfg(test)]
 mod tests {
-    use super::mac_key;
-    use vibekey_config::keys::{char_key, key_code};
+    use super::{mac_key, own_flags, FLAG_FN, FLAG_KEYPAD};
+    use vibekey_config::keys::{char_key, key_code, parse_combo};
 
     #[test]
     fn everything_typeable_has_a_mac_key() {
         for c in (' '..='~').chain(['\n', '\t']) {
             let (code, _) = char_key(c).unwrap_or_else(|| panic!("{c:?} has no key"));
             assert!(mac_key(code).is_some(), "{c:?} (evdev {code})");
+        }
+    }
+
+    #[test]
+    fn only_navigation_and_function_keys_carry_fn() {
+        for c in (' '..='~').chain(['\n', '\t']) {
+            assert_eq!(own_flags(mac_key(char_key(c).unwrap().0).unwrap()), 0, "{c:?}");
+        }
+        for name in ["Escape", "Return", "Backspace", "ctrl", "shift", "alt", "super"] {
+            assert_eq!(own_flags(mac_key(parse_combo(name).unwrap().key).unwrap()), 0, "{name}");
+        }
+        let nav = ["Home", "End", "PageUp", "PageDown", "Delete"].map(str::to_owned);
+        for name in nav.into_iter().chain((1..=20).map(|n| format!("F{n}"))) {
+            assert_eq!(own_flags(mac_key(key_code(&name).unwrap()).unwrap()), FLAG_FN, "{name}");
+        }
+        for name in ["Up", "Down", "Left", "Right"] {
+            assert_eq!(own_flags(mac_key(key_code(name).unwrap()).unwrap()), FLAG_FN | FLAG_KEYPAD, "{name}");
         }
     }
 
