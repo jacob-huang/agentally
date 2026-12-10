@@ -80,7 +80,7 @@ main() {
         gh=
         if ! curl -fsS -m 20 -o /dev/null "https://api.github.com/repos/$repo" 2>/dev/null; then
             find_gh || die "the repository is private: install the GitHub CLI (Ubuntu: sudo apt install gh), run 'gh auth login', then try again"
-            "$gh" api "repos/$repo" >/dev/null 2>&1 || die "no access to $repo: run '$gh auth login', then try again"
+            "$gh" api "repos/$repo" >/dev/null 2>&1 || die "no access to $repo: run '$gh auth login', then try again (on a Mac, in a terminal on its own desktop: over SSH the login is locked away)"
         fi
         if [ -z "$version" ]; then
             path="repos/$repo/releases/latest"
@@ -106,7 +106,7 @@ main() {
         rule=/etc/udev/rules.d/70-vibekey.rules
         echo "installing the package (asks for your password)"
         # A rule from the old script install would override the package's.
-        sudo -A sh -c "apt-get install -y --reinstall --allow-downgrades '$tmp'/vibekey_*.deb \
+        sudo sh -c "apt-get install -qq -o Dpkg::Use-Pty=0 --reinstall --allow-downgrades '$tmp'/vibekey_*.deb \
             && if [ -f $rule ]; then rm $rule && udevadm control --reload-rules; fi"
         vibekey=/usr/bin/vibekey
     fi

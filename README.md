@@ -56,8 +56,9 @@ they apply, downloads a speech model (about 490 MB) and runs the checks.
 Running it again is safe.
 
 - **GitHub CLI.** The repository is private, so downloads use `gh`
-  (`sudo -A apt install gh`, or `brew install gh`), logged in once with
-  `gh auth login`.
+  (`sudo apt install gh`, or `brew install gh`), logged in once with
+  `gh auth login`. On a Mac use a terminal on its own desktop: over SSH, `gh`
+  cannot read its login.
 - **Options** go after `sh -s --`: `--no-voice`, `--no-hooks`, `--no-gnome`,
   `--model base.en`, `--version 0.2.0`.
 - **Ulanzi Studio** and vibekey want the same receiver: quit Studio first.
@@ -79,7 +80,7 @@ vibekey starts, vibekey asks you to quit it and carries on once it has closed.
 
 Download `vibekey_<version>_amd64.deb` from the releases, then:
 
-    sudo -A apt install ./vibekey_*.deb
+    sudo apt install ./vibekey_*.deb
     vibekey setup          # voice input, Claude Code hooks, GNOME extension, checks
 
 The daemon runs right after the first command; the second is optional and takes
@@ -97,7 +98,7 @@ off, set `check = false` under `[updates]` in the config.
     ./install.sh --build         # in a checkout; needs Rust, git, cmake, a C++ compiler
 
     vibekey hooks uninstall      # first, on both systems
-    sudo -A apt purge vibekey       # Linux
+    sudo apt purge vibekey       # Linux
     launchctl bootout gui/$(id -u)/io.github.jacob-huang.vibekey            # macOS
     launchctl bootout gui/$(id -u)/io.github.jacob-huang.vibekey-whisper
     rm -r ~/Applications/Vibekey.app ~/.local/bin/vibekey ~/Library/LaunchAgents/io.github.jacob-huang.vibekey*

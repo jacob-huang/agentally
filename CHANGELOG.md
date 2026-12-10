@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.1
+
+- The Linux installer works without a graphical password helper.
+- It no longer prints apt's list of unrelated packages.
+- Clearer message when the GitHub CLI cannot read its login (a Mac over SSH).
+
 ## 0.2.0
 
 - One-line install on Ubuntu/Debian and macOS, with nothing to compile.

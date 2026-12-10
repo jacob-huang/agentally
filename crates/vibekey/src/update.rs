@@ -93,7 +93,7 @@ fn latest() -> Result<Release, String> {
     };
     match output(Command::new(&gh).args(["api", &path])) {
         Ok(json) => parse_release(&json, true),
-        Err(e) => Err(format!("cannot read the releases ({e}); is `gh` logged in? Try `gh auth login`")),
+        Err(e) => Err(format!("cannot read the releases ({e}); is `gh` logged in? Try `gh auth login` (on a Mac, not over SSH: the login is locked away there)")),
     }
 }
 
@@ -257,7 +257,7 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 /// restarts the running daemons itself.
 fn install_deb(deb: &Path) -> Result<(), String> {
     let mut cmd = Command::new(if std::io::stdin().is_terminal() { "sudo" } else { "pkexec" });
-    cmd.args(["/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "/usr/bin/apt-get", "install", "-y"]).arg(deb);
+    cmd.args(["/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "/usr/bin/apt-get", "install", "-qq", "-o", "Dpkg::Use-Pty=0"]).arg(deb);
     let name = cmd.get_program().to_string_lossy().into_owned();
     let status = cmd.status().map_err(|e| format!("cannot run {name}: {e}"))?;
     match status.code() {

@@ -20,6 +20,8 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: for f in install.sh packaging/*.sh packaging/*/*.sh; do sh -n "$f" || exit 1; done
+      # -A needs a password helper that other machines do not have.
+      - run: "! grep -rnE 'sudo +[-]A' install.sh README.md docs packaging .github"
       - run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
