@@ -377,6 +377,9 @@ pub struct Status {
     pub input_grabbed: bool,
     #[serde(default)]
     pub input_grab_error: Option<String>,
+    /// A newer release of vibekey, if the last check found one.
+    #[serde(default)]
+    pub update: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

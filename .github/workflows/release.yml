@@ -1,0 +1,61 @@
+# Push a tag vX.Y.Z (the version in Cargo.toml) to publish a release. Installed
+# copies find it within a day and offer it to the user.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    # The oldest Ubuntu the package should run on: it needs this libc or newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: tag matches the version
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace --locked
+      - run: packaging/debian/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: target/debian/*.deb
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace --locked
+      - run: packaging/macos/build-app.sh
+      - run: tar -czf "vibekey-${GITHUB_REF_NAME#v}-macos-arm64.tar.gz" -C target/macos Vibekey.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: vibekey-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      # The notes are this version's section of CHANGELOG.md.
+      - run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          grep -q . notes.md
+          gh release create "$GITHUB_REF_NAME" out/* --title "vibekey ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

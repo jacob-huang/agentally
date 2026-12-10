@@ -43,69 +43,70 @@ an M1 Mac mini with macOS 27). Unaffiliated with Ulanzi; see [Licence and notice
 
 Any key press also marks finished turns as seen.
 
-## Install (Linux)
+## Install
 
-Needs Rust (cargo), and for voice input git, cmake and a C++ compiler.
-Either way, quit Ulanzi Studio on the same machine first.
+On Ubuntu/Debian (x86-64) or macOS (Apple silicon), in a terminal on the
+machine's own desktop:
 
-**From a checkout, one step** (asks for your password once, for the udev rule):
+    gh api repos/jacob-huang/vibekey/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
 
-    packaging/linux/setup.sh           # udev rule, daemon + CLI, Claude Code hooks,
-                                       # GNOME extension, local speech-to-text, checks
+This installs the latest release with everything in it (nothing is compiled),
+starts it at login, adds the Claude Code hooks and the GNOME extension where
+they apply, downloads a speech model (about 490 MB) and runs the checks.
+Running it again is safe.
 
-`--no-voice`, `--no-hooks` and `--no-gnome` skip those parts; running it again
-updates everything. After a first install of the GNOME extension, log out and
-back in once.
+- **GitHub CLI.** The repository is private, so downloads use `gh`
+  (`sudo -A apt install gh`, or `brew install gh`), logged in once with
+  `gh auth login`.
+- **Options** go after `sh -s --`: `--no-voice`, `--no-hooks`, `--no-gnome`,
+  `--model base.en`, `--version 0.2.0`.
+- **Ulanzi Studio** and vibekey want the same receiver: quit Studio first.
 
-**As a Debian/Ubuntu package:**
+**Linux** asks for your password once, for the package. After the first
+install on GNOME, log out and back in to start the extension.
 
-    packaging/debian/build-deb.sh      # -> target/debian/vibekey_<version>_<arch>.deb
-                                       # (or download vibekey-deb from a CI run)
-    sudo apt install ./target/debian/vibekey_*.deb
-    systemctl --user daemon-reload && systemctl --user start vibekeyd
-    /usr/share/vibekey/whisper-setup.sh   # optional: local speech-to-text
-    vibekey hooks install                 # optional: Claude Code hooks → LEDs
-    /usr/share/vibekey/check.sh
-
-The package enables the daemon for every user at login and ships the GNOME
-extension system-wide. Don't mix it with a `setup.sh` install: the per-user
-service from `setup.sh` takes precedence over the package's.
-
-**By hand:** `packaging/linux/install.sh` builds and installs the daemon; the
-udev rule steps are at the top of that script.
-
-The udev rule gives your desktop session access to the receiver, its input
-devices and `/dev/uinput`. Ulanzi Studio and vibekey fight over the device,
-hence quitting Studio first. `vibekey config init` writes the commented
-defaults to `~/.config/vibekey/config.toml`.
-
-## Install (macOS)
-
-Needs the Xcode command line tools (`xcode-select --install`) and Rust (cargo).
-
-    packaging/macos/install.sh         # ~/Applications/Vibekey.app, login agent,
-                                       # ~/.local/bin/vibekey, Claude Code hooks
-    packaging/macos/whisper-setup.sh   # optional: local speech-to-text (Metal)
-    packaging/macos/check.sh
-
-Run it in a terminal on the Mac's own desktop. macOS asks for two permissions,
-both for Vibekey:
+**macOS** asks for two permissions, both for Vibekey:
 
 - **Accessibility**, called **Device Control and Data Access** in macOS 27
   (System Settings > Privacy & Security): key actions and typed dictation.
 - **Microphone**, at the first dictation.
 
-Running the installer again updates everything; the app is signed with a
-certificate made on your Mac, so the permissions survive updates. The log is
-`~/Library/Logs/vibekey/vibekeyd.log`.
+The app is signed with a certificate made on your Mac, so the permissions
+survive updates. Studio can stay installed, but not running: if it is open when
+vibekey starts, vibekey asks you to quit it and carries on once it has closed.
 
-Ulanzi Studio can stay installed, but not running: if it is open when vibekey
-starts, vibekey asks you to quit it and carries on once it has closed. Studio
-opened later finds the keypad in use.
+### The .deb by itself
+
+Download `vibekey_<version>_amd64.deb` from the releases, then:
+
+    sudo -A apt install ./vibekey_*.deb
+    vibekey setup          # voice input, Claude Code hooks, GNOME extension, checks
+
+The daemon runs right after the first command; the second is optional and takes
+the same options as above.
+
+### Updates
+
+vibekey looks for a new release once a day and asks: Install, Later (tomorrow)
+or Skip this version. Nothing is installed unless you choose Install; on Linux
+it then asks for your password. By hand: `vibekey update`. To turn the check
+off, set `check = false` under `[updates]` in the config.
+
+### From source, and removal
+
+    ./install.sh --build         # in a checkout; needs Rust, git, cmake, a C++ compiler
+
+    vibekey hooks uninstall      # first, on both systems
+    sudo -A apt purge vibekey       # Linux
+    launchctl bootout gui/$(id -u)/io.github.jacob-huang.vibekey            # macOS
+    launchctl bootout gui/$(id -u)/io.github.jacob-huang.vibekey-whisper
+    rm -r ~/Applications/Vibekey.app ~/.local/bin/vibekey ~/Library/LaunchAgents/io.github.jacob-huang.vibekey*
+
+Speech models stay in `~/.local/share/vibekey`, settings in `~/.config/vibekey`.
 
 ## Everyday use
 
-Everyday commands: `vibekey status`, `vibekey monitor` (live events),
+Everyday commands: `vibekey status`, `vibekey check`, `vibekey monitor` (live events),
 `vibekey sessions`, `vibekey keys`, `vibekey voice deliver [type|orca]`.
 
 ## Documentation
@@ -129,8 +130,8 @@ Everyday commands: `vibekey status`, `vibekey monitor` (live events),
 | `crates/vibekey` | CLI client: `status`, `monitor`, `sessions`, `keys`, `voice`, `hooks`, `config` and more (`vibekey --help`) |
 | `tools/` | Python capture and test tools used for protocol discovery |
 | `fixtures/` | Decrypted captures from our unit, replayed by the tests |
-| `packaging/linux/` | udev rule, systemd user units, install and check scripts, local whisper.cpp setup |
-| `packaging/macos/` | App bundle and signing, login agent, install and check scripts, local whisper.cpp setup |
+| `install.sh` | The one-line installer |
+| `packaging/` | `.deb` and `Vibekey.app` builds, the speech-to-text server build, services, `vibekey setup` and `vibekey check` |
 
 ## Socket protocol
 

@@ -28,15 +28,12 @@ vibekey records and types; a speech-to-text service turns the audio into
 text. The default is a local [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
 server, so audio never leaves the machine:
 
-    sudo apt install git cmake g++             # build tools, once
-    packaging/linux/whisper-setup.sh           # or: whisper-setup.sh base.en
+    vibekey setup                       # or: vibekey setup --model base.en
 
-On macOS: `packaging/macos/whisper-setup.sh`, which uses the GPU and needs
-only the Xcode command line tools.
-
-The script builds whisper.cpp under `~/.local/src/whisper.cpp`, downloads the
-model to `~/.local/share/vibekey/models/` and starts the systemd user service
-`vibekey-whisper` (on macOS a login agent), which listens on `127.0.0.1:8178`. vibekeyd itself needs
+The server is part of the package (on macOS it uses the GPU). Setup downloads
+the model to `~/.local/share/vibekey/models/` and starts the user service
+`vibekey-whisper` (on macOS a login agent), which listens on
+`127.0.0.1:8178`. vibekeyd itself needs
 no restart; it talks to whatever answers at `voice.stt.url`.
 
 | Model | Size | 11 s clip on a Ryzen 7 255, 8 threads | Notes |
@@ -45,7 +42,7 @@ no restart; it talks to whatever answers at `voice.stt.url`.
 | `small.en` | 466 MB | 1.8 s with model load, 1.2 s from the running server | Default; about 730 MB resident |
 
 Other models (`medium.en`, `large-v3-turbo`, multilingual ones without `.en`)
-work the same way: `whisper-setup.sh large-v3-turbo`, and set
+work the same way: `vibekey setup --model large-v3-turbo`, and set
 `voice.language` if you do not speak English.
 
 ### Other services
@@ -152,7 +149,7 @@ Journal lines for one dictation:
 Test the service alone:
 
     curl -s http://127.0.0.1:8178/v1/audio/transcriptions \
-      -F file=@$HOME/.local/src/whisper.cpp/samples/jfk.wav -F model=whisper-1
+      -F file=@some-recording.wav -F model=whisper-1
 
 | Symptom | Cause |
 | --- | --- |

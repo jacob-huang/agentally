@@ -235,7 +235,7 @@ and where the text goes. Setup and troubleshooting are in
 | `voice.submit` | false | Press Return after typing |
 | `[voice.replace]` | empty | Fixes applied to every transcript: `"vibe key d" = "vibekeyd"`. Whole words or phrases, any letter case, longest first. Matches the transcript as written, so copy the wrong words from a real transcript (`journalctl --user -u vibekeyd` does not log text; check what landed) |
 | `voice.stt.backend` | `"http"` | `"http"` (OpenAI-compatible) or `"command"` |
-| `voice.stt.url` | `http://127.0.0.1:8178/v1/audio/transcriptions` | Endpoint; the default is the local whisper.cpp server from `whisper-setup.sh` in `packaging/linux/` or `packaging/macos/` |
+| `voice.stt.url` | `http://127.0.0.1:8178/v1/audio/transcriptions` | Endpoint; the default is the local whisper.cpp server that `vibekey setup` starts |
 | `voice.stt.model` | `"whisper-1"` | Sent as the `model` field |
 | `voice.stt.api_key_env` | `""` | Environment variable holding a bearer token |
 | `voice.stt.command` | `""` | With `backend = "command"`: `sh -c`, WAV path in `VIBEKEY_WAV`, transcript on stdout |
@@ -270,6 +270,17 @@ with `orca_next`. `vibekey sessions` lists polled agents as `orca/…`.
 When Orca is not running the poll fails; vibekeyd logs it once and tries
 again every 30 s.
 
+## Updates
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `updates.check` | true | Look for a new release on GitHub and ask whether to install it |
+| `updates.every_h` | 24 | Hours between looks; the first is a minute after vibekeyd starts |
+
+You are asked at most once a day, and not again about a version you skip.
+Nothing is installed without your answer. `vibekey status` shows a waiting
+update, `vibekey update` installs it.
+
 ## Per-application profiles
 
 A profile changes some bindings while a given application has the focus:
@@ -292,7 +303,7 @@ A profile changes some bindings while a given application has the focus:
   and a trailing `.desktop` are ignored. Profiles are tried in name order and
   the first match wins. No match: the usual bindings.
 - **Who reports the focus.** On GNOME, the extension in
-  `packaging/gnome-shell/` (install with `packaging/gnome-shell/install.sh`,
+  `packaging/gnome-shell/` (enabled by `vibekey setup`,
   then log out and back in once). It sends the window class, application id
   and sandboxed app id of the focused window, never its title, to
   vibekeyd's socket, and re-sends it every minute so a restarted daemon

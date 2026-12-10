@@ -722,6 +722,7 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         key_table_age_ms: ago(e.key_table_read_at()),
         input_grabbed: controls.grabbed,
         input_grab_error: controls.grab_error.clone(),
+        update: None, // filled in by the hub
         conflict: controls.conflict.clone(),
     });
 }
