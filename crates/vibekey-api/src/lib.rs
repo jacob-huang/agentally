@@ -12,10 +12,16 @@ use std::path::PathBuf;
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// Socket path: `$VIBEKEY_SOCKET`, else `$XDG_RUNTIME_DIR/vibekey/vibekeyd.sock`,
-/// else `<temp dir>/vibekey-<user>/vibekeyd.sock`.
+/// else `<temp dir>/vibekey-<user>/vibekeyd.sock`. On macOS the second choice is
+/// `~/Library/Application Support/vibekey/vibekeyd.sock`: the temp dir differs
+/// between a login agent and programs that set their own `TMPDIR`.
 pub fn socket_path() -> PathBuf {
     if let Some(p) = std::env::var_os("VIBEKEY_SOCKET") {
         return p.into();
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join("Library/Application Support/vibekey/vibekeyd.sock");
     }
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
         return PathBuf::from(dir).join("vibekey").join("vibekeyd.sock");
@@ -313,6 +319,10 @@ pub struct Status {
     /// Receiver (USB dongle) is present and open.
     pub connected: bool,
     pub serial: Option<String>,
+    /// Why the receiver is left alone although it is plugged in (macOS:
+    /// Ulanzi Studio is running).
+    #[serde(default)]
+    pub conflict: Option<String>,
     pub receiver_firmware: Option<String>,
     pub key_unit_firmware: Option<String>,
     /// Key unit reachable over the radio link (receiver's status byte).

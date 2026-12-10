@@ -63,6 +63,8 @@ struct Controls {
     /// Why interface 2 is not grabbed (`None` while grabbed or unknown).
     grab_error: Option<String>,
     grabbed: bool,
+    /// Another program that must close before the receiver is opened.
+    conflict: Option<String>,
 }
 
 impl Controls {
@@ -352,8 +354,25 @@ impl Controls {
     }
 }
 
+/// Best-effort notification through `osascript` (macOS cannot replace the
+/// previous one this way).
+#[cfg(target_os = "macos")]
+fn notify(_last: &Arc<Mutex<Option<u32>>>, body: &str) {
+    let mut cmd = std::process::Command::new("/usr/bin/osascript");
+    // The text is an argument, never part of the script.
+    cmd.args(["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"vibekey\"", "-e", "end run"])
+        .arg(body)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    std::thread::spawn(move || {
+        let _ = cmd.output();
+    });
+}
+
 /// Best-effort desktop notification that replaces the previous one; no
 /// notification daemon just means no popup.
+#[cfg(not(target_os = "macos"))]
 fn notify(last: &Arc<Mutex<Option<u32>>>, body: &str) {
     let mut cmd = std::process::Command::new("notify-send");
     cmd.args(["-a", "vibekey", "-t", "2500", "-e", "-p", "-i", "audio-input-microphone"]);
@@ -399,12 +418,15 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         last_config_check: Instant::now(),
         grab_error: None,
         grabbed: false,
+        conflict: None,
     };
     controls.config_stamp = controls.stamp();
     controls.apply(&hub, &mut engine);
     let mut last_agent: Option<AgentState> = None;
     let mut api: Option<HidApi> = None;
     let mut waiting_logged = false;
+    #[cfg(target_os = "macos")]
+    let mut studio = crate::studio::Guard::default();
     publish_status(&hub, &engine, None, &controls);
 
     while !stop.load(Ordering::Relaxed) {
@@ -425,6 +447,18 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             },
         };
 
+        #[cfg(target_os = "macos")]
+        {
+            let conflict = !vibekey_hid::enumerate(api_ref).is_empty() && crate::studio::is_running();
+            studio.update(conflict);
+            controls.conflict = conflict.then(|| crate::studio::CONFLICT.to_owned());
+            if conflict {
+                controls.reload_if_changed(&hub, &mut engine, Instant::now());
+                publish_status(&hub, &engine, None, &controls);
+                wait(&stop, RETRY);
+                continue;
+            }
+        }
         let mut transport = match Transport::open_first(api_ref) {
             Ok(t) => t,
             Err(e) => {
@@ -688,6 +722,7 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         key_table_age_ms: ago(e.key_table_read_at()),
         input_grabbed: controls.grabbed,
         input_grab_error: controls.grab_error.clone(),
+        conflict: controls.conflict.clone(),
     });
 }
 

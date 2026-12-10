@@ -31,9 +31,12 @@ server, so audio never leaves the machine:
     sudo apt install git cmake g++             # build tools, once
     packaging/linux/whisper-setup.sh           # or: whisper-setup.sh base.en
 
+On macOS: `packaging/macos/whisper-setup.sh`, which uses the GPU and needs
+only the Xcode command line tools.
+
 The script builds whisper.cpp under `~/.local/src/whisper.cpp`, downloads the
 model to `~/.local/share/vibekey/models/` and starts the systemd user service
-`vibekey-whisper`, which listens on `127.0.0.1:8178`. vibekeyd itself needs
+`vibekey-whisper` (on macOS a login agent), which listens on `127.0.0.1:8178`. vibekeyd itself needs
 no restart; it talks to whatever answers at `voice.stt.url`.
 
 | Model | Size | 11 s clip on a Ryzen 7 255, 8 threads | Notes |
@@ -115,7 +118,8 @@ Three levels, the most specific wins:
    `pw-record` on the AU05 microphone straight away (found by name in
    `pw-dump`; `voice.source` overrides). The hold is only recognised after
    `gestures.hold_ms` (500 ms), and starting at key-down keeps the first
-   syllable. If the press turns out to be something else (a tap), the audio is
+   syllable. On macOS vibekeyd records by itself, with the Microphone
+   permission; without it macOS delivers silence. If the press turns out to be something else (a tap), the audio is
    thrown away.
 2. **Hold recognised** (or double-tap): the `listening` LEDs come on.
 3. **Release** (or the second press in hands-free mode): capture continues
@@ -214,7 +218,3 @@ differently wrong in every take, too varied for `[voice.replace]`. For
 dictation full of tool and project names small.en with `voice.prompt`
 wins. It would be used through `[voice.stt] backend = "command"` with
 `parakeet-cli -m … -t 8 -np -f "$VIBEKEY_WAV"`.
-
-## Not done yet
-
-- macOS capture (Phase 5).

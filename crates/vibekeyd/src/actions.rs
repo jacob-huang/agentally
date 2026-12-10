@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use vibekey_api::{Button, Gesture};
 use vibekey_config::{keys, Action, Combo, Step};
 
-use crate::uinput::Keyboard;
+use crate::keyboard::{Keyboard, OPEN_HINT, PERMISSION_HINT};
 
 pub enum Job {
     Run { action: Action, control: Button, gesture: Gesture },
@@ -67,9 +67,7 @@ impl Worker {
                     self.kb = Some(k);
                 }
                 Err(e) => {
-                    let msg = format!(
-                        "key actions disabled: cannot open /dev/uinput ({e}); install packaging/linux/70-vibekey.rules"
-                    );
+                    let msg = format!("key actions disabled: {OPEN_HINT} ({e}); {PERMISSION_HINT}");
                     if self.error.lock().unwrap().as_deref() != Some(&msg) {
                         eprintln!("{msg}");
                     }

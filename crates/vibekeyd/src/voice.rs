@@ -141,9 +141,11 @@ impl Voice {
 // ---------------------------------------------------------------------------
 // Recorder
 
-struct Recording {
-    child: Child,
-    reader: JoinHandle<Vec<u8>>,
+enum Recording {
+    /// `voice.capture`, or pw-record on Linux: raw samples on stdout.
+    Process { child: Child, reader: JoinHandle<Vec<u8>> },
+    #[cfg(target_os = "macos")]
+    Native(crate::audioqueue::Capture),
 }
 
 impl Recording {
@@ -154,6 +156,13 @@ impl Recording {
                 cmd.arg("-c").arg(c);
                 cmd
             }
+            #[cfg(target_os = "macos")]
+            None => {
+                let _ = node;
+                let source = cfg.source.as_deref().unwrap_or("AU05");
+                return crate::audioqueue::Capture::start(source).map(Recording::Native);
+            }
+            #[cfg(not(target_os = "macos"))]
             None => {
                 let target = match &cfg.source {
                     Some(s) => s.clone(),
@@ -181,18 +190,24 @@ impl Recording {
             let _ = out.read_to_end(&mut buf);
             buf
         });
-        Ok(Recording { child, reader })
+        Ok(Recording::Process { child, reader })
     }
 
-    fn finish(mut self) -> Vec<i16> {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let bytes = self.reader.join().unwrap_or_default();
+    fn finish(self) -> Vec<i16> {
+        let (mut child, reader) = match self {
+            Recording::Process { child, reader } => (child, reader),
+            #[cfg(target_os = "macos")]
+            Recording::Native(c) => return c.finish(),
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        let bytes = reader.join().unwrap_or_default();
         bytes.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect()
     }
 }
 
 /// The AU05's PipeWire source node name, from `pw-dump`.
+#[cfg(not(target_os = "macos"))]
 fn find_au05_source() -> Result<String, String> {
     let out = Command::new("pw-dump")
         .stderr(Stdio::null())
@@ -203,6 +218,7 @@ fn find_au05_source() -> Result<String, String> {
     au05_source_in(&v).ok_or_else(|| "AU05 microphone not found in PipeWire (is the receiver plugged in?)".into())
 }
 
+#[cfg(any(test, not(target_os = "macos")))]
 fn au05_source_in(dump: &serde_json::Value) -> Option<String> {
     dump.as_array()?.iter().find_map(|o| {
         let p = o.get("info")?.get("props")?;

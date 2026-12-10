@@ -36,11 +36,11 @@ jobs:
       # Install and purge it, so a broken maintainer script fails here. The
       # scripts run as root and must not touch root's home.
       - run: |
-          sudo -A dpkg -i "${{ steps.build.outputs.deb }}"
+          sudo dpkg -i "${{ steps.build.outputs.deb }}"
           /usr/bin/vibekey --version
           systemctl --global is-enabled vibekeyd.service
-          sudo -A test ! -e /root/.claude
-          sudo -A dpkg --purge vibekey
+          sudo test ! -e /root/.claude
+          sudo dpkg --purge vibekey
           test ! -e /usr/bin/vibekeyd
       - uses: actions/upload-artifact@v4
         with:
