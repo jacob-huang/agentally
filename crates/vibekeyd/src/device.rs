@@ -352,8 +352,25 @@ impl Controls {
     }
 }
 
+/// Best-effort notification through `osascript` (macOS cannot replace the
+/// previous one this way).
+#[cfg(target_os = "macos")]
+fn notify(_last: &Arc<Mutex<Option<u32>>>, body: &str) {
+    let mut cmd = std::process::Command::new("/usr/bin/osascript");
+    // The text is an argument, never part of the script.
+    cmd.args(["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"vibekey\"", "-e", "end run"])
+        .arg(body)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    std::thread::spawn(move || {
+        let _ = cmd.output();
+    });
+}
+
 /// Best-effort desktop notification that replaces the previous one; no
 /// notification daemon just means no popup.
+#[cfg(not(target_os = "macos"))]
 fn notify(last: &Arc<Mutex<Option<u32>>>, body: &str) {
     let mut cmd = std::process::Command::new("notify-send");
     cmd.args(["-a", "vibekey", "-t", "2500", "-e", "-p", "-i", "audio-input-microphone"]);

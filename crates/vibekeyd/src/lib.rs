@@ -8,7 +8,12 @@ pub mod hub;
 pub mod lights;
 pub mod server;
 pub mod sessions;
-pub mod uinput;
+#[cfg(target_os = "macos")]
+pub mod audioqueue;
+#[cfg_attr(target_os = "macos", path = "cgevent.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "uinput.rs")]
+pub mod keyboard;
+#[cfg_attr(target_os = "macos", path = "grab_macos.rs")]
 pub mod grab;
 pub mod native;
 pub mod orca;

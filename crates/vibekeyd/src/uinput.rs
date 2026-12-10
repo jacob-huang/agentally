@@ -62,6 +62,10 @@ fn ioctl(f: &File, req: libc::c_ulong, arg: libc::c_ulong) -> io::Result<()> {
     }
 }
 
+/// Shown when key actions cannot run.
+pub const OPEN_HINT: &str = "cannot open /dev/uinput";
+pub const PERMISSION_HINT: &str = "install packaging/linux/70-vibekey.rules";
+
 impl Keyboard {
     pub fn open(codes: &[u16]) -> io::Result<Keyboard> {
         let file = OpenOptions::new().write(true).open("/dev/uinput")?;

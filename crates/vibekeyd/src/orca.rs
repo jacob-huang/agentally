@@ -172,8 +172,8 @@ pub fn sync(
 }
 
 /// The Orca CLI to run: `orca.cli` (or voice.orca_cli), else the path a hook
-/// reported (`ORCA_CLI_COMMAND`), else the shim the Orca app installs on
-/// Linux. Never `orca` from PATH: on GNOME desktops that is the Orca screen
+/// reported (`ORCA_CLI_COMMAND`), else the one the Orca app installs.
+/// Never `orca` from PATH: on GNOME desktops that is the Orca screen
 /// reader (Debian package `orca`), which `agent list` would start.
 pub fn cli(hub: &Hub) -> Option<String> {
     hub.config()
@@ -184,7 +184,18 @@ pub fn cli(hub: &Hub) -> Option<String> {
         .or_else(shim)
 }
 
+/// The CLI inside the Orca app, if installed.
+#[cfg(target_os = "macos")]
+fn shim() -> Option<String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    ["/Applications".to_owned(), format!("{home}/Applications")]
+        .into_iter()
+        .map(|dir| format!("{dir}/Orca.app/Contents/Resources/bin/orca"))
+        .find(|p| std::path::Path::new(p).is_file())
+}
+
 /// `$XDG_CONFIG_HOME/orca/linux-orca-cli-shim/orca`, if present.
+#[cfg(not(target_os = "macos"))]
 fn shim() -> Option<String> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
