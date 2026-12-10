@@ -250,7 +250,9 @@ writing from Linux):
   and lights all four LEDs solid, key 1 included, so the LED itself works.
   In that mode per-LED effects are stored but ignored: with keys 2, 3 and the
   knob set to off, key 2 then set to breathing, and key 1 set to off, all
-  four stayed solid. Key 1 therefore cannot show a state of its own by any
+  four stayed solid. Repeated one step at a time with the user confirming
+  each, same result. Control back in Active mode: keys 1 and 2 both set to
+  solid and rewritten every 2 s lit key 2 only. Key 1 therefore cannot show a state of its own by any
   command we know, and vibekeyd leaves it alone. Under Studio with Agent Sync
   off, key 1 stayed dark in Active mode, tapped or held, and Studio sent no
   lighting command for the press
