@@ -725,7 +725,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "vibekey"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "clap",
  "serde_json",
@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "vibekey-api"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "vibekey-config"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "toml",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "vibekey-hid"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "hidapi",
  "vibekey-proto",
@@ -760,11 +760,11 @@ dependencies = [
 
 [[package]]
 name = "vibekey-proto"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "vibekeyd"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "clap",
  "libc",

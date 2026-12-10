@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.3
+
+- GNOME extension: setup turned it on in the wrong place when `gsettings`
+  came from Homebrew or Conda. If per-application bindings do not work, run
+  `vibekey setup` once.
+- `vibekey check` reports the GNOME extension.
+
 ## 0.2.2
 
 - Linux: the update question is a dialog. GNOME did not show the buttons of

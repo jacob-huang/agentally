@@ -106,7 +106,7 @@ main() {
         rule=/etc/udev/rules.d/70-vibekey.rules
         echo "installing the package (asks for your password)"
         # A rule from the old script install would override the package's.
-        sudo sh -c "apt-get install -qq -o Dpkg::Use-Pty=0 --reinstall --allow-downgrades '$tmp'/vibekey_*.deb \
+        sudo sh -c "VIBEKEY_INSTALLER=1 apt-get install -qq -o Dpkg::Use-Pty=0 --reinstall --allow-downgrades '$tmp'/vibekey_*.deb \
             && if [ -f $rule ]; then rm $rule && udevadm control --reload-rules; fi"
         vibekey=/usr/bin/vibekey
     fi

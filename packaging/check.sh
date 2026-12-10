@@ -41,6 +41,17 @@ else
     fi
 fi
 
+if [ "$mac" = 0 ] && [ -x /usr/bin/gnome-extensions ] && [ "${XDG_CURRENT_DESKTOP#*GNOME}" != "${XDG_CURRENT_DESKTOP:-}" ]; then
+    uuid=vibekey-focus@vibekey
+    state=$(LC_ALL=C /usr/bin/gnome-extensions info "$uuid" 2>/dev/null | sed -n 's/^ *State: *//p')
+    case "$state" in
+        ACTIVE) pass "GNOME extension (per-application profiles)" ;;
+        "") note "GNOME extension not loaded yet: log out and back in once" ;;
+        ERROR|"OUT OF DATE") fail "GNOME extension: $state (gnome-extensions info $uuid)" ;;
+        *) note "GNOME extension is off, so per-application profiles do nothing; vibekey setup turns it on" ;;
+    esac
+fi
+
 # Give a fresh daemon time to connect, read the key table and poll Orca.
 for _ in 1 2 3 4 5 6 7 8 9 10; do
     "$vibekey" status 2>/dev/null | grep -q "key unit *online" && break

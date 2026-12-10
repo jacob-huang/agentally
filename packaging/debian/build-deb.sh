@@ -97,7 +97,8 @@ if [ "$1" = configure ]; then
     done
     # Quoted, not a here-document: nothing here may be expanded or run (this
     # runs as root).
-    [ -n "$2" ] || echo 'vibekey: run "vibekey setup" as your own user for voice input and Claude Code hooks.'
+    # The one-line installer sets VIBEKEY_INSTALLER and runs the setup itself.
+    [ -n "$2" ] || [ -n "$VIBEKEY_INSTALLER" ] || echo 'vibekey: run "vibekey setup" as your own user for voice input and Claude Code hooks.'
 fi
 SCRIPT
 cat > "$root/DEBIAN/prerm" <<'SCRIPT'

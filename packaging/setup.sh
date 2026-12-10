@@ -69,7 +69,10 @@ if [ "$mac" = 0 ] && [ "$gnome" = 1 ] && command -v gnome-shell >/dev/null; then
     step "GNOME Shell focus extension"
     uuid=vibekey-focus@vibekey
     rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
-    if gnome-extensions enable "$uuid" 2>/dev/null; then
+    # The system's own tools: a gsettings from Homebrew or Conda writes to a
+    # private file that GNOME never reads.
+    gsettings() { env -u GSETTINGS_BACKEND /usr/bin/gsettings "$@"; }
+    if /usr/bin/gnome-extensions enable "$uuid" 2>/dev/null; then
         echo "enabled"
     else
         # GNOME Shell on Wayland only discovers new extensions at login. Mark
