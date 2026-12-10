@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -46,6 +46,9 @@ impl Injector {
     }
 }
 
+/// Wait between attempts to open /dev/uinput.
+const RETRY: Duration = Duration::from_secs(5);
+
 struct Worker {
     kb: Option<Keyboard>,
     error: Arc<Mutex<Option<String>>>,
@@ -55,7 +58,7 @@ struct Worker {
 
 impl Worker {
     fn keyboard(&mut self) -> Option<&mut Keyboard> {
-        if self.kb.is_none() && self.last_attempt.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+        if self.kb.is_none() && self.last_attempt.is_none_or(|t| t.elapsed() >= RETRY) {
             self.last_attempt = Some(Instant::now());
             match Keyboard::open(&keys::all_codes()) {
                 Ok(k) => {
@@ -192,7 +195,22 @@ fn run(rx: Receiver<Job>, error: Arc<Mutex<Option<String>>>) {
     let mut w = Worker { kb: None, error, last_attempt: None, held: HashMap::new() };
     // Open early so the first key press is not delayed by device creation.
     w.keyboard();
-    for job in rx {
+    loop {
+        // After a reboot the daemon can start before logind grants the session
+        // access to /dev/uinput, so keep trying without waiting for a key.
+        let job = if w.kb.is_some() {
+            rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            rx.recv_timeout(RETRY)
+        };
+        let job = match job {
+            Ok(job) => job,
+            Err(RecvTimeoutError::Timeout) => {
+                w.keyboard();
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         match job {
             Job::Run { action, control, gesture } => w.run(action, control, gesture),
             Job::Release(control) => w.release(control),

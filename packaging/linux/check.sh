@@ -55,6 +55,11 @@ if echo "$st" | grep -q "input devices *held"; then
 else
     fail "input devices not held: $(echo "$st" | grep 'input devices' | sed 's/^input devices *//')"
 fi
+if ka=$(echo "$st" | grep -E "^key actions"); then
+    fail "$(echo "$ka" | sed 's/^key actions *//')"
+else
+    pass "key actions ready"
+fi
 
 echo "key table"
 if keys=$(vibekey keys 2>&1); then
