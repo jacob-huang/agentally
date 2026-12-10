@@ -63,7 +63,7 @@ Architecture: ${arch}
 Maintainer: Jacob Huang <10626516+jacob-huang@users.noreply.github.com>
 Installed-Size: ${size}
 Depends: ${deps:?dpkg-shlibdeps failed}, curl
-Recommends: pipewire-bin, libnotify-bin
+Recommends: pipewire-bin, libnotify-bin, zenity
 Suggests: gh, wl-clipboard, gnome-shell
 Section: utils
 Priority: optional

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.2
+
+- Linux: the update question is a dialog. GNOME did not show the buttons of
+  the notification used before.
+
 ## 0.2.1
 
 - The Linux installer works without a graphical password helper.

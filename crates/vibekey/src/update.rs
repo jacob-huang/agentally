@@ -288,7 +288,7 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> Result<TempDir, String> {
-        let out = output(Command::new("mktemp").args(["-d", "-t", "vibekey-update.XXXXXXXX"]))?;
+        let out = output(Command::new("mktemp").arg("-d").arg(std::env::temp_dir().join("vibekey-update.XXXXXXXX")))?;
         let dir = PathBuf::from(String::from_utf8_lossy(&out).trim());
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;

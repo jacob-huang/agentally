@@ -3,7 +3,9 @@
 //! this one (`vibekey update`); this module decides when to ask.
 
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+#[cfg(target_os = "macos")]
+use std::process::Child;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -168,6 +170,7 @@ fn ask_and_install(cli: &PathBuf, version: &str, mut state: State) {
 }
 
 /// Wait for `child`, at most a day.
+#[cfg(target_os = "macos")]
 fn wait_a_day(mut child: Child) -> Option<String> {
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(DAY_MS) {
@@ -191,7 +194,7 @@ fn ask(version: &str) -> Option<Answer> {
     let text = format!("vibekey {version} is available (you have {}).\n\nInstall it now? The keypad pauses for a few seconds.", env!("CARGO_PKG_VERSION"));
     // "Later" is the default: the dialog may appear while you are typing.
     let script = "display dialog (item 1 of argv) with title \"vibekey\" \
-        buttons {\"Skip This Version\", \"Later\", \"Install\"} default button \"Later\" with icon note";
+        buttons {\"Skip this version\", \"Later\", \"Install\"} default button \"Later\" with icon note";
     let child = Command::new("/usr/bin/osascript")
         .args(["-e", "on run argv", "-e", script, "-e", "end run", &text])
         .stdin(Stdio::null())
@@ -200,37 +203,52 @@ fn ask(version: &str) -> Option<Answer> {
         .spawn()
         .ok()?;
     let said = wait_a_day(child)?;
-    Some(match said.as_str() {
-        "button returned:Install" => Answer::Install,
-        "button returned:Skip This Version" => Answer::Skip,
-        _ => Answer::Later,
-    })
+    Some(said.strip_prefix("button returned:").and_then(clicked).unwrap_or(Answer::Later))
 }
 
 #[cfg(not(target_os = "macos"))]
 fn ask(version: &str) -> Option<Answer> {
-    let text = format!("Version {version} is available (you have {}). Install it now?", env!("CARGO_PKG_VERSION"));
-    let title = "vibekey update";
-    // Buttons need notify-send 0.8 (Ubuntu 22.10); it then waits for one.
-    let child = Command::new("notify-send")
-        .args(["-a", "vibekey", "-i", "software-update-available", "--wait"])
-        .args(["--action=install=Install", "--action=later=Later", "--action=skip=Skip this version"])
-        .args([title, &text])
+    // A dialog, not a notification: GNOME folds a notification's buttons away.
+    // Through systemd: vibekeyd may have started before the desktop and not
+    // know its display. A dialog left by a daemon that stopped goes first.
+    const UNIT: &str = "vibekey-ask";
+    let _ = Command::new("systemctl").args(["--user", "stop", UNIT]).stdin(Stdio::null()).stderr(Stdio::null()).status();
+    let text = format!("--text=vibekey {version} is available (you have {}).\n\nInstall it now? The keypad pauses for a few seconds.", env!("CARGO_PKG_VERSION"));
+    let started = Instant::now();
+    let out = Command::new("systemd-run")
+        .args(["--user", "--quiet", "--collect", "--wait", "--pipe"])
+        .arg(format!("--unit={UNIT}"))
+        .args(["zenity", "--question", "--title=vibekey", "--icon=software-update-available", &text])
+        // With --switch there are only these buttons, and zenity prints the
+        // one that was clicked. Its exit code does not tell a click on OK
+        // from some failures, so it is not used.
+        .args(["--switch", "--extra-button=Install", "--extra-button=Later", "--extra-button=Skip this version"])
+        .arg(format!("--timeout={}", DAY_MS / 1000))
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    if let Some(said) = wait_a_day(child) {
-        return Some(match said.as_str() {
-            "install" => Answer::Install,
-            "skip" => Answer::Skip,
-            _ => Answer::Later,
-        });
+        .output();
+    let said = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default();
+    if let Some(a) = clicked(&said) {
+        return Some(a);
     }
+    if started.elapsed() > Duration::from_secs(2) {
+        // Closed, or nobody answered.
+        return Some(Answer::Later);
+    }
+    // No zenity or no display.
     let text = format!("Version {version} is available. To install it, run in a terminal: vibekey update");
-    let _ = Command::new("notify-send").args(["-a", "vibekey", title, &text]).stdin(Stdio::null()).status();
+    let _ = Command::new("notify-send").args(["-a", "vibekey", "vibekey update", &text]).stdin(Stdio::null()).status();
     None
+}
+
+/// Only an exact button name counts as an answer.
+fn clicked(said: &str) -> Option<Answer> {
+    match said {
+        "Install" => Some(Answer::Install),
+        "Later" => Some(Answer::Later),
+        "Skip this version" => Some(Answer::Skip),
+        _ => None,
+    }
 }
 
 /// The update stops this daemon, so it must not run as part of it.
@@ -283,6 +301,14 @@ mod tests {
         let s = State { skip: Some("0.3.0".into()), not_before_ms: 5 };
         assert_eq!(State::parse(&json!({ "skip": s.skip, "not_before_ms": 5 }).to_string()), s);
         assert_eq!(State::parse("{"), State::default());
+    }
+
+    #[test]
+    fn only_a_click_on_install_installs() {
+        assert_eq!(clicked("Install"), Some(Answer::Install));
+        for other in ["", "install", "Install\nLater", "Later", "Skip this version", "cannot open display"] {
+            assert_ne!(clicked(other), Some(Answer::Install), "{other}");
+        }
     }
 
     #[test]
