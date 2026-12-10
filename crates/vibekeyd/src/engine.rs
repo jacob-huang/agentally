@@ -82,6 +82,8 @@ pub struct Engine {
     key_unit_firmware: Option<String>,
     next_heartbeat: Instant,
     next_online_poll: Instant,
+    /// When the receiver was opened; `None` while it is not.
+    connected_at: Option<Instant>,
     next_battery_poll: Instant,
     last_input: Option<Instant>,
     /// Start of the idle window (last input, connect, or resume).
@@ -141,6 +143,7 @@ impl Engine {
             key_unit_firmware: None,
             next_heartbeat: now,
             next_online_poll: now,
+            connected_at: None,
             next_battery_poll: now,
             last_input: None,
             idle_since: now,
@@ -248,6 +251,7 @@ impl Engine {
         let mut out = vec![Action::Send(settings::DONGLE_VERSION_REQUEST.to_vec())];
         out.extend(self.enter_vendor(now));
         self.next_online_poll = now; // poll on the first tick
+        self.connected_at = Some(now);
         out
     }
 
@@ -406,7 +410,7 @@ impl Engine {
         }
         if now >= self.next_online_poll {
             out.push(Action::Send(status::ONLINE_REQUEST.to_vec()));
-            self.next_online_poll = now + self.cfg.online_poll;
+            self.next_online_poll = now + if self.settling(now) { SETTLE_POLL } else { self.cfg.online_poll };
             // A version query sent while the receiver was still settling can
             // go unanswered; retry with the presence poll until we have one.
             if self.receiver_firmware.is_none() {
@@ -576,6 +580,17 @@ impl Engine {
             self.next_online_poll = now;
         }
         out
+    }
+
+    /// Just connected and still missing what the LEDs need. A receiver that
+    /// has just been powered (plugged in, or a KVM switch) leaves the first
+    /// requests unanswered; the normal poll would cost seconds of dark keys.
+    fn settling(&self, now: Instant) -> bool {
+        self.connected_at.is_some_and(|t| now.duration_since(t) < SETTLE_LIMIT)
+            && (self.receiver_firmware.is_none()
+                || self.key_unit_online != Some(true)
+                || self.key_unit_firmware.is_none()
+                || self.lighting.is_none())
     }
 
     /// The original with each LED field that changed while away, if any.
@@ -758,6 +773,10 @@ impl Engine {
     }
 }
 
+/// Presence poll interval while settling, and for how long at most.
+const SETTLE_POLL: Duration = Duration::from_millis(500);
+const SETTLE_LIMIT: Duration = Duration::from_secs(10);
+
 /// `lighting_writes` starts with key 1's work time, so the marker goes out
 /// before any of the pattern. When it is removed it must go last instead: an
 /// unmarked pattern would pass for the user's settings if the receiver is
@@ -818,8 +837,11 @@ mod tests {
         // version query) but does not heartbeat again yet.
         let s = sends(&e.tick(t0 + Duration::from_millis(10)));
         assert_eq!(s, vec![status::ONLINE_REQUEST.to_vec(), settings::DONGLE_VERSION_REQUEST.to_vec()]);
+        let s = sends(&e.tick(t0 + Duration::from_millis(400)));
+        assert!(s.is_empty());
+        // Nothing answered yet, so the presence poll repeats too.
         let s = sends(&e.tick(t0 + Duration::from_millis(810)));
-        assert_eq!(s, vec![status::HEARTBEAT.to_vec()]);
+        assert_eq!(s.iter().filter(|f| f[..] == status::HEARTBEAT[..]).count(), 1);
     }
 
     #[test]
@@ -1248,6 +1270,31 @@ mod tests {
         let last = sends(&a).into_iter().rfind(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).unwrap();
         assert_eq!([last[8], last[13], last[18], last[23]], user.0);
         assert_eq!([last[9], last[14], last[19], last[24]], user.1);
+    }
+
+    #[test]
+    fn polls_quickly_until_a_freshly_powered_receiver_answers() {
+        let (mut e, t0) = engine(None);
+        let polls = |e: &mut Engine, from: u64, to: u64| -> usize {
+            (from..to)
+                .step_by(50)
+                .flat_map(|ms| sends(&e.tick(t0 + Duration::from_millis(ms))))
+                .filter(|f| f[..] == status::ONLINE_REQUEST[..])
+                .count()
+        };
+        e.on_connect(t0);
+        assert_eq!(polls(&mut e, 0, 2000), 4, "every 0.5 s while nothing answers");
+        let t = t0 + Duration::from_millis(2000);
+        e.on_frame(&ONLINE_ON, t);
+        e.on_frame(&FW_TESTED, t);
+        e.on_frame(&LIGHTING, t);
+        e.receiver_firmware = Some("4.6.3".into());
+        assert_eq!(polls(&mut e, 2000, 12_500), 3, "then every 5 s");
+        // A key unit that stays off is not polled quickly forever.
+        let (mut e, _) = engine(None);
+        e.on_connect(t0);
+        polls(&mut e, 0, 10_000);
+        assert!(polls(&mut e, 10_000, 30_000) <= 5);
     }
 
     #[test]
