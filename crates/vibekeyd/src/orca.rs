@@ -76,7 +76,9 @@ pub fn parse_agents(json: &[u8]) -> Result<Vec<Agent>, String> {
         .collect())
 }
 
-/// `tabId:leafId` → terminal handle, from `orca terminal list --json`.
+/// `tabId:leafId` → terminal handle, from `orca terminal list --json`. A
+/// terminal whose tab has not been opened since Orca started has placeholder
+/// ids and gives the real key as `recordedPaneKey`.
 pub fn parse_terminals(json: &[u8]) -> Result<HashMap<String, String>, String> {
     let r = result(json)?;
     let list = r.get("terminals").and_then(Value::as_array).ok_or("reply without terminals")?;
@@ -84,7 +86,11 @@ pub fn parse_terminals(json: &[u8]) -> Result<HashMap<String, String>, String> {
         .iter()
         .filter_map(|t| {
             let s = |k: &str| t.get(k).and_then(Value::as_str);
-            Some((format!("{}:{}", s("tabId")?, s("leafId")?), s("handle")?.to_owned()))
+            let pane = match s("recordedPaneKey") {
+                Some(p) => p.to_owned(),
+                None => format!("{}:{}", s("tabId")?, s("leafId")?),
+            };
+            Some((pane, s("handle")?.to_owned()))
         })
         .collect())
 }
@@ -322,6 +328,19 @@ mod tests {
       {"handle":"term_2","tabId":"tab2","leafId":"leaf2"}]}}"#;
 
     /// Against the running Orca: `cargo test -p vibekeyd live_orca -- --ignored --nocapture`.
+    #[test]
+    fn unopened_tabs_are_found_by_their_recorded_pane() {
+        let t = parse_terminals(
+            br#"{"ok":true,"result":{"terminals":[
+                {"handle":"term_a","tabId":"t1","leafId":"l1"},
+                {"handle":"term_b","orphaned":true,"recordedPaneKey":"t2:l2","tabId":"pty:w::/p@@1","leafId":"pty:w::/p@@1"}
+            ]}}"#,
+        )
+        .unwrap();
+        assert_eq!(t.get("t1:l1").map(String::as_str), Some("term_a"));
+        assert_eq!(t.get("t2:l2").map(String::as_str), Some("term_b"));
+    }
+
     #[test]
     #[ignore]
     fn live_orca() {
