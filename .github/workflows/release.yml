@@ -40,8 +40,28 @@ jobs:
           path: vibekey-*.tar.gz
           if-no-files-found: error
 
+  # Install the package on each macOS version the runners offer: it is signed on
+  # the user's machine, and codesign differs between versions.
+  macos-install:
+    needs: macos
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+      - run: |
+          tar -xzf vibekey-*.tar.gz
+          security list-keychains -d user > before
+          Vibekey.app/Contents/Resources/install-app.sh
+          security list-keychains -d user | diff before -
+          codesign --verify --strict ~/Applications/Vibekey.app
+          test "$(~/.local/bin/vibekey --version)" = "vibekey ${GITHUB_REF_NAME#v}"
+
   publish:
-    needs: [linux, macos]
+    needs: [linux, macos, macos-install]
     runs-on: ubuntu-latest
     permissions:
       contents: write

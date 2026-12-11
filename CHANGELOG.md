@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.4
+
+- macOS 26 and earlier: the installer stopped with "no identity found" while
+  signing the app. Run the installer again; nothing needs cleaning up.
+
 ## 0.2.3
 
 - GNOME extension: setup turned it on in the wrong place when `gsettings`

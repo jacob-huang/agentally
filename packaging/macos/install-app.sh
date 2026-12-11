@@ -41,10 +41,25 @@ if [ ! -f "$sign/sha1" ]; then
 fi
 security unlock-keychain -p "$(cat "$sign/password")" "$kc"
 cert=$(cat "$sign/sha1")
+# Before macOS 27, codesign only finds certificates in keychains on the user's
+# search list, whatever --keychain says. Put ours there while signing.
+searched=$(security list-keychains -d user | sed 's/^ *"//; s/"$//' | grep -vxF "$kc" || true)
+search() (
+    IFS='
+'
+    set -f
+    # shellcheck disable=SC2086 # one keychain per line
+    security list-keychains -d user -s "$@" $searched
+)
+trap search EXIT
+trap 'exit 1' HUP INT TERM
+search "$kc"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.whisper" "$app/Contents/Helpers/whisper-server"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.cli" "$app/Contents/MacOS/vibekey"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id" "$app"
 codesign --verify --strict "$app"
+search
+trap - EXIT HUP INT TERM
 
 # Stop the running programs first; the daemon hands the keys and lights back.
 stop() {
