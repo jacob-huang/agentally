@@ -323,13 +323,22 @@ so far did:
 | 2026-12-10, noticed in the evening | about 10:15 to 15:00 (MacBook Pro undocked) | on the cable, from a charger that is always on (U) |
 | round 2, lights fine | 22:12 to 22:33 | on battery |
 | round 3, lights fine | never | on the cable |
+| round 4, lights fine | 08:40 to 14:21 | on the cable |
 
-Next test: the receiver unplugged for about 5 hours, the cable in, the sleep
-delay at its normal 3600 s. Refuted if the lights work afterwards.
+Round 4 (2026-12-11): receiver unplugged 08:40 to 14:21 (5 h 41 min), the
+key unit on the cable, sleep delay 3600 s. The lights went dark within 90 s of
+the receiver leaving and stayed dark. After the return the knob lit by itself,
+bottom and middle lit on command (checked in pictures), and all read-only
+queries matched the healthy baseline except the battery and the knob's current
+effect. So hours without receiver power on the cable do not cause it, at least
+not every time. Left: the same on battery (the 2026-12-09 case).
 
 Firmware behaviour seen in round 2: when the link is lost the unit breathes the
 knob by itself and goes dark within about a minute, whatever the host had set.
 On the cable it goes dark as well (2026-12-11, dark 90 s after the receiver left).
+
+Camera note: in daylight, bare metal near the knob is as bright as a lit LED;
+judge lights by their amber colour, or by eye in the picture.
 
 History of the 2026-12-10 case, from the ser9max log and the user's account
 (marked U):
