@@ -320,7 +320,7 @@ so far did:
 | Case | Receiver without power | Key unit |
 | --- | --- | --- |
 | 2026-12-09, noticed in the morning | 23:25 to 09:04 (USB hub off) | on battery |
-| 2026-12-10, noticed in the evening | about 10:15 to 15:00 (MacBook Pro undocked) | on the cable overnight and in the evening |
+| 2026-12-10, noticed in the evening | about 10:15 to 15:00 (MacBook Pro undocked) | on the cable, from a charger that is always on (U) |
 | round 2, lights fine | 22:12 to 22:33 | on battery |
 | round 3, lights fine | never | on the cable |
 
