@@ -1,6 +1,5 @@
 use core::fmt;
 
-
 /// Protocol-level error. Describes only facts of the "frame is invalid" kind, never transport errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {

@@ -21,13 +21,18 @@ pub fn spawn(hub: Arc<Hub>) {
                 last = None;
                 continue;
             }
-            let Some(asn) = lsappinfo(&["front"]).map(|s| s.trim().to_owned()).filter(|s| s.starts_with("ASN:")) else {
+            let Some(asn) = lsappinfo(&["front"])
+                .map(|s| s.trim().to_owned())
+                .filter(|s| s.starts_with("ASN:"))
+            else {
                 continue;
             };
             if last.as_deref() == Some(&asn) {
                 continue;
             }
-            let Some(info) = lsappinfo(&["info", "-only", "bundleid", &asn]) else { continue };
+            let Some(info) = lsappinfo(&["info", "-only", "bundleid", &asn]) else {
+                continue;
+            };
             let (id, name) = parse(&info);
             if let Some(app) = id.clone().or_else(|| name.clone()) {
                 hub.set_focus(&app, &name.into_iter().collect::<Vec<_>>());
@@ -38,8 +43,15 @@ pub fn spawn(hub: Arc<Hub>) {
 }
 
 fn lsappinfo(args: &[&str]) -> Option<String> {
-    let out = Command::new("/usr/bin/lsappinfo").args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = Command::new("/usr/bin/lsappinfo")
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Bundle id and name from `lsappinfo info`:
@@ -49,9 +61,13 @@ fn lsappinfo(args: &[&str]) -> Option<String> {
 ///     bundleID="com.stablyai.orca"
 /// ```
 fn parse(info: &str) -> (Option<String>, Option<String>) {
-    let quoted = |s: &str| Some(s.strip_prefix('"')?.split_once('"')?.0.to_owned()).filter(|v| !v.is_empty());
+    let quoted = |s: &str| {
+        Some(s.strip_prefix('"')?.split_once('"')?.0.to_owned()).filter(|v| !v.is_empty())
+    };
     let name = info.lines().next().and_then(|l| quoted(l.trim()));
-    let id = info.lines().find_map(|l| quoted(l.trim().strip_prefix("bundleID=")?));
+    let id = info
+        .lines()
+        .find_map(|l| quoted(l.trim().strip_prefix("bundleID=")?));
     (id, name)
 }
 
@@ -66,7 +82,10 @@ mod tests {
             parse("\"Orca\" ASN:0x0-0x4de0ddc: (in front) \n    bundleID=\"com.stablyai.orca\"\n    bundle path=[ NULL ] \n"),
             (s("com.stablyai.orca"), s("Orca"))
         );
-        assert_eq!(parse("\"prog\" ASN:0x0-0x1: \n    bundleID=[ NULL ] \n"), (None, s("prog")));
+        assert_eq!(
+            parse("\"prog\" ASN:0x0-0x1: \n    bundleID=[ NULL ] \n"),
+            (None, s("prog"))
+        );
         assert_eq!(parse(""), (None, None));
     }
 }

@@ -99,9 +99,11 @@ fn owner(table: &Table, out: &Output) -> Option<Button> {
     if out.is_empty() {
         return None;
     }
-    let mut hits = Control::ALL
-        .iter()
-        .filter(|c| table[c.index() as usize].as_ref().is_some_and(|e| binding_output(e) == *out));
+    let mut hits = Control::ALL.iter().filter(|c| {
+        table[c.index() as usize]
+            .as_ref()
+            .is_some_and(|e| binding_output(e) == *out)
+    });
     let c = hits.next()?;
     if hits.next().is_some() {
         return None;
@@ -136,18 +138,43 @@ pub fn wake(table: &Table, reports: &[Vec<u8>]) -> Option<Wake> {
         .iter()
         .enumerate()
         .find_map(|(i, r)| owner(table, &report_output(r)?).map(|b| (i, b)))?;
-    Some(Wake { button, released: reports[i + 1..].iter().any(|r| is_release(r)) })
+    Some(Wake {
+        button,
+        released: reports[i + 1..].iter().any(|r| is_release(r)),
+    })
 }
 
 /// Name of a keyboard usage (HID page 7), in vibekey's key-name style.
 pub fn usage_name(code: u8) -> String {
     const PUNCT: [&str; 13] = [
-        "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "NonUSHash", "Semicolon", "Apostrophe", "Grave",
-        "Comma", "Period", "Slash", "CapsLock",
+        "Minus",
+        "Equal",
+        "BracketLeft",
+        "BracketRight",
+        "Backslash",
+        "NonUSHash",
+        "Semicolon",
+        "Apostrophe",
+        "Grave",
+        "Comma",
+        "Period",
+        "Slash",
+        "CapsLock",
     ];
     const NAV: [&str; 13] = [
-        "PrintScreen", "ScrollLock", "Pause", "Insert", "Home", "PageUp", "Delete", "End", "PageDown", "Right", "Left",
-        "Down", "Up",
+        "PrintScreen",
+        "ScrollLock",
+        "Pause",
+        "Insert",
+        "Home",
+        "PageUp",
+        "Delete",
+        "End",
+        "PageDown",
+        "Right",
+        "Left",
+        "Down",
+        "Up",
     ];
     match code {
         0x00 => "none".into(),
@@ -220,7 +247,9 @@ mod tests {
         KeyEntry::from_bytes(0x03, m)
     }
     fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+        s.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
     }
     /// Our unit on 2026-12-09: Super+E, ErrorRollOver, Escape, then
     /// ErrorRollOver on the knob.
@@ -242,7 +271,10 @@ mod tests {
         assert_eq!(d[0], "Super/Cmd+E");
         assert_eq!(d[1], "ErrorRollOver (ignored by the OS)");
         assert_eq!(d[2], "Escape");
-        assert_eq!(describe(&[KeyEntry::mouse(MouseCode::WheelDown)]), "Wheel down");
+        assert_eq!(
+            describe(&[KeyEntry::mouse(MouseCode::WheelDown)]),
+            "Wheel down"
+        );
         assert_eq!(describe(&[mods(0x05), kb(0x06)]), "Ctrl+Alt+C");
         assert_eq!(usage_name(0x68), "F13");
         assert_eq!(usage_name(0x46), "PrintScreen");
@@ -254,7 +286,10 @@ mod tests {
         assert_eq!(recognisable(&ours()), vec![Button::Key1, Button::Key3]);
         // Factory table: every control distinct.
         let factory: Table = [0x01, 0x28, 0x29, 0x46, 0x4F, 0x2A].map(|c| Some(vec![kb(c)]));
-        assert_eq!(recognisable(&factory), vec![Button::Key1, Button::Key2, Button::Key3, Button::Knob]);
+        assert_eq!(
+            recognisable(&factory),
+            vec![Button::Key1, Button::Key2, Button::Key3, Button::Knob]
+        );
         let unread: Table = Default::default();
         assert!(recognisable(&unread).is_empty());
     }
@@ -263,12 +298,35 @@ mod tests {
     fn finds_the_wake_press_in_a_batch() {
         let t = ours();
         // Super+E: modifier first, then modifier and key (PROTOCOL.md 1).
-        let press = vec![hex("03 08 00 00 00 00 00 00 00"), hex("03 08 00 08 00 00 00 00 00")];
-        assert_eq!(wake(&t, &press), Some(Wake { button: Button::Key1, released: false }));
+        let press = vec![
+            hex("03 08 00 00 00 00 00 00 00"),
+            hex("03 08 00 08 00 00 00 00 00"),
+        ];
+        assert_eq!(
+            wake(&t, &press),
+            Some(Wake {
+                button: Button::Key1,
+                released: false
+            })
+        );
         let mut tap = press.clone();
-        tap.extend([hex("03 08 00 00 00 00 00 00 00"), hex("03 00 00 00 00 00 00 00 00")]);
-        assert_eq!(wake(&t, &tap), Some(Wake { button: Button::Key1, released: true }));
-        assert_eq!(wake(&t, &[hex("03 00 00 29 00 00 00 00 00")]).unwrap().button, Button::Key3);
+        tap.extend([
+            hex("03 08 00 00 00 00 00 00 00"),
+            hex("03 00 00 00 00 00 00 00 00"),
+        ]);
+        assert_eq!(
+            wake(&t, &tap),
+            Some(Wake {
+                button: Button::Key1,
+                released: true
+            })
+        );
+        assert_eq!(
+            wake(&t, &[hex("03 00 00 29 00 00 00 00 00")])
+                .unwrap()
+                .button,
+            Button::Key3
+        );
         // ErrorRollOver is shared by four controls: wake only.
         assert_eq!(wake(&t, &[hex("03 00 00 01 00 00 00 00 00")]), None);
         assert!(is_release(&hex("03 00 00 00 00 00 00 00 00")));
@@ -280,6 +338,9 @@ mod tests {
     fn mouse_bindings_match_mouse_reports() {
         let mut t = ours();
         t[2] = Some(vec![KeyEntry::mouse(MouseCode::Button(4))]);
-        assert_eq!(wake(&t, &[hex("02 08 00 00 00 00")]).unwrap().button, Button::Key3);
+        assert_eq!(
+            wake(&t, &[hex("02 08 00 00 00 00")]).unwrap().button,
+            Button::Key3
+        );
     }
 }

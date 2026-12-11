@@ -30,15 +30,25 @@ pub const EVENTS: [&str; 16] = [
 ];
 
 /// Tool events take a matcher; `*` matches every tool.
-const TOOL_EVENTS: [&str; 4] = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"];
+const TOOL_EVENTS: [&str; 4] = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionRequest",
+];
 
 pub fn settings_path() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     home.join(".claude").join("settings.json")
 }
 
 fn hook_command(exe: &Path) -> String {
-    format!("'{}' hook claude", exe.display().to_string().replace('\'', r"'\''"))
+    format!(
+        "'{}' hook claude",
+        exe.display().to_string().replace('\'', r"'\''")
+    )
 }
 
 fn is_ours(entry: &Value) -> bool {
@@ -78,7 +88,9 @@ fn entry(event: &str, exe: &Path) -> Value {
 /// Add our entry to every event, replacing an older one of ours. Other
 /// entries are kept in place.
 pub fn install(settings: &mut Value, exe: &Path) -> Result<usize, String> {
-    let root = settings.as_object_mut().ok_or("settings.json is not a JSON object")?;
+    let root = settings
+        .as_object_mut()
+        .ok_or("settings.json is not a JSON object")?;
     let hooks = root
         .entry("hooks")
         .or_insert_with(|| json!({}))
@@ -101,8 +113,12 @@ pub fn install(settings: &mut Value, exe: &Path) -> Result<usize, String> {
 /// Remove our entries; drop event lists and the `hooks` object if that
 /// leaves them empty.
 pub fn uninstall(settings: &mut Value) -> usize {
-    let Some(root) = settings.as_object_mut() else { return 0 };
-    let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) else { return 0 };
+    let Some(root) = settings.as_object_mut() else {
+        return 0;
+    };
+    let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return 0;
+    };
     let mut removed = 0;
     hooks.retain(|_, list| {
         if let Some(arr) = list.as_array_mut() {
@@ -121,9 +137,15 @@ pub fn uninstall(settings: &mut Value) -> usize {
 }
 
 /// Read, edit and write the settings file, keeping a timestamped backup.
-pub fn edit_settings(path: &Path, f: impl FnOnce(&mut Value) -> Result<usize, String>) -> Result<(usize, Option<PathBuf>), String> {
+pub fn edit_settings(
+    path: &Path,
+    f: impl FnOnce(&mut Value) -> Result<usize, String>,
+) -> Result<(usize, Option<PathBuf>), String> {
     let (mut value, old) = match fs::read_to_string(path) {
-        Ok(text) => (serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?, Some(text)),
+        Ok(text) => (
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
+            Some(text),
+        ),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (json!({}), None),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
@@ -169,9 +191,15 @@ mod tests {
         fs::write(&path, r#"{"model":"x"}"#).unwrap();
         let exe = Path::new("/usr/bin/vibekey");
         let first = edit_settings(&path, |v| install(v, exe)).unwrap();
-        assert_eq!(fs::read_to_string(first.1.unwrap()).unwrap(), r#"{"model":"x"}"#);
+        assert_eq!(
+            fs::read_to_string(first.1.unwrap()).unwrap(),
+            r#"{"model":"x"}"#
+        );
         let text = fs::read_to_string(&path).unwrap();
-        assert_eq!(edit_settings(&path, |v| install(v, exe)).unwrap(), (first.0, None));
+        assert_eq!(
+            edit_settings(&path, |v| install(v, exe)).unwrap(),
+            (first.0, None)
+        );
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -193,7 +221,10 @@ mod tests {
         assert_eq!(stop.len(), 2);
         assert_eq!(stop[0]["hooks"][0]["command"], "orca-hook");
         assert_eq!(s["hooks"]["PreToolUse"][0]["matcher"], "*");
-        assert!(s["hooks"]["Stop"][1]["hooks"][0]["command"].as_str().unwrap().ends_with(" hook claude"));
+        assert!(s["hooks"]["Stop"][1]["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .ends_with(" hook claude"));
         assert_eq!(uninstall(&mut s), EVENTS.len());
         assert_eq!(s, original);
     }

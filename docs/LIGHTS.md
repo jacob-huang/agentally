@@ -178,8 +178,9 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   morning of 2026-12-09 and the evening of 2026-12-10): the unit shows no light at all while it
   acknowledges every write and reads back the right record (mode, brightness,
   work time), so the daemon cannot detect it. Keys, knob and microphone keep
-  working. Workaround: turn the key unit off and on; the daemon lights it again
-  by itself. Cause not known yet. Not the charger (the second time the unit was
+  working. Run `vibekey fix-lights` first: it tries the software fixes we
+  know one at a time and saves a report. If none works, turn the key unit off
+  and on; the daemon lights it again by itself. Cause not known yet. Not the charger (the second time the unit was
   on battery) and not our light writes (the first time, vibekey had never sent
   one). A short deep sleep does not cause it either (tested 2026-12-10). Main
   suspect: the receiver had no power for hours before the last two cases.

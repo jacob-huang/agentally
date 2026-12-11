@@ -15,8 +15,8 @@ use vibekey_hid::{HidApi, InputWatch, Transport};
 
 use crate::actions::{Injector, Job};
 use crate::engine::{Action, Config, Engine};
-use crate::grab::Grab;
 use crate::gesture::{Recognizer, Timing};
+use crate::grab::Grab;
 use crate::hub::Hub;
 use crate::lights::Original;
 use crate::sessions::Timeouts;
@@ -39,9 +39,17 @@ pub struct Settings {
 enum Mic {
     Idle,
     /// Capture started at key-down; the gesture is not known yet.
-    Primed { control: Button, since: Instant },
+    Primed {
+        control: Button,
+        since: Instant,
+    },
     /// `deliver`: the binding's own delivery, if it names one.
-    Recording { control: Button, hands_free: bool, since: Instant, deliver: Option<DeliverMode> },
+    Recording {
+        control: Button,
+        hands_free: bool,
+        since: Instant,
+        deliver: Option<DeliverMode>,
+    },
 }
 
 /// Turns key events into gestures and actions, and owns config reloads.
@@ -77,7 +85,11 @@ impl Controls {
             forget: c.sessions.forget,
             select: c.orca.select,
         });
-        engine.set_idle_handoff(self.settings.idle_handoff_override.unwrap_or(c.device.idle_handoff));
+        engine.set_idle_handoff(
+            self.settings
+                .idle_handoff_override
+                .unwrap_or(c.device.idle_handoff),
+        );
         engine.set_untested_firmware(c.device.untested_firmware);
     }
 
@@ -96,7 +108,9 @@ impl Controls {
             return;
         }
         self.config_stamp = stamp;
-        let Some(path) = self.settings.config_path.clone() else { return };
+        let Some(path) = self.settings.config_path.clone() else {
+            return;
+        };
         match vibekey_config::Config::load(&path) {
             Ok(c) => {
                 hub.set_config(c);
@@ -118,7 +132,11 @@ impl Controls {
     /// Feed one engine event through the recognizer and act on gestures.
     fn on_event(&mut self, hub: &Hub, e: &Event, now: Instant) {
         let cfg = hub.config();
-        if let Event::Button { button, pressed: true } = e {
+        if let Event::Button {
+            button,
+            pressed: true,
+        } = e
+        {
             if self.mic_press(hub, &cfg, *button, now) {
                 return;
             }
@@ -138,7 +156,10 @@ impl Controls {
         let cfg = hub.config();
         match self.mic {
             // A tap that never became a voice gesture and was not resolved.
-            Mic::Primed { since, .. } if now.duration_since(since) > cfg.gestures.hold + cfg.gestures.double_tap * 2 + Duration::from_secs(2) => {
+            Mic::Primed { since, .. }
+                if now.duration_since(since)
+                    > cfg.gestures.hold + cfg.gestures.double_tap * 2 + Duration::from_secs(2) =>
+            {
                 self.voice.discard();
                 self.mic = Mic::Idle;
             }
@@ -171,15 +192,28 @@ impl Controls {
 
     /// A raw key press, before the recognizer. Returns true if voice input
     /// consumed it (stop or cancel a recording).
-    fn mic_press(&mut self, hub: &Hub, cfg: &vibekey_config::Config, b: Button, now: Instant) -> bool {
+    fn mic_press(
+        &mut self,
+        hub: &Hub,
+        cfg: &vibekey_config::Config,
+        b: Button,
+        now: Instant,
+    ) -> bool {
         match self.mic {
-            Mic::Recording { control, hands_free, .. } => {
+            Mic::Recording {
+                control,
+                hands_free,
+                ..
+            } => {
                 if hands_free && control == b {
                     self.mic_stop(hub);
                 } else if cfg.voice.cancel == Some(b) && control != b {
                     self.voice.discard();
                     hub.registry.lock().unwrap().end("vibekey", &self.voice_id);
-                    hub.publish(Event::Voice { state: VoiceState::Cancelled, detail: None });
+                    hub.publish(Event::Voice {
+                        state: VoiceState::Cancelled,
+                        detail: None,
+                    });
                     eprintln!("voice: recording cancelled with {}", b.name());
                     self.mic = Mic::Idle;
                 } else {
@@ -190,7 +224,10 @@ impl Controls {
             }
             Mic::Idle if cfg.voice_starts_on(b) => {
                 self.voice.start(&cfg.voice);
-                self.mic = Mic::Primed { control: b, since: now };
+                self.mic = Mic::Primed {
+                    control: b,
+                    since: now,
+                };
                 false
             }
             _ => false,
@@ -207,7 +244,9 @@ impl Controls {
         }
         let starts = match (gesture, action) {
             (Gesture::Hold, Bound::Voice { deliver }) => Some((false, *deliver)),
-            (Gesture::Tap | Gesture::Double, Bound::VoiceToggle { deliver }) => Some((true, *deliver)),
+            (Gesture::Tap | Gesture::Double, Bound::VoiceToggle { deliver }) => {
+                Some((true, *deliver))
+            }
             _ => None,
         };
         match (self.mic, starts) {
@@ -221,7 +260,14 @@ impl Controls {
                 self.mic = Mic::Idle;
                 false
             }
-            (Mic::Recording { control: c, hands_free: false, .. }, _) if c == control && gesture == Gesture::Release => {
+            (
+                Mic::Recording {
+                    control: c,
+                    hands_free: false,
+                    ..
+                },
+                _,
+            ) if c == control && gesture == Gesture::Release => {
                 self.mic_stop(hub);
                 true
             }
@@ -235,17 +281,41 @@ impl Controls {
         }
     }
 
-    fn mic_begin(&mut self, hub: &Hub, control: Button, hands_free: bool, deliver: Option<DeliverMode>) {
+    fn mic_begin(
+        &mut self,
+        hub: &Hub,
+        control: Button,
+        hands_free: bool,
+        deliver: Option<DeliverMode>,
+    ) {
         self.voice_seq += 1;
         self.voice_id = format!("voice-{}", self.voice_seq);
         let now = Instant::now();
-        hub.registry
-            .lock()
-            .unwrap()
-            .update("vibekey", &self.voice_id, AgentState::Listening, None, now);
-        hub.publish(Event::Voice { state: VoiceState::Recording, detail: None });
-        eprintln!("voice: recording ({})", if hands_free { "hands-free" } else { "push-to-talk" });
-        self.mic = Mic::Recording { control, hands_free, since: now, deliver };
+        hub.registry.lock().unwrap().update(
+            "vibekey",
+            &self.voice_id,
+            AgentState::Listening,
+            None,
+            now,
+        );
+        hub.publish(Event::Voice {
+            state: VoiceState::Recording,
+            detail: None,
+        });
+        eprintln!(
+            "voice: recording ({})",
+            if hands_free {
+                "hands-free"
+            } else {
+                "push-to-talk"
+            }
+        );
+        self.mic = Mic::Recording {
+            control,
+            hands_free,
+            since: now,
+            deliver,
+        };
     }
 
     /// Stop and hand the audio to the transcriber; it ends the session.
@@ -254,7 +324,9 @@ impl Controls {
     }
 
     fn mic_finish(&mut self, hub: &Hub, submit: bool) {
-        let Mic::Recording { deliver, .. } = self.mic else { return };
+        let Mic::Recording { deliver, .. } = self.mic else {
+            return;
+        };
         // The binding's own delivery, else the runtime switch, else the config.
         let mode = deliver.unwrap_or_else(|| hub.deliver_mode());
         let cfg = hub.config();
@@ -274,19 +346,36 @@ impl Controls {
             notify(&self.notify_id, "No agent in an Orca terminal");
             return;
         };
-        let Some(cli) = hub.config().orca.cli.clone().or(t.terminal.cli.clone()).or_else(|| crate::orca::cli(hub)) else {
+        let Some(cli) = hub
+            .config()
+            .orca
+            .cli
+            .clone()
+            .or(t.terminal.cli.clone())
+            .or_else(|| crate::orca::cli(hub))
+        else {
             notify(&self.notify_id, "No Orca CLI known: set orca.cli");
             return;
         };
-        eprintln!("orca: showing {} ({}, {}/{})", t.terminal.handle, t.label, t.index, t.of);
+        eprintln!(
+            "orca: showing {} ({}, {}/{})",
+            t.terminal.handle, t.label, t.index, t.of
+        );
         crate::orca::switch(cli, t.terminal.handle.clone());
-        notify(&self.notify_id, &format!("{}: {} ({}/{})", t.label, t.state.name(), t.index, t.of));
+        notify(
+            &self.notify_id,
+            &format!("{}: {} ({}/{})", t.label, t.state.name(), t.index, t.of),
+        );
     }
 
     /// `voice_deliver_toggle`: flip the runtime delivery between typing and
     /// Orca, and say so on the desktop.
     fn toggle_delivery(&mut self, hub: &Hub) {
-        let next = if hub.deliver_mode() == DeliverMode::Orca { DeliverMode::Type } else { DeliverMode::Orca };
+        let next = if hub.deliver_mode() == DeliverMode::Orca {
+            DeliverMode::Type
+        } else {
+            DeliverMode::Orca
+        };
         if let Err(e) = hub.set_deliver(Some(next)) {
             eprintln!("voice: {e}");
             return;
@@ -302,7 +391,11 @@ impl Controls {
     /// still being transcribed, or just press Return.
     fn voice_submit(&mut self, hub: &Hub, control: Button, gesture: Gesture) {
         if let Mic::Recording { .. } = self.mic {
-            eprintln!("voice: finishing the recording and submitting ({} {})", control.name(), gesture.name());
+            eprintln!(
+                "voice: finishing the recording and submitting ({} {})",
+                control.name(),
+                gesture.name()
+            );
             self.mic_finish(hub, true);
         } else if self.voice.submit_pending() {
             eprintln!("voice: will submit once the text is typed");
@@ -310,7 +403,11 @@ impl Controls {
             // Enter went to the Orca terminal that got the last dictation.
         } else {
             let enter = vibekey_config::keys::parse_combo("Return").expect("Return is a key");
-            self.injector.send(Job::Run { action: Bound::Keys(vec![enter]), control, gesture });
+            self.injector.send(Job::Run {
+                action: Bound::Keys(vec![enter]),
+                control,
+                gesture,
+            });
         }
     }
 
@@ -338,19 +435,32 @@ impl Controls {
             }
             Bound::Ack => {
                 if hub.registry.lock().unwrap().acknowledge() {
-                    eprintln!("{} {}: finished turns acknowledged", control.name(), gesture.name());
+                    eprintln!(
+                        "{} {}: finished turns acknowledged",
+                        control.name(),
+                        gesture.name()
+                    );
                 }
                 return;
             }
-            Bound::Hold { listening: true, .. } => {
-                hub.registry
-                    .lock()
-                    .unwrap()
-                    .update("vibekey", &listen_id, AgentState::Listening, None, Instant::now());
+            Bound::Hold {
+                listening: true, ..
+            } => {
+                hub.registry.lock().unwrap().update(
+                    "vibekey",
+                    &listen_id,
+                    AgentState::Listening,
+                    None,
+                    Instant::now(),
+                );
             }
             _ => {}
         }
-        self.injector.send(Job::Run { action, control, gesture });
+        self.injector.send(Job::Run {
+            action,
+            control,
+            gesture,
+        });
     }
 }
 
@@ -360,11 +470,18 @@ impl Controls {
 fn notify(_last: &Arc<Mutex<Option<u32>>>, body: &str) {
     let mut cmd = std::process::Command::new("/usr/bin/osascript");
     // The text is an argument, never part of the script.
-    cmd.args(["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"vibekey\"", "-e", "end run"])
-        .arg(body)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+    cmd.args([
+        "-e",
+        "on run argv",
+        "-e",
+        "display notification (item 1 of argv) with title \"vibekey\"",
+        "-e",
+        "end run",
+    ])
+    .arg(body)
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
     std::thread::spawn(move || {
         let _ = cmd.output();
     });
@@ -375,7 +492,16 @@ fn notify(_last: &Arc<Mutex<Option<u32>>>, body: &str) {
 #[cfg(not(target_os = "macos"))]
 fn notify(last: &Arc<Mutex<Option<u32>>>, body: &str) {
     let mut cmd = std::process::Command::new("notify-send");
-    cmd.args(["-a", "vibekey", "-t", "2500", "-e", "-p", "-i", "audio-input-microphone"]);
+    cmd.args([
+        "-a",
+        "vibekey",
+        "-t",
+        "2500",
+        "-e",
+        "-p",
+        "-i",
+        "audio-input-microphone",
+    ]);
     if let Some(id) = *last.lock().unwrap() {
         cmd.arg(format!("--replace-id={id}"));
     }
@@ -394,13 +520,19 @@ fn notify(last: &Arc<Mutex<Option<u32>>>, body: &str) {
 }
 
 fn timing(c: &vibekey_config::Config) -> Timing {
-    Timing { hold: c.gestures.hold, double_tap: c.gestures.double_tap, debounce: c.gestures.debounce }
+    Timing {
+        hold: c.gestures.hold,
+        double_tap: c.gestures.double_tap,
+        debounce: c.gestures.debounce,
+    }
 }
 
 pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings) {
     let saved = load_original();
     if let Some(p) = saved {
-        eprintln!("found LED effects {p:?} saved by an unclean shutdown; will restore them on exit");
+        eprintln!(
+            "found LED effects {p:?} saved by an unclean shutdown; will restore them on exit"
+        );
     }
     let mut engine = Engine::new(cfg, Instant::now(), saved);
     let injector = Injector::spawn();
@@ -449,7 +581,8 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
 
         #[cfg(target_os = "macos")]
         {
-            let conflict = !vibekey_hid::enumerate(api_ref).is_empty() && crate::studio::is_running();
+            let conflict =
+                !vibekey_hid::enumerate(api_ref).is_empty() && crate::studio::is_running();
             studio.update(conflict);
             controls.conflict = conflict.then(|| crate::studio::CONFLICT.to_owned());
             if conflict {
@@ -485,7 +618,13 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         let mut next_grab_try = Instant::now();
         controls.grab_error = None;
 
-        let mut ok = execute(engine.on_connect(Instant::now()), &mut transport, &hub, &mut controls);
+        let mut ok = execute(
+            engine.on_connect(Instant::now()),
+            &mut transport,
+            &hub,
+            &mut controls,
+        );
+        let mut repair: Option<crate::repair::Run> = None;
         let mut last_status = Instant::now() - STATUS_EVERY;
         let mut last_mode = engine.mode();
         while ok {
@@ -496,7 +635,17 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             }
             let now = Instant::now();
             match transport.recv(POLL) {
-                Ok(Some(frame)) => ok = execute(engine.on_frame(&frame, now), &mut transport, &hub, &mut controls),
+                Ok(Some(frame)) => {
+                    if let Some(r) = repair.as_mut() {
+                        r.record(&frame, now);
+                    }
+                    ok = execute(
+                        engine.on_frame(&frame, now),
+                        &mut transport,
+                        &hub,
+                        &mut controls,
+                    )
+                }
                 Ok(None) => {}
                 Err(e) => {
                     // A signal interrupts the blocking read (EINTR); that is a
@@ -531,6 +680,28 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 engine.clear_pattern();
             }
             engine.set_agent_active(agent != AgentState::Idle);
+            if repair.is_none() {
+                if let Some((step, tx)) = hub.repair.lock().unwrap().take() {
+                    match crate::repair::Run::start(step, &engine, now, tx) {
+                        Ok(r) => {
+                            eprintln!("fix-lights: step {}", step.name());
+                            repair = Some(r);
+                        }
+                        Err((e, tx)) => {
+                            let _ = tx.send(Err(e));
+                        }
+                    }
+                }
+            }
+            if let Some(r) = repair.as_mut() {
+                let (actions, done) = r.poll(&mut engine, now);
+                ok &= execute(actions, &mut transport, &hub, &mut controls);
+                if done {
+                    let r = repair.take().unwrap();
+                    eprintln!("fix-lights: step {} done", r.step().name());
+                    r.finish();
+                }
+            }
             if hub.keys_refresh.swap(false, Ordering::Relaxed) {
                 ok &= execute(engine.refresh_keys(), &mut transport, &hub, &mut controls);
             }
@@ -558,7 +729,10 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 if let Some(w) = watch.as_ref() {
                     match Grab::open(w.path()) {
                         Ok(g) => {
-                            eprintln!("holding the standard input devices {}", g.paths().join(", "));
+                            eprintln!(
+                                "holding the standard input devices {}",
+                                g.paths().join(", ")
+                            );
                             grab = Some(g);
                             controls.grab_error = None;
                         }
@@ -578,7 +752,14 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             }
             if let Some(w) = watch.as_mut() {
                 match w.read_reports() {
-                    Ok(r) if !r.is_empty() => ok &= execute(engine.on_native_reports(&r, now), &mut transport, &hub, &mut controls),
+                    Ok(r) if !r.is_empty() => {
+                        ok &= execute(
+                            engine.on_native_reports(&r, now),
+                            &mut transport,
+                            &hub,
+                            &mut controls,
+                        )
+                    }
                     Ok(_) => {}
                     Err(_) if stop.load(Ordering::Relaxed) => continue,
                     Err(e) => {
@@ -600,6 +781,9 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 last_status = now;
             }
         }
+        if let Some(r) = repair.take() {
+            r.abort("the receiver went away during the step");
+        }
         drop(grab);
         controls.grabbed = false;
         drop(watch);
@@ -619,7 +803,12 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
 }
 
 /// Returns `false` if a write failed (device gone).
-fn execute(actions: Vec<Action>, transport: &mut Transport, hub: &Hub, controls: &mut Controls) -> bool {
+fn execute(
+    actions: Vec<Action>,
+    transport: &mut Transport,
+    hub: &Hub,
+    controls: &mut Controls,
+) -> bool {
     let now = Instant::now();
     for a in actions {
         match a {
@@ -630,7 +819,9 @@ fn execute(actions: Vec<Action>, transport: &mut Transport, hub: &Hub, controls:
                 }
             }
             Action::Emit(e) => {
-                if matches!(e, Event::Button { pressed: true, .. }) && hub.config().sessions.ack_on_any_key {
+                if matches!(e, Event::Button { pressed: true, .. })
+                    && hub.config().sessions.ack_on_any_key
+                {
                     // Touching the device counts as having seen finished turns.
                     if hub.registry.lock().unwrap().acknowledge() {
                         eprintln!("key press: finished turns acknowledged");
@@ -671,7 +862,10 @@ fn load_original() -> Option<Original> {
         Some(k) => (four(k)?, v.get("work_times").and_then(four)),
         None => (four(&v)?, None),
     };
-    kinds.iter().all(|k| *k <= 2).then_some(Original { kinds, work_times })
+    kinds
+        .iter()
+        .all(|k| *k <= 2)
+        .then_some(Original { kinds, work_times })
 }
 
 fn save_original(p: Option<Original>) {
@@ -719,7 +913,11 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         sessions,
         lights: e.lights(),
         lighting_mode: e.lighting_mode(),
-        config_path: controls.settings.config_path.as_ref().map(|p| p.display().to_string()),
+        config_path: controls
+            .settings
+            .config_path
+            .as_ref()
+            .map(|p| p.display().to_string()),
         config_error: controls.config_error.clone(),
         injection_error: controls.injector.error.lock().unwrap().clone(),
         voice_error: controls.voice.error.lock().unwrap().clone(),
@@ -749,7 +947,8 @@ fn key_slots(t: &crate::native::Table) -> Vec<vibekey_api::KeySlot> {
         .map(|(i, (name, e))| vibekey_api::KeySlot {
             control: (*name).into(),
             binding: crate::native::describe(e.as_deref().unwrap_or(&[])),
-            wake: i < 4 && wake.contains(&[Button::Key1, Button::Key2, Button::Key3, Button::Knob][i]),
+            wake: i < 4
+                && wake.contains(&[Button::Key1, Button::Key2, Button::Key3, Button::Knob][i]),
         })
         .collect()
 }

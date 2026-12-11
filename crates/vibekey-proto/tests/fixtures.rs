@@ -13,7 +13,10 @@ fn fixtures() -> PathBuf {
 
 fn hex(s: &str) -> Vec<u8> {
     let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
 }
 
 /// The string value of `"key": "…"` in one JSON line (the capture files hold
@@ -44,7 +47,12 @@ fn frames() -> Vec<(String, Vec<u8>, Vec<u8>, String)> {
             let (Some(raw), Some(plain)) = (field(line, "raw"), field(line, "plain")) else {
                 continue;
             };
-            out.push((name.clone(), hex(raw), hex(plain), field(line, "desc").unwrap_or("").to_owned()));
+            out.push((
+                name.clone(),
+                hex(raw),
+                hex(plain),
+                field(line, "desc").unwrap_or("").to_owned(),
+            ));
         }
     }
     out
@@ -53,7 +61,12 @@ fn frames() -> Vec<(String, Vec<u8>, Vec<u8>, String)> {
 #[test]
 fn every_captured_frame_decrypts_to_the_recorded_plaintext() {
     let frames = frames();
-    assert!(frames.len() > 700, "only {} frames found in {:?}", frames.len(), fixtures());
+    assert!(
+        frames.len() > 700,
+        "only {} frames found in {:?}",
+        frames.len(),
+        fixtures()
+    );
     for (file, raw, plain, _) in &frames {
         let decoded = frame::decode_report(raw).unwrap_or_else(|e| panic!("{file}: {e:?}"));
         assert_eq!(&decoded[..], &plain[..], "{file}");
@@ -78,10 +91,16 @@ fn captured_key_events_decode_by_physical_index() {
         }
     }
     // Pass B pressed every control while the heartbeat ran.
-    assert!(presses.iter().all(|&n| n > 0), "presses per index {presses:?}");
+    assert!(
+        presses.iter().all(|&n| n > 0),
+        "presses per index {presses:?}"
+    );
     // Keys and the knob press come with a release; knob turns (4, 5) do not.
     for i in 0..4 {
-        assert_eq!(presses[i], releases[i], "index {i}: {presses:?} vs {releases:?}");
+        assert_eq!(
+            presses[i], releases[i],
+            "index {i}: {presses:?} vs {releases:?}"
+        );
     }
 }
 
@@ -93,10 +112,18 @@ fn captured_battery_notices_match_the_recorded_voltage() {
             continue;
         }
         let b = status::parse_battery_notice(&plain).unwrap_or_else(|e| panic!("{file}: {e:?}"));
-        if let Some(mv) = desc.split("mV=").nth(1).and_then(|s| s.split_whitespace().next()) {
+        if let Some(mv) = desc
+            .split("mV=")
+            .nth(1)
+            .and_then(|s| s.split_whitespace().next())
+        {
             assert_eq!(b.millivolts.to_string(), mv, "{file}: {desc}");
         }
-        assert!((3300..=4300).contains(&b.millivolts), "{file}: {} mV", b.millivolts);
+        assert!(
+            (3300..=4300).contains(&b.millivolts),
+            "{file}: {} mV",
+            b.millivolts
+        );
         n += 1;
     }
     assert!(n > 0);
@@ -111,7 +138,11 @@ fn captured_lighting_replies_parse_with_four_lights() {
         }
         let l = settings::parse_lighting(&plain).unwrap_or_else(|e| panic!("{file}: {e:?}"));
         assert!(l.mode <= 2, "{file}: mode {}", l.mode);
-        assert!(l.lights.iter().all(|x| x.kind <= 2), "{file}: {:?}", l.lights);
+        assert!(
+            l.lights.iter().all(|x| x.kind <= 2),
+            "{file}: {:?}",
+            l.lights
+        );
         n += 1;
     }
     assert!(n > 100, "{n} lighting replies");
@@ -125,6 +156,12 @@ fn recorded_version_replies_read_4_6_3() {
     let text = std::fs::read_to_string(fixtures().join("2026-12-08-readonly-queries.txt")).unwrap();
     assert!(text.contains("06 02 03 11 41 00 00 16 28 00 04 06 03"));
     assert!(text.contains("81 04 04 11 41 00 00 28 28 01 04 06 03"));
-    assert_eq!(settings::parse_version(&receiver).unwrap().to_string(), "4.6.3");
-    assert_eq!(settings::parse_version(&key_unit).unwrap().to_string(), "4.6.3");
+    assert_eq!(
+        settings::parse_version(&receiver).unwrap().to_string(),
+        "4.6.3"
+    );
+    assert_eq!(
+        settings::parse_version(&key_unit).unwrap().to_string(),
+        "4.6.3"
+    );
 }

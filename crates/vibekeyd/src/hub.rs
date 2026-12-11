@@ -24,7 +24,13 @@ struct Configs {
 impl Configs {
     fn new(c: Config) -> Configs {
         let base = Arc::new(c);
-        Configs { effective: base.clone(), base, app: None, names: Vec::new(), profile: None }
+        Configs {
+            effective: base.clone(),
+            base,
+            app: None,
+            names: Vec::new(),
+            profile: None,
+        }
     }
 
     fn set_base(&mut self, c: Config) -> bool {
@@ -70,6 +76,14 @@ pub struct Hub {
     pub keys_refresh: std::sync::atomic::AtomicBool,
     /// A newer release, if the last check found one.
     update: Mutex<Option<String>>,
+    /// A `vibekey fix-lights` step for the device thread, with where to
+    /// send its frames.
+    pub repair: Mutex<
+        Option<(
+            vibekey_api::RepairStep,
+            std::sync::mpsc::Sender<crate::repair::Reply>,
+        )>,
+    >,
 }
 
 impl Hub {
@@ -82,12 +96,16 @@ impl Hub {
             deliver_override: Mutex::new(None),
             keys_refresh: Default::default(),
             update: Mutex::default(),
+            repair: Mutex::default(),
         }
     }
 
     /// Delivery for voice bindings without their own `deliver`.
     pub fn deliver_mode(&self) -> DeliverMode {
-        self.deliver_override.lock().unwrap().unwrap_or(self.config().voice.deliver_mode)
+        self.deliver_override
+            .lock()
+            .unwrap()
+            .unwrap_or(self.config().voice.deliver_mode)
     }
 
     /// Set (or with `None` clear) the runtime switch. Refuses a mode the
@@ -101,9 +119,15 @@ impl Hub {
         eprintln!(
             "voice: delivery {}{}",
             now.name(),
-            if mode.is_some() { " (switched)" } else { " (from the config)" }
+            if mode.is_some() {
+                " (switched)"
+            } else {
+                " (from the config)"
+            }
         );
-        self.publish(Event::VoiceDeliver { mode: now.name().into() });
+        self.publish(Event::VoiceDeliver {
+            mode: now.name().into(),
+        });
         Ok(now)
     }
 
@@ -124,7 +148,11 @@ impl Hub {
         if !app.is_empty() {
             all.insert(0, app.to_owned());
         }
-        let changed = self.config.lock().unwrap().set_focus((!app.is_empty()).then(|| app.to_owned()), all);
+        let changed = self
+            .config
+            .lock()
+            .unwrap()
+            .set_focus((!app.is_empty()).then(|| app.to_owned()), all);
         self.profile_changed(changed);
     }
 
@@ -138,13 +166,19 @@ impl Hub {
         };
         match &name {
             Some(n) => eprintln!("profile {n} (focus: {})", app.as_deref().unwrap_or("?")),
-            None => eprintln!("base bindings (focus: {})", app.as_deref().unwrap_or("none")),
+            None => eprintln!(
+                "base bindings (focus: {})",
+                app.as_deref().unwrap_or("none")
+            ),
         }
         self.publish(Event::Profile { name, app });
     }
 
     pub fn publish(&self, event: Event) {
-        let line = match serde_json::to_string(&Message::Event { t_ms: now_ms(), event }) {
+        let line = match serde_json::to_string(&Message::Event {
+            t_ms: now_ms(),
+            event,
+        }) {
             Ok(l) => l,
             Err(_) => return,
         };

@@ -52,20 +52,41 @@ struct Release {
 
 fn parse_release(json: &[u8], private: bool) -> Result<Release, String> {
     let v: Value = serde_json::from_slice(json).map_err(|e| format!("unreadable release: {e}"))?;
-    let tag = v.get("tag_name").and_then(Value::as_str).ok_or("release without a tag")?;
-    let version = Version::parse(tag).ok_or_else(|| format!("release tag {tag:?} is not a version"))?;
+    let tag = v
+        .get("tag_name")
+        .and_then(Value::as_str)
+        .ok_or("release without a tag")?;
+    let version =
+        Version::parse(tag).ok_or_else(|| format!("release tag {tag:?} is not a version"))?;
     // Shown in a terminal and in dialogs.
     let notes = v.get("body").and_then(Value::as_str).unwrap_or("");
-    let notes = notes.chars().filter(|c| *c == '\n' || !c.is_control()).collect::<String>();
-    Ok(Release { version, notes: notes.trim().to_owned(), private })
+    let notes = notes
+        .chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect::<String>();
+    Ok(Release {
+        version,
+        notes: notes.trim().to_owned(),
+        private,
+    })
 }
 
 /// The GitHub CLI; a login agent's PATH lacks Homebrew's folder.
 fn gh() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     std::env::split_paths(&path)
-        .chain(["/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", "/snap/bin"].map(PathBuf::from))
+        .chain(
+            [
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+                "/home/linuxbrew/.linuxbrew/bin",
+                "/snap/bin",
+            ]
+            .map(PathBuf::from),
+        )
         .chain([home.join(".local/bin")])
         .map(|d| d.join("gh"))
         .find(|p| p.is_file())
@@ -73,7 +94,10 @@ fn gh() -> Option<PathBuf> {
 
 fn output(cmd: &mut Command) -> Result<Vec<u8>, String> {
     let name = cmd.get_program().to_string_lossy().into_owned();
-    let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("cannot run {name}: {e}"))?;
+    let out = cmd
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run {name}: {e}"))?;
     if out.status.success() {
         return Ok(out.stdout);
     }
@@ -83,7 +107,11 @@ fn output(cmd: &mut Command) -> Result<Vec<u8>, String> {
 
 fn latest() -> Result<Release, String> {
     let path = format!("repos/{REPO}/releases/latest");
-    let public = output(Command::new("curl").args(["-fsS", "-m", "20"]).arg(format!("https://api.github.com/{path}")));
+    let public = output(
+        Command::new("curl")
+            .args(["-fsS", "-m", "20"])
+            .arg(format!("https://api.github.com/{path}")),
+    );
     let public = match public {
         Ok(json) => return parse_release(&json, false),
         Err(e) => e,
@@ -109,14 +137,22 @@ fn install_of(exe: &Path) -> Option<Install> {
     if exe == Path::new("/usr/bin/vibekey") {
         return Some(Install::Deb);
     }
-    let contents = exe.parent().filter(|d| d.ends_with("Contents/MacOS"))?.parent()?;
+    let contents = exe
+        .parent()
+        .filter(|d| d.ends_with("Contents/MacOS"))?
+        .parent()?;
     Some(Install::App(contents.parent()?.to_owned()))
 }
 
 fn installed() -> Result<Install, String> {
-    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe()
+        .and_then(|p| p.canonicalize())
+        .map_err(|e| e.to_string())?;
     install_of(&exe).ok_or_else(|| {
-        format!("{} was not installed from a release. To switch to one:\n  {ONE_LINER}", exe.display())
+        format!(
+            "{} was not installed from a release. To switch to one:\n  {ONE_LINER}",
+            exe.display()
+        )
     })
 }
 
@@ -126,9 +162,16 @@ pub fn script(name: &str, args: &[String]) -> Result<(), String> {
         Install::Deb => PathBuf::from("/usr/share/vibekey"),
         Install::App(app) => app.join("Contents/Resources"),
     };
-    let status = Command::new(dir.join(name)).args(args).status().map_err(|e| format!("cannot run {name}: {e}"))?;
+    let status = Command::new(dir.join(name))
+        .args(args)
+        .status()
+        .map_err(|e| format!("cannot run {name}: {e}"))?;
     // The script has said what is wrong.
-    if status.success() { Ok(()) } else { std::process::exit(status.code().unwrap_or(1)) }
+    if status.success() {
+        Ok(())
+    } else {
+        std::process::exit(status.code().unwrap_or(1))
+    }
 }
 
 /// `--check`, with `--json` for the daemon.
@@ -139,7 +182,10 @@ pub fn check(as_json: bool) -> Result<(), String> {
         let v = json!({ "current": current.to_string(), "latest": r.version.to_string(), "newer": newer, "notes": r.notes });
         println!("{v}");
     } else if newer {
-        println!("vibekey {} is available (you have {current}); install it with `vibekey update`", r.version);
+        println!(
+            "vibekey {} is available (you have {current}); install it with `vibekey update`",
+            r.version
+        );
     } else {
         println!("vibekey {current} is up to date");
     }
@@ -178,7 +224,10 @@ fn run_update(yes: bool) -> Result<Option<Version>, String> {
         print!("Install it now? [y/N] ");
         std::io::stdout().flush().ok();
         let mut line = String::new();
-        std::io::stdin().lock().read_line(&mut line).map_err(|e| e.to_string())?;
+        std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .map_err(|e| e.to_string())?;
         if !matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
             println!("Not installed.");
             return Ok(None);
@@ -193,8 +242,16 @@ fn run_update(yes: bool) -> Result<Option<Version>, String> {
     match install {
         Install::Deb => install_deb(&tmp.0.join(&file))?,
         Install::App(_) => {
-            output(Command::new("/usr/bin/tar").arg("-xzf").arg(tmp.0.join(&file)).arg("-C").arg(&tmp.0))?;
-            run(&mut Command::new(tmp.0.join("Vibekey.app/Contents/Resources/install-app.sh")))?;
+            output(
+                Command::new("/usr/bin/tar")
+                    .arg("-xzf")
+                    .arg(tmp.0.join(&file))
+                    .arg("-C")
+                    .arg(&tmp.0),
+            )?;
+            run(&mut Command::new(
+                tmp.0.join("Vibekey.app/Contents/Resources/install-app.sh"),
+            ))?;
         }
     }
     println!("vibekey {} is installed.", r.version);
@@ -203,7 +260,14 @@ fn run_update(yes: bool) -> Result<Option<Version>, String> {
 
 fn asset(install: &Install, v: Version) -> String {
     match install {
-        Install::Deb => format!("vibekey_{v}_{}.deb", if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" }),
+        Install::Deb => format!(
+            "vibekey_{v}_{}.deb",
+            if cfg!(target_arch = "aarch64") {
+                "arm64"
+            } else {
+                "amd64"
+            }
+        ),
         Install::App(_) => format!("vibekey-{v}-macos-arm64.tar.gz"),
     }
 }
@@ -213,19 +277,31 @@ fn download(r: &Release, file: &str, dir: &Path) -> Result<(), String> {
     let tag = format!("v{}", r.version);
     let result = if r.private {
         let gh = gh().ok_or("the GitHub CLI is gone")?;
-        output(Command::new(gh).args(["release", "download", &tag, "-R", REPO, "-p", file, "-D"]).arg(dir))
+        output(
+            Command::new(gh)
+                .args(["release", "download", &tag, "-R", REPO, "-p", file, "-D"])
+                .arg(dir),
+        )
     } else {
         let url = format!("https://github.com/{REPO}/releases/download/{tag}/{file}");
-        output(Command::new("curl").args(["-fsSL", "-o"]).arg(dir.join(file)).arg(url))
+        output(
+            Command::new("curl")
+                .args(["-fsSL", "-o"])
+                .arg(dir.join(file))
+                .arg(url),
+        )
     };
-    result.map(|_| ()).map_err(|e| format!("cannot download {file}: {e}"))
+    result
+        .map(|_| ())
+        .map_err(|e| format!("cannot download {file}: {e}"))
 }
 
 /// The line of `sums` for `file`: 64 hex digits, two spaces, the name.
 fn listed_sum<'a>(sums: &'a str, file: &str) -> Option<&'a str> {
     sums.lines().find_map(|l| {
         let (sum, name) = l.split_once("  ")?;
-        (name == file && sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit())).then_some(sum)
+        (name == file && sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then_some(sum)
     })
 }
 
@@ -241,25 +317,52 @@ fn verify(dir: &Path, file: &str) -> Result<(), String> {
     };
     let out = output(cmd.arg(dir.join(file)))?;
     let got = String::from_utf8_lossy(&out);
-    if got.split_whitespace().next().is_some_and(|g| g.eq_ignore_ascii_case(want)) {
+    if got
+        .split_whitespace()
+        .next()
+        .is_some_and(|g| g.eq_ignore_ascii_case(want))
+    {
         return Ok(());
     }
-    Err(format!("{file} does not match its checksum; nothing installed"))
+    Err(format!(
+        "{file} does not match its checksum; nothing installed"
+    ))
 }
 
 fn run(cmd: &mut Command) -> Result<(), String> {
     let name = cmd.get_program().to_string_lossy().into_owned();
-    let status = cmd.status().map_err(|e| format!("cannot run {name}: {e}"))?;
-    if status.success() { Ok(()) } else { Err(format!("{name} failed ({status})")) }
+    let status = cmd
+        .status()
+        .map_err(|e| format!("cannot run {name}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{name} failed ({status})"))
+    }
 }
 
 /// apt as root: sudo in a terminal, else a password dialog. The package
 /// restarts the running daemons itself.
 fn install_deb(deb: &Path) -> Result<(), String> {
-    let mut cmd = Command::new(if std::io::stdin().is_terminal() { "sudo" } else { "pkexec" });
-    cmd.args(["/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "/usr/bin/apt-get", "install", "-qq", "-o", "Dpkg::Use-Pty=0"]).arg(deb);
+    let mut cmd = Command::new(if std::io::stdin().is_terminal() {
+        "sudo"
+    } else {
+        "pkexec"
+    });
+    cmd.args([
+        "/usr/bin/env",
+        "DEBIAN_FRONTEND=noninteractive",
+        "/usr/bin/apt-get",
+        "install",
+        "-qq",
+        "-o",
+        "Dpkg::Use-Pty=0",
+    ])
+    .arg(deb);
     let name = cmd.get_program().to_string_lossy().into_owned();
-    let status = cmd.status().map_err(|e| format!("cannot run {name}: {e}"))?;
+    let status = cmd
+        .status()
+        .map_err(|e| format!("cannot run {name}: {e}"))?;
     match status.code() {
         Some(0) => Ok(()),
         // pkexec: dialog dismissed, or not authorised.
@@ -272,7 +375,14 @@ fn desktop_notify(text: &str) {
     let mut cmd = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/osascript");
         // The text is an argument, never part of the script.
-        c.args(["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"vibekey\"", "-e", "end run"]);
+        c.args([
+            "-e",
+            "on run argv",
+            "-e",
+            "display notification (item 1 of argv) with title \"vibekey\"",
+            "-e",
+            "end run",
+        ]);
         c
     } else {
         let mut c = Command::new("notify-send");
@@ -288,10 +398,15 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> Result<TempDir, String> {
-        let out = output(Command::new("mktemp").arg("-d").arg(std::env::temp_dir().join("vibekey-update.XXXXXXXX")))?;
+        let out = output(
+            Command::new("mktemp")
+                .arg("-d")
+                .arg(std::env::temp_dir().join("vibekey-update.XXXXXXXX")),
+        )?;
         let dir = PathBuf::from(String::from_utf8_lossy(&out).trim());
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
         Ok(TempDir(dir))
     }
 }
@@ -312,7 +427,16 @@ mod tests {
         assert!(v("v0.10.0") > v("0.9.9"));
         assert!(v("1.0.0") > v("0.99.99"));
         assert_eq!(v("v0.2.0"), v("0.2.0"));
-        for bad in ["", "1.2", "1.2.3.4", "1.2.3-rc1", "1.+2.3", "v1.2.x", "1..3", "../../x"] {
+        for bad in [
+            "",
+            "1.2",
+            "1.2.3.4",
+            "1.2.3-rc1",
+            "1.+2.3",
+            "v1.2.x",
+            "1..3",
+            "../../x",
+        ] {
             assert_eq!(v(bad), None, "{bad}");
         }
         assert_eq!(Version::current().to_string(), env!("CARGO_PKG_VERSION"));
@@ -320,27 +444,48 @@ mod tests {
 
     #[test]
     fn release_json() {
-        let r = parse_release(br#"{"tag_name":"v0.3.1","body":"Fixes\r\n- a\u001b[2J\n","assets":[]}"#, true).unwrap();
-        assert_eq!((r.version.to_string().as_str(), r.notes.as_str()), ("0.3.1", "Fixes\n- a[2J"));
+        let r = parse_release(
+            br#"{"tag_name":"v0.3.1","body":"Fixes\r\n- a\u001b[2J\n","assets":[]}"#,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            (r.version.to_string().as_str(), r.notes.as_str()),
+            ("0.3.1", "Fixes\n- a[2J")
+        );
         assert!(parse_release(br#"{"tag_name":"nightly"}"#, false).is_err());
         assert!(parse_release(br#"{"message":"Not Found"}"#, false).is_err());
     }
 
     #[test]
     fn only_installed_copies_update() {
-        assert_eq!(install_of(Path::new("/usr/bin/vibekey")), Some(Install::Deb));
         assert_eq!(
-            install_of(Path::new("/Users/a/Applications/Vibekey.app/Contents/MacOS/vibekey")),
+            install_of(Path::new("/usr/bin/vibekey")),
+            Some(Install::Deb)
+        );
+        assert_eq!(
+            install_of(Path::new(
+                "/Users/a/Applications/Vibekey.app/Contents/MacOS/vibekey"
+            )),
             Some(Install::App("/Users/a/Applications/Vibekey.app".into()))
         );
-        assert_eq!(install_of(Path::new("/home/a/vibekey/target/release/vibekey")), None);
+        assert_eq!(
+            install_of(Path::new("/home/a/vibekey/target/release/vibekey")),
+            None
+        );
     }
 
     #[test]
     fn checksum_lines() {
         let sum = "a".repeat(64);
-        let sums = format!("{}  other.deb\n{sum}  vibekey_0.2.0_amd64.deb\nshort  x\n", "b".repeat(64));
-        assert_eq!(listed_sum(&sums, "vibekey_0.2.0_amd64.deb"), Some(sum.as_str()));
+        let sums = format!(
+            "{}  other.deb\n{sum}  vibekey_0.2.0_amd64.deb\nshort  x\n",
+            "b".repeat(64)
+        );
+        assert_eq!(
+            listed_sum(&sums, "vibekey_0.2.0_amd64.deb"),
+            Some(sum.as_str())
+        );
         assert_eq!(listed_sum(&sums, "vibekey_0.2.0"), None);
         assert_eq!(listed_sum(&sums, "x"), None);
     }

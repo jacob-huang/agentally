@@ -51,15 +51,23 @@ pub fn map_state(s: &str) -> Option<AgentState> {
 fn result(json: &[u8]) -> Result<Value, String> {
     let v: Value = serde_json::from_slice(json).map_err(|e| format!("unreadable reply: {e}"))?;
     if v.get("ok").and_then(Value::as_bool) == Some(false) {
-        let why = v.pointer("/error/message").and_then(Value::as_str).unwrap_or("error");
+        let why = v
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("error");
         return Err(why.to_owned());
     }
-    v.get("result").cloned().ok_or_else(|| "reply without result".into())
+    v.get("result")
+        .cloned()
+        .ok_or_else(|| "reply without result".into())
 }
 
 pub fn parse_agents(json: &[u8]) -> Result<Vec<Agent>, String> {
     let r = result(json)?;
-    let list = r.get("agents").and_then(Value::as_array).ok_or("reply without agents")?;
+    let list = r
+        .get("agents")
+        .and_then(Value::as_array)
+        .ok_or("reply without agents")?;
     Ok(list
         .iter()
         .filter_map(|a| {
@@ -81,7 +89,10 @@ pub fn parse_agents(json: &[u8]) -> Result<Vec<Agent>, String> {
 /// ids and gives the real key as `recordedPaneKey`.
 pub fn parse_terminals(json: &[u8]) -> Result<HashMap<String, String>, String> {
     let r = result(json)?;
-    let list = r.get("terminals").and_then(Value::as_array).ok_or("reply without terminals")?;
+    let list = r
+        .get("terminals")
+        .and_then(Value::as_array)
+        .ok_or("reply without terminals")?;
     Ok(list
         .iter()
         .filter_map(|t| {
@@ -122,7 +133,9 @@ pub fn sync(
     let mut log = Vec::new();
     let mut present = Vec::new();
     for a in agents {
-        let Some(state) = map_state(&a.state) else { continue };
+        let Some(state) = map_state(&a.state) else {
+            continue;
+        };
         let handle = a.pane.as_ref().and_then(|p| terminals.get(p));
         if handle.is_some_and(|h| hooked.contains(h)) {
             continue;
@@ -158,11 +171,23 @@ pub fn sync(
         let prev = reg.update(SOURCE, &a.id, state, a.cwd.clone(), at);
         reg.touch(SOURCE, &a.id, now);
         if let Some(h) = handle {
-            reg.set_orca(SOURCE, &a.id, OrcaTerminal { handle: h.clone(), cli: cli.map(str::to_owned) });
+            reg.set_orca(
+                SOURCE,
+                &a.id,
+                OrcaTerminal {
+                    handle: h.clone(),
+                    cli: cli.map(str::to_owned),
+                },
+            );
         }
         if prev != Some(state) {
             let short: String = a.id.chars().take(8).collect();
-            log.push(format!("session orca/{short}: {} → {} (Orca {})", prev.map_or("new", |p| p.name()), state.name(), a.state));
+            log.push(format!(
+                "session orca/{short}: {} → {} (Orca {})",
+                prev.map_or("new", |p| p.name()),
+                state.name(),
+                a.state
+            ));
         }
     }
     for id in reg.ids(SOURCE) {
@@ -170,7 +195,9 @@ pub fn sync(
             reg.end(SOURCE, &id);
             seen.remove(&id);
             let short: String = id.chars().take(8).collect();
-            log.push(format!("session orca/{short}: ended (gone from Orca or reported by hooks)"));
+            log.push(format!(
+                "session orca/{short}: ended (gone from Orca or reported by hooks)"
+            ));
         }
     }
     seen.retain(|id, _| present.contains(id));
@@ -205,7 +232,9 @@ fn shim() -> Option<String> {
 fn shim() -> Option<String> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+        })?;
     let p = base.join("orca/linux-orca-cli-shim/orca");
     p.is_file().then(|| p.display().to_string())
 }
@@ -213,9 +242,18 @@ fn shim() -> Option<String> {
 fn run(cli: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     let mut c = Command::new(cli);
     c.args(args).stdin(Stdio::null()).stderr(Stdio::piped());
-    let out = run_timed(c, TIMEOUT, &format!("orca {}", args[..2].join(" ")), "the Orca timeout")?;
+    let out = run_timed(
+        c,
+        TIMEOUT,
+        &format!("orca {}", args[..2].join(" ")),
+        "the Orca timeout",
+    )?;
     if !out.status.success() && out.stdout.is_empty() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().chars().take(200).collect());
+        return Err(String::from_utf8_lossy(&out.stderr)
+            .trim()
+            .chars()
+            .take(200)
+            .collect());
     }
     Ok(out.stdout)
 }
@@ -247,7 +285,13 @@ pub fn spawn(hub: Arc<Hub>) {
                 thread::sleep(poll);
                 continue;
             };
-            let step = poll_once(&hub, &cli, &mut seen, &mut terminals, cfg.sessions.done_decay);
+            let step = poll_once(
+                &hub,
+                &cli,
+                &mut seen,
+                &mut terminals,
+                cfg.sessions.done_decay,
+            );
             match step {
                 Ok(()) => {
                     if last_error.take().is_some() {
@@ -257,7 +301,10 @@ pub fn spawn(hub: Arc<Hub>) {
                 }
                 Err(e) => {
                     if last_error.as_deref() != Some(&e) {
-                        eprintln!("orca: cannot read agent states ({e}); retrying every {} s", BACKOFF.as_secs());
+                        eprintln!(
+                            "orca: cannot read agent states ({e}); retrying every {} s",
+                            BACKOFF.as_secs()
+                        );
                         last_error = Some(e);
                     }
                     // Orca quit or broke: its agents' last states are not
@@ -288,7 +335,10 @@ fn poll_once(
     let agents = parse_agents(&run(cli, &["agent", "list", "--json"])?)?;
     // Terminal handles only change when terminals open; refresh the map
     // when an agent sits in a pane it does not know.
-    if agents.iter().any(|a| a.pane.as_ref().is_some_and(|p| !terminals.contains_key(p))) {
+    if agents
+        .iter()
+        .any(|a| a.pane.as_ref().is_some_and(|p| !terminals.contains_key(p)))
+    {
         match run(cli, &["terminal", "list", "--json"]).and_then(|j| parse_terminals(&j)) {
             Ok(t) => *terminals = t,
             Err(e) => eprintln!("orca: cannot list terminals ({e})"),
@@ -312,13 +362,18 @@ fn poll_once(
 
 /// Ask Orca to show a terminal, in the background.
 pub fn switch(cli: String, handle: String) {
-    thread::spawn(move || match run(&cli, &["terminal", "switch", "--terminal", &handle, "--json"]) {
-        Ok(out) => {
-            if let Err(e) = result(&out) {
-                eprintln!("orca: terminal switch to {handle} failed: {e}");
+    thread::spawn(move || {
+        match run(
+            &cli,
+            &["terminal", "switch", "--terminal", &handle, "--json"],
+        ) {
+            Ok(out) => {
+                if let Err(e) = result(&out) {
+                    eprintln!("orca: terminal switch to {handle} failed: {e}");
+                }
             }
+            Err(e) => eprintln!("orca: terminal switch to {handle} failed: {e}"),
         }
-        Err(e) => eprintln!("orca: terminal switch to {handle} failed: {e}"),
     });
 }
 
@@ -355,12 +410,22 @@ mod tests {
     #[test]
     #[ignore]
     fn live_orca() {
-        let cli = std::env::var("ORCA_CLI").expect("set ORCA_CLI to the Orca app's CLI (not the screen reader)");
+        let cli = std::env::var("ORCA_CLI")
+            .expect("set ORCA_CLI to the Orca app's CLI (not the screen reader)");
         let agents = parse_agents(&run(&cli, &["agent", "list", "--json"]).unwrap()).unwrap();
         let terms = parse_terminals(&run(&cli, &["terminal", "list", "--json"]).unwrap()).unwrap();
         let mut r = Registry::default();
         let mut seen = Seen::new();
-        let log = sync(&mut r, &mut seen, &agents, &terms, Some(&cli), Duration::from_secs(600), now_ms(), Instant::now());
+        let log = sync(
+            &mut r,
+            &mut seen,
+            &agents,
+            &terms,
+            Some(&cli),
+            Duration::from_secs(600),
+            now_ms(),
+            Instant::now(),
+        );
         println!("{} agents, {} terminals", agents.len(), terms.len());
         for l in log {
             println!("{l}");
@@ -380,9 +445,11 @@ mod tests {
         assert_eq!(a[2].pane.as_deref(), Some("tab2:leaf2"));
         let t = parse_terminals(TERMINALS.as_bytes()).unwrap();
         assert_eq!(t["tab1:leaf1"], "term_1");
-        assert!(parse_agents(br#"{"ok":false,"error":{"message":"Orca is not running"}}"#)
-            .unwrap_err()
-            .contains("not running"));
+        assert!(
+            parse_agents(br#"{"ok":false,"error":{"message":"Orca is not running"}}"#)
+                .unwrap_err()
+                .contains("not running")
+        );
     }
 
     #[test]
@@ -397,21 +464,66 @@ mod tests {
 
         // A hook session already reports on term_1.
         r.update("claude", "hooked", AgentState::Working, None, t0);
-        r.set_orca("claude", "hooked", OrcaTerminal { handle: "term_1".into(), cli: None });
-        let log = sync(&mut r, &mut seen, &agents, &terms, Some("orca"), decay, now_ms, t0);
+        r.set_orca(
+            "claude",
+            "hooked",
+            OrcaTerminal {
+                handle: "term_1".into(),
+                cli: None,
+            },
+        );
+        let log = sync(
+            &mut r,
+            &mut seen,
+            &agents,
+            &terms,
+            Some("orca"),
+            decay,
+            now_ms,
+            t0,
+        );
         assert_eq!(log.len(), 1, "{log:?}");
-        assert_eq!(r.ids(SOURCE), vec!["term-b".to_owned()], "old done chat and hooked terminal skipped");
+        assert_eq!(
+            r.ids(SOURCE),
+            vec!["term-b".to_owned()],
+            "old done chat and hooked terminal skipped"
+        );
         // An old finished terminal comes in idle: reachable, not lit.
         let mut old = agents.clone();
-        old.push(Agent { id: "term-old".into(), state: "done".into(), updated_ms: 1000, pane: Some("tab9:leaf9".into()), cwd: None });
+        old.push(Agent {
+            id: "term-old".into(),
+            state: "done".into(),
+            updated_ms: 1000,
+            pane: Some("tab9:leaf9".into()),
+            cwd: None,
+        });
         let mut terms9 = terms.clone();
         terms9.insert("tab9:leaf9".into(), "term_9".into());
         let mut r9 = Registry::default();
-        sync(&mut r9, &mut Seen::new(), &old, &terms9, None, decay, now_ms, t0);
-        let idle = r9.list(t0).into_iter().find(|s| s.id == "term-old").unwrap();
-        assert_eq!((idle.state, idle.orca.as_deref()), (AgentState::Idle, Some("term_9")));
+        sync(
+            &mut r9,
+            &mut Seen::new(),
+            &old,
+            &terms9,
+            None,
+            decay,
+            now_ms,
+            t0,
+        );
+        let idle = r9
+            .list(t0)
+            .into_iter()
+            .find(|s| s.id == "term-old")
+            .unwrap();
+        assert_eq!(
+            (idle.state, idle.orca.as_deref()),
+            (AgentState::Idle, Some("term_9"))
+        );
         r9.expire(t0 + Duration::from_secs(60));
-        assert!(r9.ids(SOURCE).contains(&"term-old".to_owned()), "not forgotten at once");
+        assert!(
+            r9.ids(SOURCE).contains(&"term-old".to_owned()),
+            "not forgotten at once"
+        );
         assert_eq!(r.aggregate(), AgentState::Waiting);
         assert_eq!(r.orca_target(t0).unwrap().handle, "term_2");
 
@@ -425,12 +537,33 @@ mod tests {
         assert_eq!(r.aggregate(), AgentState::Done);
         r.acknowledge();
         // term_1 is no longer hooked, so its agent is imported now.
-        let log = sync(&mut r, &mut seen, &done, &terms, None, decay, now_ms + 5000, t0);
+        let log = sync(
+            &mut r,
+            &mut seen,
+            &done,
+            &terms,
+            None,
+            decay,
+            now_ms + 5000,
+            t0,
+        );
         assert_eq!(log.len(), 1, "{log:?}");
-        assert_eq!(r.list(t0).iter().find(|s| s.id == "term-b").unwrap().state, AgentState::Idle);
+        assert_eq!(
+            r.list(t0).iter().find(|s| s.id == "term-b").unwrap().state,
+            AgentState::Idle
+        );
 
         // Gone from Orca: ended.
-        let log = sync(&mut r, &mut seen, &done[..1], &terms, None, decay, now_ms, t0);
+        let log = sync(
+            &mut r,
+            &mut seen,
+            &done[..1],
+            &terms,
+            None,
+            decay,
+            now_ms,
+            t0,
+        );
         assert_eq!(log.len(), 2, "{log:?}");
         assert!(r.ids(SOURCE).is_empty());
     }

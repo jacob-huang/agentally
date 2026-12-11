@@ -11,7 +11,9 @@ pub struct Grab {
 
 impl Grab {
     pub fn open(path: &str) -> Result<Grab, String> {
-        Ok(Grab { path: path.to_owned() })
+        Ok(Grab {
+            path: path.to_owned(),
+        })
     }
 
     pub fn paths(&self) -> Vec<String> {

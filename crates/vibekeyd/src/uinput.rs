@@ -81,13 +81,22 @@ impl Keyboard {
             ioctl(&file, UI_SET_RELBIT, r.into())?;
         }
         let mut setup = UinputSetup {
-            id: InputId { bustype: BUS_VIRTUAL, vendor: 0xfff1, product: 0x00dd, version: 1 },
+            id: InputId {
+                bustype: BUS_VIRTUAL,
+                vendor: 0xfff1,
+                product: 0x00dd,
+                version: 1,
+            },
             name: [0; 80],
             ff_effects_max: 0,
         };
         let name = b"vibekey virtual keyboard";
         setup.name[..name.len()].copy_from_slice(name);
-        ioctl(&file, UI_DEV_SETUP, &setup as *const UinputSetup as libc::c_ulong)?;
+        ioctl(
+            &file,
+            UI_DEV_SETUP,
+            &setup as *const UinputSetup as libc::c_ulong,
+        )?;
         ioctl(&file, UI_DEV_CREATE, 0)?;
         // Give udev and the compositor time to pick the device up.
         sleep(Duration::from_millis(300));
@@ -95,10 +104,21 @@ impl Keyboard {
     }
 
     fn emit(&mut self, kind: u16, code: u16, value: i32) -> io::Result<()> {
-        let ev = InputEvent { time: libc::timeval { tv_sec: 0, tv_usec: 0 }, kind, code, value };
+        let ev = InputEvent {
+            time: libc::timeval {
+                tv_sec: 0,
+                tv_usec: 0,
+            },
+            kind,
+            code,
+            value,
+        };
         // SAFETY: InputEvent is repr(C) plain data, matching struct input_event.
         let bytes = unsafe {
-            std::slice::from_raw_parts(&ev as *const InputEvent as *const u8, std::mem::size_of::<InputEvent>())
+            std::slice::from_raw_parts(
+                &ev as *const InputEvent as *const u8,
+                std::mem::size_of::<InputEvent>(),
+            )
         };
         self.file.write_all(bytes)
     }

@@ -69,7 +69,13 @@ pub struct Registry {
 
 impl Registry {
     pub fn new(timeouts: Timeouts) -> Registry {
-        Registry { sessions: HashMap::new(), timeouts, selected: None, top_at_pick: None, visited: Vec::new() }
+        Registry {
+            sessions: HashMap::new(),
+            timeouts,
+            selected: None,
+            top_at_pick: None,
+            visited: Vec::new(),
+        }
     }
 
     /// Returns the previous state (`None` for a new session).
@@ -77,12 +83,28 @@ impl Registry {
         self.timeouts = t;
     }
 
-    pub fn update(&mut self, source: &str, id: &str, state: AgentState, cwd: Option<String>, now: Instant) -> Option<AgentState> {
-        let prev = self.sessions.get(&(source.to_owned(), id.to_owned())).map(|s| s.state);
+    pub fn update(
+        &mut self,
+        source: &str,
+        id: &str,
+        state: AgentState,
+        cwd: Option<String>,
+        now: Instant,
+    ) -> Option<AgentState> {
+        let prev = self
+            .sessions
+            .get(&(source.to_owned(), id.to_owned()))
+            .map(|s| s.state);
         let entry = self
             .sessions
             .entry((source.to_owned(), id.to_owned()))
-            .or_insert(Session { state, cwd: None, orca: None, updated: now, alive: now });
+            .or_insert(Session {
+                state,
+                cwd: None,
+                orca: None,
+                updated: now,
+                alive: now,
+            });
         entry.state = state;
         entry.updated = now;
         entry.alive = entry.alive.max(now);
@@ -109,7 +131,11 @@ impl Registry {
 
     /// Ids of the sessions from one source.
     pub fn ids(&self, source: &str) -> Vec<String> {
-        self.sessions.keys().filter(|(s, _)| s == source).map(|(_, id)| id.clone()).collect()
+        self.sessions
+            .keys()
+            .filter(|(s, _)| s == source)
+            .map(|(_, id)| id.clone())
+            .collect()
     }
 
     /// Orca terminals that a session from another source already reports
@@ -124,7 +150,9 @@ impl Registry {
 
     /// An Orca CLI path some hook reported.
     pub fn orca_cli(&self) -> Option<String> {
-        self.sessions.values().find_map(|s| s.orca.as_ref()?.cli.clone())
+        self.sessions
+            .values()
+            .find_map(|s| s.orca.as_ref()?.cli.clone())
     }
 
     /// Where Orca voice delivery goes: the agent picked with `next_target`
@@ -133,7 +161,11 @@ impl Registry {
     pub fn orca_target(&self, now: Instant) -> Option<OrcaTerminal> {
         if let Some((h, at)) = &self.selected {
             if now.duration_since(*at) < self.timeouts.select {
-                if let Some(t) = self.sessions.values().find_map(|s| s.orca.as_ref().filter(|o| &o.handle == h)) {
+                if let Some(t) = self
+                    .sessions
+                    .values()
+                    .find_map(|s| s.orca.as_ref().filter(|o| &o.handle == h))
+                {
                     return Some(t.clone());
                 }
             }
@@ -163,13 +195,22 @@ impl Registry {
                     .and_then(|c| c.trim_end_matches('/').rsplit('/').next())
                     .filter(|l| !l.is_empty())
                     .map(str::to_owned)
-                    .unwrap_or_else(|| format!("{source}/{}", id.chars().take(8).collect::<String>()));
+                    .unwrap_or_else(|| {
+                        format!("{source}/{}", id.chars().take(8).collect::<String>())
+                    });
                 (key, s, label)
             })
             .collect();
         // Ties go to hook sessions (not polled from Orca), then by id, so the
         // order is stable.
-        v.sort_by_key(|(k, s, _)| (s.state, std::cmp::Reverse(s.updated), k.0 == "orca", k.1.clone()));
+        v.sort_by_key(|(k, s, _)| {
+            (
+                s.state,
+                std::cmp::Reverse(s.updated),
+                k.0 == "orca",
+                k.1.clone(),
+            )
+        });
         let mut seen = HashSet::new();
         v.retain(|(_, s, _)| seen.insert(s.orca.as_ref().unwrap().handle.clone()));
         v.into_iter().map(|(_, s, l)| (s, l)).collect()
@@ -181,9 +222,9 @@ impl Registry {
     pub fn next_target(&mut self, now: Instant) -> Option<Target> {
         let list = self.targets();
         let current = match &self.selected {
-            Some((h, at)) if now.duration_since(*at) < self.timeouts.select => {
-                list.iter().position(|(s, _)| &s.orca.as_ref().unwrap().handle == h)
-            }
+            Some((h, at)) if now.duration_since(*at) < self.timeouts.select => list
+                .iter()
+                .position(|(s, _)| &s.orca.as_ref().unwrap().handle == h),
             _ => None,
         };
         let handle = |i: usize| list[i].0.orca.as_ref().unwrap().handle.clone();
@@ -228,14 +269,17 @@ impl Registry {
     }
 
     pub fn end(&mut self, source: &str, id: &str) -> bool {
-        self.sessions.remove(&(source.to_owned(), id.to_owned())).is_some()
+        self.sessions
+            .remove(&(source.to_owned(), id.to_owned()))
+            .is_some()
     }
 
     /// Apply timeouts. Returns true if anything changed.
     pub fn expire(&mut self, now: Instant) -> bool {
         let t = self.timeouts.clone();
         let before = self.sessions.len();
-        self.sessions.retain(|_, s| now.duration_since(s.alive) < t.forget);
+        self.sessions
+            .retain(|_, s| now.duration_since(s.alive) < t.forget);
         let mut changed = self.sessions.len() != before;
         for s in self.sessions.values_mut() {
             let decay = match s.state {
@@ -267,7 +311,11 @@ impl Registry {
 
     /// Most urgent state across sessions; `Idle` when there are none.
     pub fn aggregate(&self) -> AgentState {
-        self.sessions.values().map(|s| s.state).min().unwrap_or(AgentState::Idle)
+        self.sessions
+            .values()
+            .map(|s| s.state)
+            .min()
+            .unwrap_or(AgentState::Idle)
     }
 
     pub fn len(&self) -> usize {
@@ -291,7 +339,11 @@ impl Registry {
                 updated_ms_ago: now.duration_since(s.updated).as_millis() as u64,
             })
             .collect();
-        v.sort_by(|a, b| a.state.cmp(&b.state).then(a.updated_ms_ago.cmp(&b.updated_ms_ago)));
+        v.sort_by(|a, b| {
+            a.state
+                .cmp(&b.state)
+                .then(a.updated_ms_ago.cmp(&b.updated_ms_ago))
+        });
         v
     }
 }
@@ -305,7 +357,10 @@ mod tests {
     fn orca_target_prefers_waiting_then_recent() {
         let t0 = Instant::now();
         let s = |n: u64| t0 + Duration::from_secs(n);
-        let term = |h: &str| OrcaTerminal { handle: h.into(), cli: None };
+        let term = |h: &str| OrcaTerminal {
+            handle: h.into(),
+            cli: None,
+        };
         let mut r = Registry::default();
         assert_eq!(r.orca_target(s(9)), None);
         r.update("claude", "a", Done, None, s(1));
@@ -326,7 +381,10 @@ mod tests {
     fn next_target_cycles_most_urgent_first_and_sets_dictation() {
         let t0 = Instant::now();
         let s = |n: u64| t0 + Duration::from_secs(n);
-        let term = |h: &str| OrcaTerminal { handle: h.into(), cli: None };
+        let term = |h: &str| OrcaTerminal {
+            handle: h.into(),
+            cli: None,
+        };
         let mut r = Registry::default();
         assert_eq!(r.next_target(s(0)), None);
         r.update("claude", "a", Done, Some("/p/alpha".into()), s(1));
@@ -340,10 +398,16 @@ mod tests {
         r.set_orca("orca", "dup", term("ta"));
         r.update("claude", "x", Waiting, None, s(4)); // no terminal: never picked
 
-        let pick = |r: &mut Registry, n| r.next_target(s(n)).map(|t| (t.terminal.handle, t.label, t.index, t.of));
+        let pick = |r: &mut Registry, n| {
+            r.next_target(s(n))
+                .map(|t| (t.terminal.handle, t.label, t.index, t.of))
+        };
         assert_eq!(pick(&mut r, 100), Some(("tb".into(), "beta".into(), 1, 3)));
         // Taps far apart (reading the popup in between) still step on.
-        assert_eq!(pick(&mut r, 130), Some(("tc".into(), "claude/c".into(), 2, 3)));
+        assert_eq!(
+            pick(&mut r, 130),
+            Some(("tc".into(), "claude/c".into(), 2, 3))
+        );
         assert_eq!(pick(&mut r, 190), Some(("ta".into(), "alpha".into(), 3, 3)));
         // Dictation follows the pick even though b is waiting.
         assert_eq!(r.orca_target(s(191)).unwrap().handle, "ta");
@@ -358,7 +422,10 @@ mod tests {
         r.update("orca", "b", Waiting, Some("/p/beta/".into()), s(223)); // b moves up again
         assert_eq!(pick(&mut r, 224).unwrap().0, "tc");
         // After `select` without a tap, start over at the most urgent.
-        r.set_timeouts(Timeouts { select: Duration::from_secs(60), ..Timeouts::default() });
+        r.set_timeouts(Timeouts {
+            select: Duration::from_secs(60),
+            ..Timeouts::default()
+        });
         assert_eq!(pick(&mut r, 300).unwrap().0, "tb"); // b waiting, newest
         r.update("orca", "b", Done, Some("/p/beta/".into()), s(301));
         // The pick stays the dictation target while current, even once done...
@@ -371,7 +438,10 @@ mod tests {
     fn keep_alive_does_not_change_rank_or_fade() {
         let t0 = Instant::now();
         let s = |n: u64| t0 + Duration::from_secs(n);
-        let term = |h: &str| OrcaTerminal { handle: h.into(), cli: None };
+        let term = |h: &str| OrcaTerminal {
+            handle: h.into(),
+            cli: None,
+        };
         let mut r = Registry::default();
         r.update("claude", "hook", Done, None, s(10));
         r.set_orca("claude", "hook", term("ta"));
@@ -386,14 +456,20 @@ mod tests {
         }
         r.expire(s(13 * 3600 + 1));
         assert!(r.ids("orca").contains(&"polled".to_owned()));
-        assert!(r.ids("claude").is_empty(), "the silent hook session is forgotten");
+        assert!(
+            r.ids("claude").is_empty(),
+            "the silent hook session is forgotten"
+        );
         // Done still fades from when it finished.
         assert_eq!(r.list(s(13 * 3600 + 1))[0].state, Idle);
         // Working stays working while listed.
         r.update("orca", "w", Working, None, s(0));
         r.touch("orca", "w", s(3000));
         r.expire(s(3001));
-        assert_eq!(r.list(s(3001)).iter().find(|x| x.id == "w").unwrap().state, Working);
+        assert_eq!(
+            r.list(s(3001)).iter().find(|x| x.id == "w").unwrap().state,
+            Working
+        );
     }
 
     #[test]

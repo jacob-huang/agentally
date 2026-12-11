@@ -7,7 +7,8 @@ use std::process::{Child, Command, Stdio};
 /// Name of Studio's main process (`Ulanzi Studio.app/Contents/MacOS/UlanziDeck`).
 const PROCESS: &[u8] = b"UlanziDeck";
 pub const CONFLICT: &str = "Ulanzi Studio is running; quit it so vibekey can use the receiver";
-const MESSAGE: &str = "Ulanzi Studio is running, and only one program can use the Vibe Key at a time.\n\n\
+const MESSAGE: &str =
+    "Ulanzi Studio is running, and only one program can use the Vibe Key at a time.\n\n\
     Please quit Ulanzi Studio. vibekey starts by itself as soon as it has closed.";
 
 /// Whether Ulanzi Studio is running.
@@ -18,7 +19,10 @@ pub fn is_running() -> bool {
         let count = libc::proc_listallpids(std::ptr::null_mut(), 0);
         // Room for processes started between the two calls.
         let mut pids = vec![0 as libc::pid_t; count.max(0) as usize + 64];
-        let n = libc::proc_listallpids(pids.as_mut_ptr().cast(), size_of_val(&pids[..]) as libc::c_int);
+        let n = libc::proc_listallpids(
+            pids.as_mut_ptr().cast(),
+            size_of_val(&pids[..]) as libc::c_int,
+        );
         pids.truncate(n.max(0) as usize);
         pids.into_iter().any(|pid| {
             let mut name = [0u8; 64];
@@ -37,7 +41,11 @@ pub struct Guard {
 
 impl Default for Guard {
     fn default() -> Guard {
-        Guard { asked: false, dialog: None, show: dialog }
+        Guard {
+            asked: false,
+            dialog: None,
+            show: dialog,
+        }
     }
 }
 
@@ -94,13 +102,21 @@ mod tests {
     #[test]
     fn asks_once_per_conflict_and_closes_the_dialog() {
         let show = || Command::new("/bin/sleep").arg("60").spawn().ok();
-        let mut g = Guard { asked: false, dialog: None, show };
+        let mut g = Guard {
+            asked: false,
+            dialog: None,
+            show,
+        };
         g.update(false);
         assert!(g.dialog.is_none());
         g.update(true);
         let first = g.dialog.as_ref().unwrap().id();
         g.update(true);
-        assert_eq!(g.dialog.as_ref().unwrap().id(), first, "still the same dialog");
+        assert_eq!(
+            g.dialog.as_ref().unwrap().id(),
+            first,
+            "still the same dialog"
+        );
         g.update(false);
         assert!(g.dialog.is_none(), "closed once Studio is gone");
         g.update(true);

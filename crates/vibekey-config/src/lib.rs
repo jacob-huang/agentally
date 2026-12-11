@@ -35,13 +35,20 @@ pub enum Action {
     /// Mouse wheel steps; positive scrolls up.
     Scroll(i32),
     /// Keep a shortcut pressed until the control is released (hold only).
-    Hold { combo: Combo, listening: bool },
+    Hold {
+        combo: Combo,
+        listening: bool,
+    },
     /// Push-to-talk: record while held, transcribe on release (hold only).
     /// `deliver` overrides where the text goes for this gesture.
-    Voice { deliver: Option<DeliverMode> },
+    Voice {
+        deliver: Option<DeliverMode>,
+    },
     /// Hands-free: start recording; the next press of the same control
     /// stops it and transcribes (tap or double).
-    VoiceToggle { deliver: Option<DeliverMode> },
+    VoiceToggle {
+        deliver: Option<DeliverMode>,
+    },
     /// Switch the runtime delivery between typing and Orca.
     VoiceDeliverToggle,
     /// Show the next agent's Orca terminal, most urgent first; repeated
@@ -143,7 +150,9 @@ impl DeliverMode {
     }
 
     pub fn parse(s: &str) -> Option<DeliverMode> {
-        [DeliverMode::Type, DeliverMode::Orca, DeliverMode::Command].into_iter().find(|m| m.name() == s)
+        [DeliverMode::Type, DeliverMode::Orca, DeliverMode::Command]
+            .into_iter()
+            .find(|m| m.name() == s)
     }
 }
 
@@ -163,7 +172,11 @@ pub enum Deliver {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stt {
     /// OpenAI-compatible `POST …/audio/transcriptions` (multipart).
-    Http { url: String, model: String, api_key_env: Option<String> },
+    Http {
+        url: String,
+        model: String,
+        api_key_env: Option<String>,
+    },
     /// `sh -c` with the WAV path in `VIBEKEY_WAV`; prints the text.
     Command(String),
 }
@@ -239,7 +252,9 @@ impl Config {
 
     /// Defaults overlaid with `user` (TOML text).
     pub fn parse(user: Option<&str>) -> Result<Config, String> {
-        let mut base: Table = DEFAULT_TOML.parse().map_err(|e| format!("built-in defaults: {e}"))?;
+        let mut base: Table = DEFAULT_TOML
+            .parse()
+            .map_err(|e| format!("built-in defaults: {e}"))?;
         if let Some(text) = user {
             let over: Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
             merge(&mut base, over, &mut Vec::new());
@@ -258,7 +273,9 @@ impl Config {
 
     /// Merged TOML (defaults plus user file) for display.
     pub fn effective_toml(user: Option<&str>) -> Result<String, String> {
-        let mut base: Table = DEFAULT_TOML.parse().map_err(|e| format!("built-in defaults: {e}"))?;
+        let mut base: Table = DEFAULT_TOML
+            .parse()
+            .map_err(|e| format!("built-in defaults: {e}"))?;
         if let Some(text) = user {
             let over: Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
             merge(&mut base, over, &mut Vec::new());
@@ -270,7 +287,9 @@ impl Config {
     /// (application id, window class); the first profile listing one wins.
     pub fn profile_for(&self, names: &[&str]) -> Option<&Profile> {
         let keys: Vec<String> = names.iter().map(|n| app_key(n)).collect();
-        self.profiles.iter().find(|p| p.apps.iter().any(|a| keys.contains(a)))
+        self.profiles
+            .iter()
+            .find(|p| p.apps.iter().any(|a| keys.contains(a)))
     }
 
     pub fn profile_names(&self) -> impl Iterator<Item = &str> {
@@ -288,7 +307,9 @@ impl Config {
     }
 
     pub fn action(&self, control: Button, gesture: Gesture) -> &Action {
-        self.bindings.get(&(control, gesture)).unwrap_or(&Action::None)
+        self.bindings
+            .get(&(control, gesture))
+            .unwrap_or(&Action::None)
     }
 
     /// Whether a gesture has a binding (a bound `double` delays `tap`, a
@@ -303,7 +324,12 @@ impl Config {
     pub fn voice_starts_on(&self, control: Button) -> bool {
         [Gesture::Tap, Gesture::Double, Gesture::Hold]
             .iter()
-            .any(|g| matches!(self.action(control, *g), Action::Voice { .. } | Action::VoiceToggle { .. }))
+            .any(|g| {
+                matches!(
+                    self.action(control, *g),
+                    Action::Voice { .. } | Action::VoiceToggle { .. }
+                )
+            })
     }
 
     pub fn lights(&self, state: AgentState) -> StateLights {
@@ -335,8 +361,9 @@ fn parse_bindings(
 ) -> Result<HashMap<(Button, Gesture), Action>, String> {
     let mut bindings = HashMap::new();
     for (control, gestures) in raw {
-        let button = Button::parse(control)
-            .ok_or_else(|| format!("{prefix}.{control}: unknown control (key1, key2, key3, knob)"))?;
+        let button = Button::parse(control).ok_or_else(|| {
+            format!("{prefix}.{control}: unknown control (key1, key2, key3, knob)")
+        })?;
         for (gname, value) in gestures {
             let at = format!("{prefix}.{control}.{gname}");
             let gesture = Gesture::parse(gname)
@@ -347,13 +374,19 @@ fn parse_bindings(
             }
             let action = parse_action(value, macros).map_err(|e| format!("{at}: {e}"))?;
             if matches!(action, Action::Hold { .. }) && gesture != Gesture::Hold {
-                return Err(format!("{at}: {{ hold = … }} only works on the hold gesture"));
+                return Err(format!(
+                    "{at}: {{ hold = … }} only works on the hold gesture"
+                ));
             }
             if matches!(action, Action::Voice { .. }) && gesture != Gesture::Hold {
                 return Err(format!("{at}: \"voice\" (push-to-talk) only works on the hold gesture; use \"voice_toggle\""));
             }
-            if matches!(action, Action::VoiceToggle { .. }) && !matches!(gesture, Gesture::Tap | Gesture::Double) {
-                return Err(format!("{at}: \"voice_toggle\" only works on tap or double"));
+            if matches!(action, Action::VoiceToggle { .. })
+                && !matches!(gesture, Gesture::Tap | Gesture::Double)
+            {
+                return Err(format!(
+                    "{at}: \"voice_toggle\" only works on tap or double"
+                ));
             }
             bindings.insert((button, gesture), action);
         }
@@ -499,34 +532,59 @@ struct RawDevice {
 }
 
 fn validate(t: Table) -> Result<Config, String> {
-    let raw: Raw = Value::Table(t).try_into().map_err(|e: toml::de::Error| e.to_string())?;
+    let raw: Raw = Value::Table(t)
+        .try_into()
+        .map_err(|e: toml::de::Error| e.to_string())?;
 
     let g = &raw.gestures;
     if !(100..=5000).contains(&g.hold_ms) {
-        return Err(format!("gestures.hold_ms = {} (allowed 100-5000)", g.hold_ms));
+        return Err(format!(
+            "gestures.hold_ms = {} (allowed 100-5000)",
+            g.hold_ms
+        ));
     }
     if !(50..=2000).contains(&g.double_tap_ms) {
-        return Err(format!("gestures.double_tap_ms = {} (allowed 50-2000)", g.double_tap_ms));
+        return Err(format!(
+            "gestures.double_tap_ms = {} (allowed 50-2000)",
+            g.double_tap_ms
+        ));
     }
     if g.debounce_ms > 200 {
-        return Err(format!("gestures.debounce_ms = {} (allowed 0-200)", g.debounce_ms));
+        return Err(format!(
+            "gestures.debounce_ms = {} (allowed 0-200)",
+            g.debounce_ms
+        ));
     }
 
     let mut macros = HashMap::new();
     for (name, v) in &raw.macros {
-        macros.insert(name.clone(), parse_steps(v).map_err(|e| format!("macros.{name}: {e}"))?);
+        macros.insert(
+            name.clone(),
+            parse_steps(v).map_err(|e| format!("macros.{name}: {e}"))?,
+        );
     }
 
     let bindings = parse_bindings(&raw.bindings, &macros, "bindings")?;
     let mut profiles = Vec::new();
     for (name, p) in &raw.profiles {
         let at = format!("profiles.{name}");
-        let apps: Vec<String> = p.apps.iter().map(|a| app_key(a)).filter(|a| !a.is_empty()).collect();
+        let apps: Vec<String> = p
+            .apps
+            .iter()
+            .map(|a| app_key(a))
+            .filter(|a| !a.is_empty())
+            .collect();
         if apps.is_empty() {
-            return Err(format!("{at}.match: list at least one application (e.g. [\"firefox\"])"));
+            return Err(format!(
+                "{at}.match: list at least one application (e.g. [\"firefox\"])"
+            ));
         }
         let bindings = parse_bindings(&p.bindings, &macros, &format!("{at}.bindings"))?;
-        profiles.push(Profile { name: name.clone(), apps, bindings });
+        profiles.push(Profile {
+            name: name.clone(),
+            apps,
+            bindings,
+        });
     }
 
     let mut lights = HashMap::new();
@@ -577,12 +635,19 @@ fn validate(t: Table) -> Result<Config, String> {
     }
 
     let voice = validate_voice(&raw.voice)?;
-    let tables = std::iter::once(("bindings".to_owned(), &bindings))
-        .chain(profiles.iter().map(|p| (format!("profiles.{}.bindings", p.name), &p.bindings)));
+    let tables = std::iter::once(("bindings".to_owned(), &bindings)).chain(
+        profiles
+            .iter()
+            .map(|p| (format!("profiles.{}.bindings", p.name), &p.bindings)),
+    );
     for (at, table) in tables {
         for ((b, g), action) in table {
-            if let Action::Voice { deliver: Some(m) } | Action::VoiceToggle { deliver: Some(m) } = action {
-                voice.delivering(*m).map_err(|e| format!("{at}.{}.{}: {e}", b.name(), g.name()))?;
+            if let Action::Voice { deliver: Some(m) } | Action::VoiceToggle { deliver: Some(m) } =
+                action
+            {
+                voice
+                    .delivering(*m)
+                    .map_err(|e| format!("{at}.{}.{}: {e}", b.name(), g.name()))?;
             }
         }
     }
@@ -610,20 +675,35 @@ fn validate(t: Table) -> Result<Config, String> {
         },
         orca: Orca {
             poll: (raw.orca.poll_s > 0).then(|| secs(raw.orca.poll_s.max(2))),
-            cli: Some(raw.orca.cli.trim().to_owned()).filter(|c| !c.is_empty()).or_else(|| voice.orca_cli.clone()),
+            cli: Some(raw.orca.cli.trim().to_owned())
+                .filter(|c| !c.is_empty())
+                .or_else(|| voice.orca_cli.clone()),
             select: secs(raw.orca.select_s.max(1)),
         },
-        updates: Updates { check: raw.updates.check.then(|| secs(raw.updates.every_h.clamp(1, 24 * 365) * 3600)) },
+        updates: Updates {
+            check: raw
+                .updates
+                .check
+                .then(|| secs(raw.updates.every_h.clamp(1, 24 * 365) * 3600)),
+        },
         voice,
         hooks,
     })
 }
 
-fn resolve_deliver(mode: DeliverMode, command: &Option<String>, orca_cli: &Option<String>) -> Result<Deliver, String> {
+fn resolve_deliver(
+    mode: DeliverMode,
+    command: &Option<String>,
+    orca_cli: &Option<String>,
+) -> Result<Deliver, String> {
     Ok(match mode {
         DeliverMode::Type => Deliver::Type,
-        DeliverMode::Orca => Deliver::Orca { cli: orca_cli.clone() },
-        DeliverMode::Command => Deliver::Command(command.clone().ok_or("needs voice.deliver_command")?),
+        DeliverMode::Orca => Deliver::Orca {
+            cli: orca_cli.clone(),
+        },
+        DeliverMode::Command => {
+            Deliver::Command(command.clone().ok_or("needs voice.deliver_command")?)
+        }
     })
 }
 
@@ -632,7 +712,11 @@ impl Voice {
     pub fn delivering(&self, mode: DeliverMode) -> Result<Voice, String> {
         let deliver = resolve_deliver(mode, &self.deliver_command, &self.orca_cli)
             .map_err(|e| format!("deliver = \"command\" {e}"))?;
-        Ok(Voice { deliver, deliver_mode: mode, ..self.clone() })
+        Ok(Voice {
+            deliver,
+            deliver_mode: mode,
+            ..self.clone()
+        })
     }
 }
 
@@ -642,10 +726,13 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
         "" | "auto" => None,
         s => Some(s.to_owned()),
     };
-    let cancel = match v.cancel.as_str() {
-        "" | "none" => None,
-        c => Some(Button::parse(c).ok_or_else(|| format!("voice.cancel = {c:?} (key1, key2, key3, knob or \"none\")"))?),
-    };
+    let cancel =
+        match v.cancel.as_str() {
+            "" | "none" => None,
+            c => Some(Button::parse(c).ok_or_else(|| {
+                format!("voice.cancel = {c:?} (key1, key2, key3, knob or \"none\")")
+            })?),
+        };
     if !(1..=600).contains(&v.max_s) {
         return Err(format!("voice.max_s = {} (allowed 1-600)", v.max_s));
     }
@@ -653,13 +740,20 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
         return Err(format!("voice.min_ms = {} (allowed 0-5000)", v.min_ms));
     }
     if !(-100.0..=0.0).contains(&v.silence_dbfs) {
-        return Err(format!("voice.silence_dbfs = {} (allowed -100 to 0)", v.silence_dbfs));
+        return Err(format!(
+            "voice.silence_dbfs = {} (allowed -100 to 0)",
+            v.silence_dbfs
+        ));
     }
     if !(1..=600).contains(&v.timeout_s) {
         return Err(format!("voice.timeout_s = {} (allowed 1-600)", v.timeout_s));
     }
-    let deliver_mode = DeliverMode::parse(&v.deliver)
-        .ok_or_else(|| format!("voice.deliver = {:?} (\"type\", \"orca\" or \"command\")", v.deliver))?;
+    let deliver_mode = DeliverMode::parse(&v.deliver).ok_or_else(|| {
+        format!(
+            "voice.deliver = {:?} (\"type\", \"orca\" or \"command\")",
+            v.deliver
+        )
+    })?;
     let deliver_command = opt(&v.deliver_command);
     let orca_cli = opt(&v.orca_cli);
     let deliver = resolve_deliver(deliver_mode, &deliver_command, &orca_cli)
@@ -669,12 +763,24 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
         "http" => {
             let url = s.url.trim();
             if !(url.starts_with("http://") || url.starts_with("https://")) {
-                return Err(format!("voice.stt.url = {url:?} (must start with http:// or https://)"));
+                return Err(format!(
+                    "voice.stt.url = {url:?} (must start with http:// or https://)"
+                ));
             }
-            Stt::Http { url: url.to_owned(), model: s.model.clone(), api_key_env: opt(&s.api_key_env) }
+            Stt::Http {
+                url: url.to_owned(),
+                model: s.model.clone(),
+                api_key_env: opt(&s.api_key_env),
+            }
         }
-        "command" => Stt::Command(opt(&s.command).ok_or("voice.stt.backend = \"command\" needs voice.stt.command")?),
-        b => return Err(format!("voice.stt.backend = {b:?} (\"http\" or \"command\")")),
+        "command" => Stt::Command(
+            opt(&s.command).ok_or("voice.stt.backend = \"command\" needs voice.stt.command")?,
+        ),
+        b => {
+            return Err(format!(
+                "voice.stt.backend = {b:?} (\"http\" or \"command\")"
+            ))
+        }
     };
     Ok(Voice {
         source,
@@ -722,14 +828,18 @@ fn parse_steps(v: &Value) -> Result<Vec<Step>, String> {
                 let (k, x) = t.iter().next().unwrap();
                 match k.as_str() {
                     "text" => {
-                        let s = x.as_str().ok_or_else(|| at("text must be a string".into()))?;
+                        let s = x
+                            .as_str()
+                            .ok_or_else(|| at("text must be a string".into()))?;
                         if let Some(c) = s.chars().find(|c| keys::char_key(*c).is_none()) {
                             return Err(at(format!("text contains {c:?}, which cannot be typed (US layout, ASCII only)")));
                         }
                         steps.push(Step::Text(s.to_owned()));
                     }
                     "command" => steps.push(Step::Command(
-                        x.as_str().ok_or_else(|| at("command must be a string".into()))?.to_owned(),
+                        x.as_str()
+                            .ok_or_else(|| at("command must be a string".into()))?
+                            .to_owned(),
                     )),
                     "wait_ms" => {
                         let ms = x.as_integer().filter(|n| (1..=10_000).contains(n));
@@ -742,14 +852,25 @@ fn parse_steps(v: &Value) -> Result<Vec<Step>, String> {
                             other => vec![other],
                         };
                         for k in list {
-                            let k = k.as_str().ok_or_else(|| at("keys must be strings".into()))?;
+                            let k = k
+                                .as_str()
+                                .ok_or_else(|| at("keys must be strings".into()))?;
                             steps.push(Step::Keys(keys::parse_combo(k).map_err(at)?));
                         }
                     }
-                    other => return Err(at(format!("unknown step {other:?} (text, command, wait_ms, keys)"))),
+                    other => {
+                        return Err(at(format!(
+                            "unknown step {other:?} (text, command, wait_ms, keys)"
+                        )))
+                    }
                 }
             }
-            _ => return Err(at("a step is a shortcut string or one of { text | command | wait_ms | keys = … }".into())),
+            _ => {
+                return Err(at(
+                    "a step is a shortcut string or one of { text | command | wait_ms | keys = … }"
+                        .into(),
+                ))
+            }
         }
     }
     if steps.is_empty() {
@@ -758,9 +879,22 @@ fn parse_steps(v: &Value) -> Result<Vec<Step>, String> {
     if steps.len() > MACRO_STEPS {
         return Err(format!("{} steps; at most {MACRO_STEPS}", steps.len()));
     }
-    let wait: Duration = steps.iter().map(|s| if let Step::Wait(d) = s { *d } else { Duration::ZERO }).sum();
+    let wait: Duration = steps
+        .iter()
+        .map(|s| {
+            if let Step::Wait(d) = s {
+                *d
+            } else {
+                Duration::ZERO
+            }
+        })
+        .sum();
     if wait > MACRO_WAIT {
-        return Err(format!("waits add up to {} ms; at most {} ms", wait.as_millis(), MACRO_WAIT.as_millis()));
+        return Err(format!(
+            "waits add up to {} ms; at most {} ms",
+            wait.as_millis(),
+            MACRO_WAIT.as_millis()
+        ));
     }
     Ok(steps)
 }
@@ -867,26 +1001,44 @@ mod tests {
              [profiles.terminal]\nmatch = [\"Orca\"]\n[profiles.terminal.bindings.key3]\ntap = \"Ctrl+C\"\n",
         ))
         .unwrap();
-        assert_eq!(c.profile_names().collect::<Vec<_>>(), ["browser", "terminal"]);
+        assert_eq!(
+            c.profile_names().collect::<Vec<_>>(),
+            ["browser", "terminal"]
+        );
         // Matched by window class or application id, any case, with or without .desktop.
         assert_eq!(c.profile_for(&["Firefox"]).unwrap().name, "browser");
-        assert_eq!(c.profile_for(&["x", "org.mozilla.firefox"]).unwrap().name, "browser");
+        assert_eq!(
+            c.profile_for(&["x", "org.mozilla.firefox"]).unwrap().name,
+            "browser"
+        );
         assert_eq!(c.profile_for(&["orca"]).unwrap().name, "terminal");
         assert!(c.profile_for(&["gedit"]).is_none());
         let b = c.with_profile(c.profile_for(&["firefox"]).unwrap());
-        assert_eq!(b.action(Button::Knob, Gesture::Right), &Action::Keys(vec![keys::parse_combo("Ctrl+Tab").unwrap()]));
+        assert_eq!(
+            b.action(Button::Knob, Gesture::Right),
+            &Action::Keys(vec![keys::parse_combo("Ctrl+Tab").unwrap()])
+        );
         // Gestures the profile leaves alone keep their base binding.
         assert_eq!(b.action(Button::Knob, Gesture::Tap), &Action::OrcaNext);
-        assert_eq!(b.action(Button::Key3, Gesture::Tap), c.action(Button::Key3, Gesture::Tap));
+        assert_eq!(
+            b.action(Button::Key3, Gesture::Tap),
+            c.action(Button::Key3, Gesture::Tap)
+        );
         // The base config is untouched.
-        assert_eq!(c.action(Button::Knob, Gesture::Right), &Action::Keys(vec![keys::parse_combo("Down").unwrap()]));
+        assert_eq!(
+            c.action(Button::Knob, Gesture::Right),
+            &Action::Keys(vec![keys::parse_combo("Down").unwrap()])
+        );
     }
 
     #[test]
     fn profile_errors_name_the_profile() {
         let err = |s: &str| Config::parse(Some(s)).unwrap_err();
         assert!(err("[profiles.p]\nmatch = []\n").contains("profiles.p.match"));
-        assert!(err("[profiles.p]\nmatch = [\"a\"]\n[profiles.p.bindings.key1]\nleft = \"a\"\n").contains("profiles.p.bindings.key1.left"));
+        assert!(
+            err("[profiles.p]\nmatch = [\"a\"]\n[profiles.p.bindings.key1]\nleft = \"a\"\n")
+                .contains("profiles.p.bindings.key1.left")
+        );
         assert!(err("[profiles.p]\nmatch = [\"a\"]\nbindigns = {}\n").contains("bindigns"));
     }
 
@@ -894,29 +1046,73 @@ mod tests {
     fn builtin_defaults_are_valid_and_match_docs() {
         let c = Config::builtin();
         assert_eq!(c.action(Button::Key2, Gesture::Tap), &Action::VoiceSubmit);
-        assert_eq!(c.action(Button::Key3, Gesture::Tap), &Action::Keys(vec![keys::parse_combo("Escape").unwrap()]));
-        assert_eq!(c.action(Button::Knob, Gesture::Right), &Action::Keys(vec![keys::parse_combo("Down").unwrap()]));
+        assert_eq!(
+            c.action(Button::Key3, Gesture::Tap),
+            &Action::Keys(vec![keys::parse_combo("Escape").unwrap()])
+        );
+        assert_eq!(
+            c.action(Button::Knob, Gesture::Right),
+            &Action::Keys(vec![keys::parse_combo("Down").unwrap()])
+        );
         assert!(!c.is_bound(Button::Key1, Gesture::Tap));
-        assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice { deliver: None });
-        assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle { deliver: None });
-        assert_eq!(c.action(Button::Knob, Gesture::Double), &Action::VoiceDeliverToggle);
+        assert_eq!(
+            c.action(Button::Key1, Gesture::Hold),
+            &Action::Voice { deliver: None }
+        );
+        assert_eq!(
+            c.action(Button::Key1, Gesture::Double),
+            &Action::VoiceToggle { deliver: None }
+        );
+        assert_eq!(
+            c.action(Button::Knob, Gesture::Double),
+            &Action::VoiceDeliverToggle
+        );
         assert_eq!(c.action(Button::Knob, Gesture::Tap), &Action::OrcaNext);
         assert_eq!(c.orca.poll, Some(Duration::from_secs(5)));
         assert_eq!(c.voice.deliver_mode, DeliverMode::Type);
-        assert_eq!(c.voice.delivering(DeliverMode::Orca).unwrap().deliver, Deliver::Orca { cli: None });
+        assert_eq!(
+            c.voice.delivering(DeliverMode::Orca).unwrap().deliver,
+            Deliver::Orca { cli: None }
+        );
         assert!(c.voice.delivering(DeliverMode::Command).is_err());
         assert_eq!(c.action(Button::Key2, Gesture::Hold), &Action::VoiceSubmit);
         assert!(c.voice_starts_on(Button::Key1));
         assert!(!c.voice_starts_on(Button::Key2));
         assert_eq!(c.voice.cancel, Some(Button::Key3));
         assert_eq!(c.voice.deliver, Deliver::Type);
-        assert!(matches!(&c.voice.stt, Stt::Http { url, .. } if url.ends_with("/v1/audio/transcriptions")));
-        assert_eq!(c.lights(AgentState::Waiting), StateLights { pattern: [0, 2, 2, 2], steady: true });
-        assert_eq!(c.lights(AgentState::Idle), StateLights { pattern: [0, 0, 0, 1], steady: false });
-        assert_eq!(c.hook("claude", "Stop", None), HookOutcome::State(AgentState::Done));
-        assert_eq!(c.hook("claude", "Notification", Some("auth_success")), HookOutcome::Ignore);
-        assert_eq!(c.hook("claude", "Notification", Some("idle_prompt")), HookOutcome::Ignore);
-        assert_eq!(c.hook("claude", "Notification", Some("permission_prompt")), HookOutcome::State(AgentState::Waiting));
+        assert!(
+            matches!(&c.voice.stt, Stt::Http { url, .. } if url.ends_with("/v1/audio/transcriptions"))
+        );
+        assert_eq!(
+            c.lights(AgentState::Waiting),
+            StateLights {
+                pattern: [0, 2, 2, 2],
+                steady: true
+            }
+        );
+        assert_eq!(
+            c.lights(AgentState::Idle),
+            StateLights {
+                pattern: [0, 0, 0, 1],
+                steady: false
+            }
+        );
+        assert_eq!(
+            c.hook("claude", "Stop", None),
+            HookOutcome::State(AgentState::Done)
+        );
+        assert_eq!(
+            c.hook("claude", "Notification", Some("auth_success")),
+            HookOutcome::Ignore
+        );
+        assert_eq!(
+            c.hook("claude", "Notification", Some("idle_prompt")),
+            HookOutcome::Ignore
+        );
+        assert_eq!(
+            c.hook("claude", "Notification", Some("permission_prompt")),
+            HookOutcome::State(AgentState::Waiting)
+        );
         assert_eq!(c.hook("claude", "SessionEnd", None), HookOutcome::End);
         assert_eq!(c.hook("claude", "SubagentStop", None), HookOutcome::Ignore);
         assert_eq!(c.hook("codex", "Stop", None), HookOutcome::Ignore);
@@ -942,14 +1138,23 @@ mod tests {
         .unwrap();
         assert_eq!(
             c.action(Button::Key1, Gesture::Hold),
-            &Action::Hold { combo: keys::parse_combo("F13").unwrap(), listening: true }
+            &Action::Hold {
+                combo: keys::parse_combo("F13").unwrap(),
+                listening: true
+            }
         );
         assert!(matches!(c.action(Button::Key2, Gesture::Tap), Action::Keys(k) if k.len() == 2));
         // Untouched defaults survive.
         assert!(c.is_bound(Button::Key3, Gesture::Tap));
         assert_eq!(c.lights(AgentState::Done).pattern, [0, 1, 0, 0]);
-        assert_eq!(c.hook("codex", "stop", None), HookOutcome::State(AgentState::Done));
-        assert_eq!(c.hook("claude", "Stop", None), HookOutcome::State(AgentState::Done));
+        assert_eq!(
+            c.hook("codex", "stop", None),
+            HookOutcome::State(AgentState::Done)
+        );
+        assert_eq!(
+            c.hook("claude", "Stop", None),
+            HookOutcome::State(AgentState::Done)
+        );
         assert_eq!(c.device.idle_handoff, None);
     }
 
@@ -959,8 +1164,18 @@ mod tests {
             "[bindings.key1]\nhold = { voice = \"hold\", deliver = \"orca\" }\ndouble = { voice = \"toggle\", deliver = \"type\" }\n",
         ))
         .unwrap();
-        assert_eq!(c.action(Button::Key1, Gesture::Hold), &Action::Voice { deliver: Some(DeliverMode::Orca) });
-        assert_eq!(c.action(Button::Key1, Gesture::Double), &Action::VoiceToggle { deliver: Some(DeliverMode::Type) });
+        assert_eq!(
+            c.action(Button::Key1, Gesture::Hold),
+            &Action::Voice {
+                deliver: Some(DeliverMode::Orca)
+            }
+        );
+        assert_eq!(
+            c.action(Button::Key1, Gesture::Double),
+            &Action::VoiceToggle {
+                deliver: Some(DeliverMode::Type)
+            }
+        );
         assert!(c.voice_starts_on(Button::Key1));
     }
 
@@ -977,7 +1192,9 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
 "#,
         ))
         .unwrap();
-        let Action::Macro(steps) = c.action(Button::Key3, Gesture::Double) else { panic!("not a macro") };
+        let Action::Macro(steps) = c.action(Button::Key3, Gesture::Double) else {
+            panic!("not a macro")
+        };
         assert_eq!(steps.len(), 6);
         assert_eq!(steps[1], Step::Text("status?".into()));
         assert_eq!(steps[2], Step::Wait(Duration::from_millis(250)));
@@ -985,8 +1202,13 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
         assert!(matches!(c.action(Button::Knob, Gesture::Hold), Action::Macro(s) if s.len() == 2));
 
         let err = |toml: &str| Config::parse(Some(toml)).unwrap_err();
-        assert!(err("[bindings.key3]\ndouble = { macro = \"nope\" }\n").contains("no macro \"nope\""));
-        assert!(err("[macros]\nm = [{ wait_ms = 6000 }, { wait_ms = 6000 }]\n").contains("at most 10000 ms"));
+        assert!(
+            err("[bindings.key3]\ndouble = { macro = \"nope\" }\n").contains("no macro \"nope\"")
+        );
+        assert!(
+            err("[macros]\nm = [{ wait_ms = 6000 }, { wait_ms = 6000 }]\n")
+                .contains("at most 10000 ms")
+        );
         assert!(err("[macros]\nm = [{ wait_ms = 0 }]\n").contains("macros.m: step 1"));
         assert!(err("[macros]\nm = [{ sleep = 5 }]\n").contains("unknown step \"sleep\""));
         assert!(err("[macros]\nm = []\n").contains("no steps"));
@@ -997,13 +1219,14 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
     fn binding_replaces_whole_action() {
         let c = Config::parse(Some("[bindings.key1]\nhold = { command = \"true\" }\n"));
         assert!(c.is_ok());
-        let c = Config::parse(Some(
-            "[bindings.key1]\nhold = { hold = \"F13\" }\n",
-        ))
-        .unwrap();
-        let c2 = Config::effective_toml(Some("[bindings.key1]\nhold = { command = \"x\" }\n")).unwrap();
+        let c = Config::parse(Some("[bindings.key1]\nhold = { hold = \"F13\" }\n")).unwrap();
+        let c2 =
+            Config::effective_toml(Some("[bindings.key1]\nhold = { command = \"x\" }\n")).unwrap();
         assert!(!c2.contains("F13"));
-        assert!(matches!(c.action(Button::Key1, Gesture::Hold), Action::Hold { .. }));
+        assert!(matches!(
+            c.action(Button::Key1, Gesture::Hold),
+            Action::Hold { .. }
+        ));
     }
 
     #[test]
@@ -1025,9 +1248,15 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
         assert!(err("[voice.stt]\nurl = \"localhost:1\"").contains("voice.stt.url"));
         assert!(err("[voice]\ncancel = \"key9\"").contains("voice.cancel"));
         assert!(err("[bindings.key1]\nhold = { voice = \"push\" }").contains("hold"));
-        assert!(err("[bindings.key1]\nhold = { voice = \"hold\", deliver = \"paste\" }").contains("deliver"));
+        assert!(
+            err("[bindings.key1]\nhold = { voice = \"hold\", deliver = \"paste\" }")
+                .contains("deliver")
+        );
         assert!(err("[bindings.key1]\ntap = { voice = \"hold\" }").contains("push-to-talk"));
-        assert!(err("[bindings.key1]\nhold = { voice = \"hold\", deliver = \"command\" }").contains("deliver_command"));
+        assert!(
+            err("[bindings.key1]\nhold = { voice = \"hold\", deliver = \"command\" }")
+                .contains("deliver_command")
+        );
         assert!(err("not toml [").contains("expected") || !err("not toml [").is_empty());
     }
 }

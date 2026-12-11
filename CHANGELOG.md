@@ -1,7 +1,11 @@
 # Changes
 
-## Unreleased
+## 0.2.5
 
+- `vibekey fix-lights`: for a keypad whose lights stay dark although it works
+  otherwise. It tries the known software fixes one at a time, asks after each
+  whether the lights are back, and saves what the keypad reported to a file.
+  Run it before turning the keypad off and on.
 - macOS: the installer opens the Accessibility settings and waits until Vibekey
   is allowed; vibekeyd then restarts by itself.
 - macOS 26: when the keypad's keyboard interface cannot be opened because the

@@ -111,6 +111,8 @@ Speech models stay in `~/.local/share/vibekey`, settings in `~/.config/vibekey`.
 
 Everyday commands: `vibekey status`, `vibekey check`, `vibekey monitor` (live events),
 `vibekey sessions`, `vibekey keys`, `vibekey voice deliver [type|orca]`.
+If the keypad's lights stay dark while it works otherwise, run
+`vibekey fix-lights` before turning it off and on.
 
 ## Documentation
 

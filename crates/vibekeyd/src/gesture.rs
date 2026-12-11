@@ -21,10 +21,19 @@ pub struct Timing {
 
 #[derive(Debug, Clone, Copy)]
 enum State {
-    Up { released: Option<Instant> },
-    Down { since: Instant, second: bool, held: bool, turned: bool },
+    Up {
+        released: Option<Instant>,
+    },
+    Down {
+        since: Instant,
+        second: bool,
+        held: bool,
+        turned: bool,
+    },
     /// Tapped once; waiting for a possible second press.
-    Pending { until: Instant },
+    Pending {
+        until: Instant,
+    },
 }
 
 pub struct Recognizer {
@@ -38,7 +47,11 @@ pub type Bound<'a> = &'a dyn Fn(Button, Gesture) -> bool;
 
 impl Recognizer {
     pub fn new(timing: Timing) -> Recognizer {
-        Recognizer { timing, states: HashMap::new(), ignore_release: HashMap::new() }
+        Recognizer {
+            timing,
+            states: HashMap::new(),
+            ignore_release: HashMap::new(),
+        }
     }
 
     pub fn set_timing(&mut self, timing: Timing) {
@@ -46,10 +59,19 @@ impl Recognizer {
     }
 
     fn state(&self, b: Button) -> State {
-        self.states.get(&b).copied().unwrap_or(State::Up { released: None })
+        self.states
+            .get(&b)
+            .copied()
+            .unwrap_or(State::Up { released: None })
     }
 
-    pub fn button(&mut self, b: Button, pressed: bool, now: Instant, bound: Bound) -> Vec<(Button, Gesture)> {
+    pub fn button(
+        &mut self,
+        b: Button,
+        pressed: bool,
+        now: Instant,
+        bound: Bound,
+    ) -> Vec<(Button, Gesture)> {
         let mut out = vec![];
         let st = self.state(b);
         if pressed {
@@ -58,10 +80,26 @@ impl Recognizer {
                     self.ignore_release.insert(b, true);
                 }
                 State::Pending { .. } => {
-                    self.states.insert(b, State::Down { since: now, second: true, held: false, turned: false });
+                    self.states.insert(
+                        b,
+                        State::Down {
+                            since: now,
+                            second: true,
+                            held: false,
+                            turned: false,
+                        },
+                    );
                 }
                 State::Up { .. } => {
-                    self.states.insert(b, State::Down { since: now, second: false, held: false, turned: false });
+                    self.states.insert(
+                        b,
+                        State::Down {
+                            since: now,
+                            second: false,
+                            held: false,
+                            turned: false,
+                        },
+                    );
                 }
                 // Duplicate press: keep the original.
                 State::Down { .. } => {}
@@ -71,10 +109,18 @@ impl Recognizer {
         if self.ignore_release.remove(&b).unwrap_or(false) {
             return out;
         }
-        let State::Down { second, held, turned, .. } = st else {
+        let State::Down {
+            second,
+            held,
+            turned,
+            ..
+        } = st
+        else {
             return out;
         };
-        let mut next = State::Up { released: Some(now) };
+        let mut next = State::Up {
+            released: Some(now),
+        };
         if held {
             out.push((b, Gesture::Release));
         } else if turned {
@@ -82,7 +128,9 @@ impl Recognizer {
         } else if second {
             out.push((b, Gesture::Double));
         } else if bound(b, Gesture::Double) {
-            next = State::Pending { until: now + self.timing.double_tap };
+            next = State::Pending {
+                until: now + self.timing.double_tap,
+            };
         } else {
             out.push((b, Gesture::Tap));
         }
@@ -113,11 +161,20 @@ impl Recognizer {
                     out.push((*b, Gesture::Tap));
                     *st = State::Up { released: None };
                 }
-                State::Down { since, held: false, turned: false, second, .. }
-                    if now.duration_since(since) >= self.timing.hold && bound(*b, Gesture::Hold) =>
-                {
+                State::Down {
+                    since,
+                    held: false,
+                    turned: false,
+                    second,
+                    ..
+                } if now.duration_since(since) >= self.timing.hold && bound(*b, Gesture::Hold) => {
                     out.push((*b, Gesture::Hold));
-                    *st = State::Down { since, second, held: true, turned: false };
+                    *st = State::Down {
+                        since,
+                        second,
+                        held: true,
+                        turned: false,
+                    };
                 }
                 _ => {}
             }
@@ -174,7 +231,10 @@ mod tests {
         assert!(r.button(Key2, true, t0, NOTHING).is_empty());
         // Even a long press is a tap when hold is unbound.
         assert!(r.tick(ms(t0, 900), NOTHING).is_empty());
-        assert_eq!(r.button(Key2, false, ms(t0, 1000), NOTHING), vec![(Key2, Tap)]);
+        assert_eq!(
+            r.button(Key2, false, ms(t0, 1000), NOTHING),
+            vec![(Key2, Tap)]
+        );
     }
 
     #[test]
@@ -183,7 +243,10 @@ mod tests {
         r.button(Key1, true, t0, ALL);
         assert!(r.button(Key1, false, ms(t0, 80), ALL).is_empty());
         r.button(Key1, true, ms(t0, 200), ALL);
-        assert_eq!(r.button(Key1, false, ms(t0, 260), ALL), vec![(Key1, Double)]);
+        assert_eq!(
+            r.button(Key1, false, ms(t0, 260), ALL),
+            vec![(Key1, Double)]
+        );
         // A single tap fires once the window closes.
         r.button(Key1, true, ms(t0, 1000), ALL);
         r.button(Key1, false, ms(t0, 1080), ALL);
@@ -198,7 +261,10 @@ mod tests {
         assert!(r.tick(ms(t0, 499), ALL).is_empty());
         assert_eq!(r.tick(ms(t0, 500), ALL), vec![(Key1, Hold)]);
         assert!(r.tick(ms(t0, 900), ALL).is_empty());
-        assert_eq!(r.button(Key1, false, ms(t0, 2000), ALL), vec![(Key1, Release)]);
+        assert_eq!(
+            r.button(Key1, false, ms(t0, 2000), ALL),
+            vec![(Key1, Release)]
+        );
     }
 
     #[test]
@@ -223,14 +289,20 @@ mod tests {
         assert!(r.button(Key1, false, ms(t0, 150), ALL).is_empty());
         assert!(r.tick(ms(t0, 1000), ALL).is_empty());
         r.button(Key1, true, ms(t0, 1100), NOTHING);
-        assert_eq!(r.button(Key1, false, ms(t0, 1150), NOTHING), vec![(Key1, Tap)]);
+        assert_eq!(
+            r.button(Key1, false, ms(t0, 1150), NOTHING),
+            vec![(Key1, Tap)]
+        );
     }
 
     #[test]
     fn bounce_is_ignored_and_reset_releases_holds() {
         let (mut r, t0) = rec();
         r.button(Key3, true, t0, NOTHING);
-        assert_eq!(r.button(Key3, false, ms(t0, 50), NOTHING), vec![(Key3, Tap)]);
+        assert_eq!(
+            r.button(Key3, false, ms(t0, 50), NOTHING),
+            vec![(Key3, Tap)]
+        );
         // Re-press 10 ms after release: bounce.
         assert!(r.button(Key3, true, ms(t0, 60), NOTHING).is_empty());
         assert!(r.button(Key3, false, ms(t0, 70), NOTHING).is_empty());

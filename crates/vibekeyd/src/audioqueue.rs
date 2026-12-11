@@ -42,7 +42,8 @@ struct PropertyAddress {
     element: u32,
 }
 
-type Callback = extern "C" fn(*mut c_void, Ref, *mut QueueBuffer, *const c_void, u32, *const c_void);
+type Callback =
+    extern "C" fn(*mut c_void, Ref, *mut QueueBuffer, *const c_void, u32, *const c_void);
 
 #[link(name = "AudioToolbox", kind = "framework")]
 extern "C" {
@@ -57,7 +58,12 @@ extern "C" {
     ) -> Status;
     fn AudioQueueSetProperty(queue: Ref, id: u32, data: *const c_void, size: u32) -> Status;
     fn AudioQueueAllocateBuffer(queue: Ref, size: u32, out: *mut *mut QueueBuffer) -> Status;
-    fn AudioQueueEnqueueBuffer(queue: Ref, buffer: *mut QueueBuffer, n: u32, packets: *const c_void) -> Status;
+    fn AudioQueueEnqueueBuffer(
+        queue: Ref,
+        buffer: *mut QueueBuffer,
+        n: u32,
+        packets: *const c_void,
+    ) -> Status;
     fn AudioQueueStart(queue: Ref, when: *const c_void) -> Status;
     fn AudioQueueStop(queue: Ref, immediate: u8) -> Status;
     fn AudioQueueDispose(queue: Ref, immediate: u8) -> Status;
@@ -134,14 +140,21 @@ extern "C" fn on_buffer(
         let mut pcm = shared.pcm.lock().unwrap();
         if let Some(pcm) = pcm.as_mut() {
             let b = &*buffer;
-            pcm.extend_from_slice(std::slice::from_raw_parts(b.data as *const i16, b.size as usize / 2));
+            pcm.extend_from_slice(std::slice::from_raw_parts(
+                b.data as *const i16,
+                b.size as usize / 2,
+            ));
             AudioQueueEnqueueBuffer(queue, buffer, 0, null());
         }
     }
 }
 
 fn property(object: u32, selector: u32, scope: u32) -> Option<Vec<u8>> {
-    let address = PropertyAddress { selector, scope, element: 0 };
+    let address = PropertyAddress {
+        selector,
+        scope,
+        element: 0,
+    };
     let mut size = 0u32;
     // SAFETY: `size` bytes are allocated before the second call fills them.
     unsafe {
@@ -149,7 +162,15 @@ fn property(object: u32, selector: u32, scope: u32) -> Option<Vec<u8>> {
             return None;
         }
         let mut data = vec![0u8; size as usize];
-        if AudioObjectGetPropertyData(object, &address, 0, null(), &mut size, data.as_mut_ptr().cast()) != 0 {
+        if AudioObjectGetPropertyData(
+            object,
+            &address,
+            0,
+            null(),
+            &mut size,
+            data.as_mut_ptr().cast(),
+        ) != 0
+        {
             return None;
         }
         data.truncate(size as usize);
@@ -174,13 +195,20 @@ fn string_property(object: u32, selector: u32) -> Option<String> {
 
 /// UID and name of every device with an input stream.
 pub fn inputs() -> Vec<(String, String)> {
-    let Some(ids) = property(SYSTEM_OBJECT, four(b"dev#"), GLOBAL) else { return Vec::new() };
+    let Some(ids) = property(SYSTEM_OBJECT, four(b"dev#"), GLOBAL) else {
+        return Vec::new();
+    };
     ids.as_chunks::<4>()
         .0
         .iter()
         .map(|b| u32::from_ne_bytes(*b))
         .filter(|id| property(*id, four(b"stm#"), INPUT).is_some_and(|s| !s.is_empty()))
-        .filter_map(|id| Some((string_property(id, four(b"uid "))?, string_property(id, four(b"lnam"))?)))
+        .filter_map(|id| {
+            Some((
+                string_property(id, four(b"uid "))?,
+                string_property(id, four(b"lnam"))?,
+            ))
+        })
         .collect()
 }
 
@@ -192,7 +220,10 @@ fn find_input(wanted: &str) -> Result<String, String> {
         .map(|(uid, _)| uid.clone())
         .ok_or_else(|| {
             let names: Vec<&str> = all.iter().map(|(_, n)| n.as_str()).collect();
-            format!("no microphone matching {wanted:?} (is the receiver plugged in?); inputs: {}", names.join(", "))
+            format!(
+                "no microphone matching {wanted:?} (is the receiver plugged in?); inputs: {}",
+                names.join(", ")
+            )
         })
 }
 
@@ -215,22 +246,38 @@ impl Capture {
             0 => Ok(()),
             s => Err(format!("{what} failed ({s})")),
         };
-        let shared = Box::new(Shared { pcm: Mutex::new(Some(Vec::new())) });
+        let shared = Box::new(Shared {
+            pcm: Mutex::new(Some(Vec::new())),
+        });
         let user = &*shared as *const Shared as *mut c_void;
         let mut queue: Ref = null();
         // SAFETY: all pointers are valid for the calls; `Capture` disposes the
         // queue on every path once it exists.
         unsafe {
-            check("AudioQueueNewInput", AudioQueueNewInput(&format, on_buffer, user, null(), null(), 0, &mut queue))?;
+            check(
+                "AudioQueueNewInput",
+                AudioQueueNewInput(&format, on_buffer, user, null(), null(), 0, &mut queue),
+            )?;
             let capture = Capture { queue, shared };
             let cf = CFStringCreateWithCString(null(), uid.as_ptr(), UTF8);
-            let set = AudioQueueSetProperty(queue, CURRENT_DEVICE, (&raw const cf).cast(), size_of::<Ref>() as u32);
+            let set = AudioQueueSetProperty(
+                queue,
+                CURRENT_DEVICE,
+                (&raw const cf).cast(),
+                size_of::<Ref>() as u32,
+            );
             CFRelease(cf);
             check("selecting the microphone", set)?;
             for _ in 0..BUFFERS {
                 let mut buffer = null_mut();
-                check("AudioQueueAllocateBuffer", AudioQueueAllocateBuffer(queue, BUFFER_BYTES, &mut buffer))?;
-                check("AudioQueueEnqueueBuffer", AudioQueueEnqueueBuffer(queue, buffer, 0, null()))?;
+                check(
+                    "AudioQueueAllocateBuffer",
+                    AudioQueueAllocateBuffer(queue, BUFFER_BYTES, &mut buffer),
+                )?;
+                check(
+                    "AudioQueueEnqueueBuffer",
+                    AudioQueueEnqueueBuffer(queue, buffer, 0, null()),
+                )?;
             }
             check("AudioQueueStart", AudioQueueStart(queue, null()))?;
             Ok(capture)

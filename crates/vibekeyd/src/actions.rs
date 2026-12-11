@@ -14,7 +14,11 @@ use vibekey_config::{keys, Action, Combo, Step};
 use crate::keyboard::{Keyboard, OPEN_HINT, PERMISSION_HINT};
 
 pub enum Job {
-    Run { action: Action, control: Button, gesture: Gesture },
+    Run {
+        action: Action,
+        control: Button,
+        gesture: Gesture,
+    },
     /// Release whatever `{ hold = … }` holds for this control.
     Release(Button),
     /// Type dictated text; characters with no US-layout key are replaced
@@ -190,7 +194,12 @@ pub fn typeable(text: &str) -> (String, usize) {
 }
 
 fn run(rx: Receiver<Job>, error: Arc<Mutex<Option<String>>>) {
-    let mut w = Worker { kb: None, error, last_attempt: None, held: HashMap::new() };
+    let mut w = Worker {
+        kb: None,
+        error,
+        last_attempt: None,
+        held: HashMap::new(),
+    };
     // Open early so the first key press is not delayed by device creation.
     w.keyboard();
     loop {
@@ -210,7 +219,11 @@ fn run(rx: Receiver<Job>, error: Arc<Mutex<Option<String>>>) {
             Err(RecvTimeoutError::Disconnected) => break,
         };
         match job {
-            Job::Run { action, control, gesture } => w.run(action, control, gesture),
+            Job::Run {
+                action,
+                control,
+                gesture,
+            } => w.run(action, control, gesture),
             Job::Release(control) => w.release(control),
             Job::Type(text) => {
                 let (text, dropped) = typeable(&text);
@@ -237,7 +250,10 @@ mod tests {
 
     #[test]
     fn typeable_maps_and_drops() {
-        assert_eq!(typeable("It\u{2019}s \u{201C}fine\u{201D}\u{2026}"), ("It's \"fine\"...".into(), 0));
+        assert_eq!(
+            typeable("It\u{2019}s \u{201C}fine\u{201D}\u{2026}"),
+            ("It's \"fine\"...".into(), 0)
+        );
         assert_eq!(typeable("caf\u{e9} \u{2014} ok"), ("caf - ok".into(), 1));
         assert_eq!(typeable("a\nb"), ("a b".into(), 0));
     }

@@ -18,7 +18,8 @@ pub const KEY_TAB: u16 = 15;
 pub const KEY_SPACE: u16 = 57;
 
 const LETTERS: [u16; 26] = [
-    30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44,
+    30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45,
+    21, 44,
 ];
 const DIGITS: [u16; 10] = [11, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
@@ -121,7 +122,9 @@ pub fn parse_combo(s: &str) -> Result<Combo, String> {
     if parts.iter().any(|p| p.is_empty()) {
         return Err(format!("bad shortcut {s:?}"));
     }
-    let (last, mods) = parts.split_last().ok_or_else(|| format!("empty shortcut {s:?}"))?;
+    let (last, mods) = parts
+        .split_last()
+        .ok_or_else(|| format!("empty shortcut {s:?}"))?;
     let mut out = Vec::new();
     for m in mods {
         let lower = m.to_ascii_lowercase();
@@ -186,8 +189,20 @@ mod tests {
 
     #[test]
     fn parses_shortcuts() {
-        assert_eq!(parse_combo("Return").unwrap(), Combo { mods: vec![], key: 28 });
-        assert_eq!(parse_combo("ctrl+shift+t").unwrap(), Combo { mods: vec![29, 42], key: 20 });
+        assert_eq!(
+            parse_combo("Return").unwrap(),
+            Combo {
+                mods: vec![],
+                key: 28
+            }
+        );
+        assert_eq!(
+            parse_combo("ctrl+shift+t").unwrap(),
+            Combo {
+                mods: vec![29, 42],
+                key: 20
+            }
+        );
         assert_eq!(parse_combo("super+e").unwrap().key, 18);
         assert_eq!(parse_combo("F13").unwrap().key, 183);
         assert_eq!(parse_combo("F12").unwrap().key, 88);

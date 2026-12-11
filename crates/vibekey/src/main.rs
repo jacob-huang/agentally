@@ -1,5 +1,6 @@
 //! `vibekey`: command-line client for `vibekeyd`.
 
+mod fix_lights;
 mod hooks;
 mod update;
 
@@ -97,6 +98,11 @@ enum Cmd {
     },
     /// Check an installed vibekey: services, keypad, key actions, voice.
     Check,
+    /// The keypad's lights stay dark although it works otherwise: try the
+    /// known software fixes one at a time, asking after each whether the
+    /// lights are back, and save what the keypad reported. Run this before
+    /// turning the keypad off and on.
+    FixLights,
     /// Install the latest release, after asking.
     Update {
         /// Only say whether there is a newer release.
@@ -171,7 +177,10 @@ fn main() -> ExitCode {
     }
 }
 
-fn connect(path: &PathBuf, req: &Request) -> Result<(UnixStream, BufReader<UnixStream>), String> {
+pub(crate) fn connect(
+    path: &PathBuf,
+    req: &Request,
+) -> Result<(UnixStream, BufReader<UnixStream>), String> {
     let mut s = UnixStream::connect(path)
         .map_err(|e| format!("vibekeyd is not running ({}: {e})", path.display()))?;
     let mut line = serde_json::to_string(req).unwrap();
@@ -181,7 +190,7 @@ fn connect(path: &PathBuf, req: &Request) -> Result<(UnixStream, BufReader<UnixS
     Ok((s, r))
 }
 
-fn read_msg(r: &mut BufReader<UnixStream>) -> Result<(String, Message), String> {
+pub(crate) fn read_msg(r: &mut BufReader<UnixStream>) -> Result<(String, Message), String> {
     let mut line = String::new();
     if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
         return Err("daemon closed the connection".into());
@@ -197,7 +206,10 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
     let _ = std::io::stdin().take(1 << 20).read_to_string(&mut input);
     let payload: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
     let field = |k: &str| payload.get(k).and_then(|v| v.as_str()).map(str::to_owned);
-    let Some(event) = event.map(str::to_owned).or_else(|| field("hook_event_name")) else {
+    let Some(event) = event
+        .map(str::to_owned)
+        .or_else(|| field("hook_event_name"))
+    else {
         return;
     };
     let req = Request::Hook {
@@ -206,9 +218,15 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
         session_id: field("session_id").unwrap_or_else(|| "default".into()),
         cwd: field("cwd"),
         detail: field("notification_type"),
-        orca: std::env::var("ORCA_TERMINAL_HANDLE").ok().filter(|h| !h.is_empty()).map(|handle| {
-            vibekey_api::OrcaTerminal { handle, cli: std::env::var("ORCA_CLI_COMMAND").ok().filter(|c| !c.is_empty()) }
-        }),
+        orca: std::env::var("ORCA_TERMINAL_HANDLE")
+            .ok()
+            .filter(|h| !h.is_empty())
+            .map(|handle| vibekey_api::OrcaTerminal {
+                handle,
+                cli: std::env::var("ORCA_CLI_COMMAND")
+                    .ok()
+                    .filter(|c| !c.is_empty()),
+            }),
     };
     if let Ok(mut s) = UnixStream::connect(path) {
         let _ = s.set_write_timeout(Some(Duration::from_millis(100)));
@@ -223,7 +241,7 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
     }
 }
 
-fn simple(path: &PathBuf, req: &Request) -> Result<Message, String> {
+pub(crate) fn simple(path: &PathBuf, req: &Request) -> Result<Message, String> {
     let (s, mut r) = connect(path, req)?;
     s.set_read_timeout(Some(Duration::from_secs(2))).ok();
     Ok(read_msg(&mut r)?.1)
@@ -235,7 +253,13 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         Cmd::Config { action } => config_cmd(action)?,
         Cmd::Keys { refresh } => keys_cmd(path, refresh)?,
         Cmd::Focus { app, names } => {
-            match simple(path, &Request::Focus { app: app.unwrap_or_default(), names })? {
+            match simple(
+                path,
+                &Request::Focus {
+                    app: app.unwrap_or_default(),
+                    names,
+                },
+            )? {
                 Message::Ok => {}
                 Message::Error { message } => return Err(message),
                 other => return Err(format!("unexpected reply {other:?}")),
@@ -244,7 +268,9 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 println!("{}", profile_line(&status));
             }
         }
-        Cmd::Voice { action: VoiceAction::Deliver { mode } } => {
+        Cmd::Voice {
+            action: VoiceAction::Deliver { mode },
+        } => {
             if let Some(mode) = mode {
                 match simple(path, &Request::VoiceDeliver { mode })? {
                     Message::Ok => {}
@@ -256,7 +282,11 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 Message::Status { status } => println!(
                     "dictation delivery: {}{}",
                     status.voice_deliver.as_deref().unwrap_or("?"),
-                    if status.voice_deliver_switched { " (switched at runtime; `default` returns to the config)" } else { " (from the config)" }
+                    if status.voice_deliver_switched {
+                        " (switched at runtime; `default` returns to the config)"
+                    } else {
+                        " (from the config)"
+                    }
                 ),
                 other => return Err(format!("unexpected reply {other:?}")),
             }
@@ -267,7 +297,13 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             } else {
                 let state = AgentState::parse(&state)
                     .ok_or_else(|| format!("unknown state {state:?} (waiting, error, listening, working, done, idle, end)"))?;
-                Request::SessionUpdate { source, id, state, cwd: None, event: None }
+                Request::SessionUpdate {
+                    source,
+                    id,
+                    state,
+                    cwd: None,
+                    event: None,
+                }
             };
             match simple(path, &req)? {
                 Message::Ok => {}
@@ -298,7 +334,10 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             let settings = hooks::settings_path();
             match action {
                 HooksAction::Print => {
-                    println!("{}", serde_json::to_string_pretty(&hooks::snippet(&exe)).unwrap());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&hooks::snippet(&exe)).unwrap()
+                    );
                 }
                 HooksAction::Install => {
                     let (n, backup) = hooks::edit_settings(&settings, |v| hooks::install(v, &exe))?;
@@ -318,13 +357,18 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         }
         Cmd::Setup { args } => return update::script("setup.sh", &args),
         Cmd::Check => return update::script("check.sh", &[]),
-        Cmd::Update { check: true, json, .. } => return update::check(json),
+        Cmd::FixLights => return fix_lights::run(path),
+        Cmd::Update {
+            check: true, json, ..
+        } => return update::check(json),
         Cmd::Update { yes, notify, .. } => return update::update(yes, notify),
         Cmd::Ping => {
             let (s, mut r) = connect(path, &Request::Ping)?;
             s.set_read_timeout(Some(Duration::from_secs(2))).ok();
             match read_msg(&mut r)?.1 {
-                Message::Pong { protocol, daemon } => println!("vibekeyd {daemon} (protocol {protocol})"),
+                Message::Pong { protocol, daemon } => {
+                    println!("vibekeyd {daemon} (protocol {protocol})")
+                }
                 other => return Err(format!("unexpected reply {other:?}")),
             }
         }
@@ -364,15 +408,22 @@ fn describe(e: &Event) -> String {
     match e {
         Event::Button { button, pressed } => {
             let name = serde_json::to_value(button).unwrap();
-            format!("{:<5} {}", name.as_str().unwrap_or("?"), if *pressed { "down" } else { "up" })
+            format!(
+                "{:<5} {}",
+                name.as_str().unwrap_or("?"),
+                if *pressed { "down" } else { "up" }
+            )
         }
         Event::Knob { delta } => format!("knob  {delta:+}"),
         Event::Agent { state } => format!("agent state → {}", state.name()),
-        Event::Gesture { control, gesture } => format!("gesture {} {}", control.name(), gesture.name()),
+        Event::Gesture { control, gesture } => {
+            format!("gesture {} {}", control.name(), gesture.name())
+        }
         Event::VoiceDeliver { mode } => format!("voice delivery → {mode}"),
         Event::Profile { name, app } => format!(
             "bindings → {} (focus: {})",
-            name.as_deref().map_or("base".to_owned(), |p| format!("profile {p}")),
+            name.as_deref()
+                .map_or("base".to_owned(), |p| format!("profile {p}")),
             app.as_deref().unwrap_or("none")
         ),
         Event::Voice { state, detail } => match detail {
@@ -389,11 +440,19 @@ fn describe(e: &Event) -> String {
                 None => ", charging unknown",
             }
         ),
-        Event::Device { connected, key_unit_online, mode } => {
+        Event::Device {
+            connected,
+            key_unit_online,
+            mode,
+        } => {
             if !connected {
                 "receiver disconnected".into()
             } else {
-                format!("receiver connected, key unit {}, {}", online(*key_unit_online), mode_name(*mode))
+                format!(
+                    "receiver connected, key unit {}, {}",
+                    online(*key_unit_online),
+                    mode_name(*mode)
+                )
             }
         }
     }
@@ -440,7 +499,14 @@ fn print_status(s: &Status) {
         println!("key actions       {e}");
     }
     if let Some(d) = &s.voice_deliver {
-        println!("voice delivery    {d}{}", if s.voice_deliver_switched { " (switched at runtime)" } else { "" });
+        println!(
+            "voice delivery    {d}{}",
+            if s.voice_deliver_switched {
+                " (switched at runtime)"
+            } else {
+                ""
+            }
+        );
     }
     if s.focus_app.is_some() || s.profile.is_some() {
         println!("{}", profile_line(s));
@@ -453,15 +519,28 @@ fn print_status(s: &Status) {
 
 fn print_device(s: &Status) {
     let or = |v: &Option<String>| v.clone().unwrap_or_else(|| "?".into());
-    println!("receiver          connected, serial {}, firmware {}", or(&s.serial), or(&s.receiver_firmware));
+    println!(
+        "receiver          connected, serial {}, firmware {}",
+        or(&s.serial),
+        or(&s.receiver_firmware)
+    );
     let untested = match s.key_unit_firmware.as_deref() {
-        Some(v) if !TESTED_FIRMWARE.contains(&v) => " (untested; LEDs driven only with device.untested_firmware = true)",
+        Some(v) if !TESTED_FIRMWARE.contains(&v) => {
+            " (untested; LEDs driven only with device.untested_firmware = true)"
+        }
         _ => "",
     };
-    println!("key unit          {}, firmware {}{untested}", online(s.key_unit_online), or(&s.key_unit_firmware));
+    println!(
+        "key unit          {}, firmware {}{untested}",
+        online(s.key_unit_online),
+        or(&s.key_unit_firmware)
+    );
     println!("mode              {}", mode_name(s.mode));
     if let Some(b) = s.battery {
-        println!("battery           {}", describe(&Event::Battery { battery: b }).trim_start_matches("battery "));
+        println!(
+            "battery           {}",
+            describe(&Event::Battery { battery: b }).trim_start_matches("battery ")
+        );
     }
     println!("heartbeats sent   {}", s.heartbeats_sent);
     if let Some(ms) = s.last_echo_ms_ago {
@@ -511,7 +590,10 @@ fn config_cmd(action: ConfigAction) -> Result<(), String> {
         ConfigAction::Init { force } => {
             if path.exists() {
                 if !force {
-                    return Err(format!("{} exists; use --force to overwrite (a backup is kept)", path.display()));
+                    return Err(format!(
+                        "{} exists; use --force to overwrite (a backup is kept)",
+                        path.display()
+                    ));
                 }
                 let backup = path.with_extension("toml.bak");
                 std::fs::copy(&path, &backup).map_err(|e| e.to_string())?;
@@ -521,7 +603,10 @@ fn config_cmd(action: ConfigAction) -> Result<(), String> {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
             std::fs::write(&path, DEFAULT_TOML).map_err(|e| e.to_string())?;
-            println!("wrote {}; edit it and vibekeyd applies changes within a second", path.display());
+            println!(
+                "wrote {}; edit it and vibekeyd applies changes within a second",
+                path.display()
+            );
         }
         ConfigAction::Show => print!("{}", Config::effective_toml(read()?.as_deref())?),
         ConfigAction::Check => match read()? {
@@ -538,7 +623,9 @@ fn config_cmd(action: ConfigAction) -> Result<(), String> {
 fn profile_line(s: &Status) -> String {
     format!(
         "bindings          {} (focus: {})",
-        s.profile.as_deref().map_or("base".to_owned(), |p| format!("profile {p}")),
+        s.profile
+            .as_deref()
+            .map_or("base".to_owned(), |p| format!("profile {p}")),
         s.focus_app.as_deref().unwrap_or("none")
     )
 }
@@ -584,7 +671,15 @@ fn keys_cmd(path: &std::path::PathBuf, refresh: bool) -> Result<(), String> {
             "knob_left" => "knob left",
             c => c,
         };
-        println!("  {name:<11} {}{}", k.binding, if k.wake || k.control.starts_with("knob_") { "" } else { "   (wake press only wakes)" });
+        println!(
+            "  {name:<11} {}{}",
+            k.binding,
+            if k.wake || k.control.starts_with("knob_") {
+                ""
+            } else {
+                "   (wake press only wakes)"
+            }
+        );
     }
     println!();
     println!(

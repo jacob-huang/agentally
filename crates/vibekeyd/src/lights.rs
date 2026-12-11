@@ -28,7 +28,10 @@ pub struct Original {
 impl Original {
     /// What our unit had before vibekey; used when a pattern was left by a
     /// version of vibekey that did not mark it.
-    pub const FACTORY: Original = Original { kinds: [BREATHE, BREATHE, BREATHE, SOLID], work_times: Some([10; 4]) };
+    pub const FACTORY: Original = Original {
+        kinds: [BREATHE, BREATHE, BREATHE, SOLID],
+        work_times: Some([10; 4]),
+    };
 
     /// Key 1's work time while vibekey drives the LEDs: a marker carrying the
     /// original effects. The receiver moves between computers (a KVM switch)
@@ -71,13 +74,25 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for n in 0..81u8 {
             let kinds = [n / 27, n / 9 % 3, n / 3 % 3, n % 3];
-            let m = Original { kinds, work_times: None }.marker().unwrap();
+            let m = Original {
+                kinds,
+                work_times: None,
+            }
+            .marker()
+            .unwrap();
             assert!(m != WORK_TIME_STEADY && seen.insert(m));
             assert_eq!(Original::from_marker(m), Some(kinds));
         }
         for w in [0, 10, 159, 241, WORK_TIME_STEADY] {
             assert_eq!(Original::from_marker(w), None, "{w}");
         }
-        assert_eq!(Original { kinds: [3, 0, 0, 0], work_times: None }.marker(), None);
+        assert_eq!(
+            Original {
+                kinds: [3, 0, 0, 0],
+                work_times: None
+            }
+            .marker(),
+            None
+        );
     }
 }

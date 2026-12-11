@@ -100,11 +100,16 @@ pub enum Request {
     },
     /// Forget one session.
     #[serde(rename = "session.end")]
-    SessionEnd { source: String, id: String },
+    SessionEnd {
+        source: String,
+        id: String,
+    },
     /// Switch where dictation goes until the daemon restarts: "type",
     /// "orca", "command", or "default" (back to the config).
     #[serde(rename = "voice.deliver")]
-    VoiceDeliver { mode: String },
+    VoiceDeliver {
+        mode: String,
+    },
     /// Read the on-device key table again.
     #[serde(rename = "keys.refresh")]
     KeysRefresh,
@@ -133,6 +138,52 @@ pub enum Request {
     },
     /// List sessions.
     Sessions,
+    /// One step of `vibekey fix-lights`. The daemon answers with
+    /// [`Message::Frames`]: what it sent and what came back during the step.
+    #[serde(rename = "lights.repair")]
+    LightsRepair {
+        step: RepairStep,
+    },
+}
+
+/// The fixed steps of `vibekey fix-lights`, for a key unit whose lights stay
+/// dark while it acknowledges every lighting write. A client can only name a
+/// step; it cannot send frames of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepairStep {
+    /// Read-only queries: presence, versions, battery, lighting record,
+    /// standby and sleep settings. Changes nothing.
+    Snapshot,
+    /// Write the effect of every lit LED again.
+    Rewrite,
+    /// Lighting mode to Off and back, then the effects again.
+    ModeCycle,
+    /// Host-online off and on, then the effects again.
+    OnlineCycle,
+    /// The restart command `01 01 0c 00` (vibekey-elements). Acknowledged by
+    /// firmware 4.6.3 without any visible restart (2026-12-11).
+    Reboot,
+}
+
+impl RepairStep {
+    pub const ALL: [RepairStep; 5] = [
+        RepairStep::Snapshot,
+        RepairStep::Rewrite,
+        RepairStep::ModeCycle,
+        RepairStep::OnlineCycle,
+        RepairStep::Reboot,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RepairStep::Snapshot => "snapshot",
+            RepairStep::Rewrite => "rewrite",
+            RepairStep::ModeCycle => "mode_cycle",
+            RepairStep::OnlineCycle => "online_cycle",
+            RepairStep::Reboot => "reboot",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,15 +218,32 @@ pub const TESTED_FIRMWARE: &[&str] = &["4.6.3"];
 #[serde(tag = "type", rename_all = "snake_case")]
 #[allow(clippy::large_enum_variant)] // a few messages a second at most
 pub enum Message {
-    Pong { protocol: u32, daemon: String },
-    Status { status: Status },
+    Pong {
+        protocol: u32,
+        daemon: String,
+    },
+    Status {
+        status: Status,
+    },
     Subscribed,
     /// Request accepted (session updates).
     Ok,
-    Sessions { sessions: Vec<SessionInfo> },
+    Sessions {
+        sessions: Vec<SessionInfo>,
+    },
     /// `t_ms`: Unix time in milliseconds when the daemon saw the event.
-    Event { t_ms: u64, event: Event },
-    Error { message: String },
+    Event {
+        t_ms: u64,
+        event: Event,
+    },
+    /// Frames of a repair step: `> hex` sent, `< hex` received, each after
+    /// `+<ms>` since the step began. Heartbeats and their echoes are left out.
+    Frames {
+        frames: Vec<String>,
+    },
+    Error {
+        message: String,
+    },
 }
 
 /// A physical control that has press and release.
@@ -262,7 +330,10 @@ impl Gesture {
 
     /// Knob-only gestures.
     pub fn is_rotation(self) -> bool {
-        matches!(self, Gesture::Left | Gesture::Right | Gesture::PressLeft | Gesture::PressRight)
+        matches!(
+            self,
+            Gesture::Left | Gesture::Right | Gesture::PressLeft | Gesture::PressRight
+        )
     }
 }
 
@@ -301,10 +372,16 @@ pub enum Event {
     VoiceDeliver { mode: String },
     /// The bindings profile changed with the focused application; `None`
     /// means the base bindings.
-    Profile { name: Option<String>, app: Option<String> },
+    Profile {
+        name: Option<String>,
+        app: Option<String>,
+    },
     /// Voice input progress: recording, transcribing, delivered (with the
     /// text), empty, cancelled or error (with the reason).
-    Voice { state: VoiceState, detail: Option<String> },
+    Voice {
+        state: VoiceState,
+        detail: Option<String>,
+    },
     /// Connection, key-unit presence or mode changed.
     Device {
         connected: bool,
@@ -425,9 +502,21 @@ mod tests {
     #[test]
     fn focus_request_from_the_gnome_extension_parses() {
         let r: Request = serde_json::from_str(r#"{"cmd":"focus","app":"firefox","names":["org.mozilla.firefox.desktop","Navigator"]}"#).unwrap();
-        assert_eq!(r, Request::Focus { app: "firefox".into(), names: vec!["org.mozilla.firefox.desktop".into(), "Navigator".into()] });
+        assert_eq!(
+            r,
+            Request::Focus {
+                app: "firefox".into(),
+                names: vec!["org.mozilla.firefox.desktop".into(), "Navigator".into()]
+            }
+        );
         let r: Request = serde_json::from_str(r#"{"cmd":"focus","app":""}"#).unwrap();
-        assert_eq!(r, Request::Focus { app: String::new(), names: vec![] });
+        assert_eq!(
+            r,
+            Request::Focus {
+                app: String::new(),
+                names: vec![]
+            }
+        );
     }
 
     #[test]

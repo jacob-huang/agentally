@@ -338,11 +338,13 @@ mod tests {
         );
         // Real replies from our unit (fw 4.6.3).
         assert_eq!(
-            parse_version(&[0x06, 2, 3, 0x11, 0x41, 0, 0, 0x16, 0x28, 0, 4, 6, 3, 0x26, 9, 0x29]).unwrap(),
+            parse_version(&[0x06, 2, 3, 0x11, 0x41, 0, 0, 0x16, 0x28, 0, 4, 6, 3, 0x26, 9, 0x29])
+                .unwrap(),
             Version(4, 6, 3)
         );
         assert_eq!(
-            parse_version(&[0x81, 4, 4, 0x11, 0x41, 0, 0, 0x28, 0x28, 1, 4, 6, 3, 0x26, 9, 0x29]).unwrap(),
+            parse_version(&[0x81, 4, 4, 0x11, 0x41, 0, 0, 0x28, 0x28, 1, 4, 6, 3, 0x26, 9, 0x29])
+                .unwrap(),
             Version(4, 6, 3)
         );
         assert_eq!(

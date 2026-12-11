@@ -104,7 +104,10 @@ impl Voice {
                 f.submit.insert(id.clone());
             }
         }
-        let _ = self.tx.send(Cmd::Stop { id, cfg: cfg.clone() });
+        let _ = self.tx.send(Cmd::Stop {
+            id,
+            cfg: cfg.clone(),
+        });
     }
 
     /// Submit the recordings still being transcribed once their text is
@@ -123,12 +126,15 @@ impl Voice {
     /// recent and not submitted. Runs in the background. False if not.
     pub fn submit_recent_orca(&self) -> bool {
         let last = self.flights.lock().unwrap().last_orca.take();
-        let Some((_, cli, handle)) = last.filter(|(at, ..)| at.elapsed() < ORCA_SUBMIT_WINDOW) else {
+        let Some((_, cli, handle)) = last.filter(|(at, ..)| at.elapsed() < ORCA_SUBMIT_WINDOW)
+        else {
             return false;
         };
-        thread::spawn(move || match orca_send(&cli, &handle, "\r", false, Duration::from_secs(10)) {
-            Ok(()) => eprintln!("voice: submitted in Orca terminal {handle}"),
-            Err(e) => eprintln!("voice: {e}"),
+        thread::spawn(move || {
+            match orca_send(&cli, &handle, "\r", false, Duration::from_secs(10)) {
+                Ok(()) => eprintln!("voice: submitted in Orca terminal {handle}"),
+                Err(e) => eprintln!("voice: {e}"),
+            }
         });
         true
     }
@@ -143,7 +149,10 @@ impl Voice {
 
 enum Recording {
     /// `voice.capture`, or pw-record on Linux: raw samples on stdout.
-    Process { child: Child, reader: JoinHandle<Vec<u8>> },
+    Process {
+        child: Child,
+        reader: JoinHandle<Vec<u8>>,
+    },
     #[cfg(target_os = "macos")]
     Native(crate::audioqueue::Capture),
 }
@@ -172,9 +181,18 @@ impl Recording {
                     },
                 };
                 let mut cmd = Command::new("pw-record");
-                cmd.args(["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--target"])
-                    .arg(target)
-                    .args(["-P", "media.name=vibekey voice input", "-"]);
+                cmd.args([
+                    "--raw",
+                    "--rate",
+                    "16000",
+                    "--channels",
+                    "1",
+                    "--format",
+                    "s16",
+                    "--target",
+                ])
+                .arg(target)
+                .args(["-P", "media.name=vibekey voice input", "-"]);
                 cmd
             }
         };
@@ -183,7 +201,9 @@ impl Recording {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("cannot start capture ({e}); is pw-record (pipewire-bin) installed?"))?;
+            .map_err(|e| {
+                format!("cannot start capture ({e}); is pw-record (pipewire-bin) installed?")
+            })?;
         let mut out = child.stdout.take().expect("piped stdout");
         let reader = thread::spawn(move || {
             let mut buf = Vec::new();
@@ -202,7 +222,12 @@ impl Recording {
         let _ = child.kill();
         let _ = child.wait();
         let bytes = reader.join().unwrap_or_default();
-        bytes.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect()
+        bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes(*b))
+            .collect()
     }
 }
 
@@ -213,9 +238,10 @@ fn find_au05_source() -> Result<String, String> {
         .stderr(Stdio::null())
         .output()
         .map_err(|e| format!("cannot run pw-dump ({e}); set voice.source or voice.capture"))?;
-    let v: serde_json::Value =
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("pw-dump output not understood: {e}"))?;
-    au05_source_in(&v).ok_or_else(|| "AU05 microphone not found in PipeWire (is the receiver plugged in?)".into())
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .map_err(|e| format!("pw-dump output not understood: {e}"))?;
+    au05_source_in(&v)
+        .ok_or_else(|| "AU05 microphone not found in PipeWire (is the receiver plugged in?)".into())
 }
 
 #[cfg(any(test, not(target_os = "macos")))]
@@ -228,7 +254,13 @@ fn au05_source_in(dump: &serde_json::Value) -> Option<String> {
     })
 }
 
-fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mutex<Option<String>>>, flights: Flights) {
+fn recorder(
+    rx: Receiver<Cmd>,
+    clips: Sender<Clip>,
+    hub: Arc<Hub>,
+    error: Arc<Mutex<Option<String>>>,
+    flights: Flights,
+) {
     let mut current: Option<(Recording, Instant)> = None;
     let mut node: Option<String> = None;
     for cmd in rx {
@@ -251,7 +283,10 @@ fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mu
                     fail(&hub, &error, &id, "capture did not start".into());
                     continue;
                 };
-                hub.publish(Event::Voice { state: VoiceState::Transcribing, detail: None });
+                hub.publish(Event::Voice {
+                    state: VoiceState::Transcribing,
+                    detail: None,
+                });
                 thread::sleep(TAIL);
                 let pcm = rec.finish();
                 if pcm.is_empty() {
@@ -259,7 +294,12 @@ fn recorder(rx: Receiver<Cmd>, clips: Sender<Clip>, hub: Arc<Hub>, error: Arc<Mu
                     node = None;
                     let held = started.elapsed().as_secs_f32();
                     land(&flights, &id);
-                    fail(&hub, &error, &id, format!("no audio captured in {held:.1} s"));
+                    fail(
+                        &hub,
+                        &error,
+                        &id,
+                        format!("no audio captured in {held:.1} s"),
+                    );
                     continue;
                 }
                 let _ = clips.send(Clip { pcm, id, cfg });
@@ -291,12 +331,18 @@ fn transcriber(
         match result {
             Ok(Outcome::Delivered(text)) => {
                 *error.lock().unwrap() = None;
-                hub.publish(Event::Voice { state: VoiceState::Delivered, detail: Some(text) });
+                hub.publish(Event::Voice {
+                    state: VoiceState::Delivered,
+                    detail: Some(text),
+                });
                 end_session(&hub, &id);
             }
             Ok(Outcome::Empty(why)) => {
                 eprintln!("voice: nothing typed: {why}");
-                hub.publish(Event::Voice { state: VoiceState::Empty, detail: Some(why) });
+                hub.publish(Event::Voice {
+                    state: VoiceState::Empty,
+                    detail: Some(why),
+                });
                 end_session(&hub, &id);
             }
             Err(e) => fail(&hub, &error, &id, e),
@@ -309,11 +355,18 @@ enum Outcome {
     Empty(String),
 }
 
-fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &Flights) -> Result<Outcome, String> {
+fn transcribe_and_deliver(
+    clip: Clip,
+    hub: &Hub,
+    injector: &Injector,
+    flights: &Flights,
+) -> Result<Outcome, String> {
     let Clip { mut pcm, cfg, id } = clip;
     let secs = pcm.len() as f32 / RATE as f32;
     if secs < cfg.min_duration.as_secs_f32() {
-        return Ok(Outcome::Empty(format!("{secs:.1} s is shorter than voice.min_ms")));
+        return Ok(Outcome::Empty(format!(
+            "{secs:.1} s is shorter than voice.min_ms"
+        )));
     }
     let level = rms_dbfs(&pcm);
     if level < cfg.silence_dbfs {
@@ -322,11 +375,19 @@ fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &
             cfg.silence_dbfs
         )));
     }
-    let gain = if cfg.normalize { normalize(&mut pcm) } else { 0.0 };
+    let gain = if cfg.normalize {
+        normalize(&mut pcm)
+    } else {
+        0.0
+    };
     let wav = wav(&pcm);
     let t = Instant::now();
     let raw = match &cfg.stt {
-        Stt::Http { url, model, api_key_env } => http_transcribe(&cfg, url, model, api_key_env.as_deref(), &wav)?,
+        Stt::Http {
+            url,
+            model,
+            api_key_env,
+        } => http_transcribe(&cfg, url, model, api_key_env.as_deref(), &wav)?,
         Stt::Command(cmd) => command_transcribe(&cfg, cmd, &wav)?,
     };
     let text = replace_words(&clean(&raw), &cfg.replace);
@@ -348,7 +409,12 @@ fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &
             if target.is_none() {
                 eprintln!("voice: no agent session in an Orca terminal; typing instead");
             }
-            let resolved = target.map(|t| (cli.clone().or(t.cli).or_else(|| crate::orca::cli(hub)), t.handle));
+            let resolved = target.map(|t| {
+                (
+                    cli.clone().or(t.cli).or_else(|| crate::orca::cli(hub)),
+                    t.handle,
+                )
+            });
             match resolved {
                 Some((Some(cli), handle)) => Some((cli, handle)),
                 Some((None, _)) => {
@@ -379,7 +445,13 @@ fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &
             drop(f);
             // With Enter, Orca bracket-pastes the prompt and submits it; a
             // trailing space would only end up in the prompt.
-            orca_send(&cli, &handle, if submit { &text } else { &out }, submit, cfg.timeout)?;
+            orca_send(
+                &cli,
+                &handle,
+                if submit { &text } else { &out },
+                submit,
+                cfg.timeout,
+            )?;
             eprintln!("voice: sent to Orca terminal {handle}");
         }
         _ => {
@@ -403,7 +475,10 @@ fn transcribe_and_deliver(clip: Clip, hub: &Hub, injector: &Injector, flights: &
 fn fail(hub: &Arc<Hub>, error: &Mutex<Option<String>>, id: &str, msg: String) {
     eprintln!("voice: {msg}");
     *error.lock().unwrap() = Some(msg.clone());
-    hub.publish(Event::Voice { state: VoiceState::Error, detail: Some(msg) });
+    hub.publish(Event::Voice {
+        state: VoiceState::Error,
+        detail: Some(msg),
+    });
     hub.registry
         .lock()
         .unwrap()
@@ -440,7 +515,11 @@ pub fn rms_dbfs(pcm: &[i16]) -> f32 {
 /// Scale so the peak sits at about -1 dBFS, by at most 30 dB. Returns the
 /// gain applied in dB.
 pub fn normalize(pcm: &mut [i16]) -> f32 {
-    let peak = pcm.iter().map(|s| (*s as i32).unsigned_abs()).max().unwrap_or(0);
+    let peak = pcm
+        .iter()
+        .map(|s| (*s as i32).unsigned_abs())
+        .max()
+        .unwrap_or(0);
     if peak == 0 {
         return 0.0;
     }
@@ -488,7 +567,12 @@ pub fn replace_words(text: &str, rules: &[(String, String)]) -> String {
     let mut i = 0;
     'scan: while i < text.len() {
         let before = text[..i].chars().next_back();
-        if !word(before) || !text[i..].chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+        if !word(before)
+            || !text[i..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        {
             for (from, to) in rules {
                 let end = i + from.len();
                 if end <= text.len()
@@ -529,7 +613,9 @@ pub fn clean(raw: &str) -> String {
     }
     let joined = out.split_whitespace().collect::<Vec<_>>().join(" ");
     // whisper marks a (supposed) speaker change with a leading dash.
-    joined.trim_start_matches(|c: char| c == '-' || c.is_whitespace()).to_owned()
+    joined
+        .trim_start_matches(|c: char| c == '-' || c.is_whitespace())
+        .to_owned()
 }
 
 // ---------------------------------------------------------------------------
@@ -540,7 +626,11 @@ const BOUNDARY: &str = "vibekey-voice-7MA4YWxkTrZu0gW";
 fn multipart(fields: &[(&str, &str)], wav: &[u8]) -> Vec<u8> {
     let mut b = Vec::with_capacity(wav.len() + 1024);
     for (name, value) in fields {
-        write!(b, "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").unwrap();
+        write!(
+            b,
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+        )
+        .unwrap();
     }
     write!(
         b,
@@ -552,8 +642,18 @@ fn multipart(fields: &[(&str, &str)], wav: &[u8]) -> Vec<u8> {
     b
 }
 
-fn http_transcribe(cfg: &VoiceCfg, url: &str, model: &str, key_env: Option<&str>, wav: &[u8]) -> Result<String, String> {
-    let mut fields = vec![("model", model), ("response_format", "json"), ("temperature", "0")];
+fn http_transcribe(
+    cfg: &VoiceCfg,
+    url: &str,
+    model: &str,
+    key_env: Option<&str>,
+    wav: &[u8],
+) -> Result<String, String> {
+    let mut fields = vec![
+        ("model", model),
+        ("response_format", "json"),
+        ("temperature", "0"),
+    ];
     if let Some(l) = &cfg.language {
         fields.push(("language", l));
     }
@@ -562,18 +662,31 @@ fn http_transcribe(cfg: &VoiceCfg, url: &str, model: &str, key_env: Option<&str>
     }
     let body = multipart(&fields, wav);
     let agent = ureq::AgentBuilder::new().timeout(cfg.timeout).build();
-    let mut req = agent.post(url).set("Content-Type", &format!("multipart/form-data; boundary={BOUNDARY}"));
+    let mut req = agent.post(url).set(
+        "Content-Type",
+        &format!("multipart/form-data; boundary={BOUNDARY}"),
+    );
     if let Some(var) = key_env {
-        let key = std::env::var(var).map_err(|_| format!("voice.stt.api_key_env: ${var} is not set for vibekeyd"))?;
+        let key = std::env::var(var)
+            .map_err(|_| format!("voice.stt.api_key_env: ${var} is not set for vibekeyd"))?;
         req = req.set("Authorization", &format!("Bearer {key}"));
     }
     let reply = match req.send_bytes(&body) {
-        Ok(r) => r.into_string().map_err(|e| format!("{url}: reading reply: {e}"))?,
+        Ok(r) => r
+            .into_string()
+            .map_err(|e| format!("{url}: reading reply: {e}"))?,
         Err(ureq::Error::Status(code, r)) => {
             let text = r.into_string().unwrap_or_default();
-            return Err(format!("{url}: HTTP {code}: {}", text.chars().take(200).collect::<String>()));
+            return Err(format!(
+                "{url}: HTTP {code}: {}",
+                text.chars().take(200).collect::<String>()
+            ));
         }
-        Err(e) => return Err(format!("{url}: {e} (is the speech-to-text server running? see docs/VOICE.md)")),
+        Err(e) => {
+            return Err(format!(
+                "{url}: {e} (is the speech-to-text server running? see docs/VOICE.md)"
+            ))
+        }
     };
     let v: serde_json::Value =
         serde_json::from_str(&reply).map_err(|e| format!("{url}: reply is not JSON ({e})"))?;
@@ -584,19 +697,32 @@ fn http_transcribe(cfg: &VoiceCfg, url: &str, model: &str, key_env: Option<&str>
 }
 
 fn command_transcribe(cfg: &VoiceCfg, cmd: &str, wav: &[u8]) -> Result<String, String> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     let path = dir.join(format!("vibekey-voice-{}.wav", std::process::id()));
     std::fs::write(&path, wav).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     let mut c = Command::new("sh");
-    c.arg("-c").arg(cmd).env("VIBEKEY_WAV", &path).stdin(Stdio::null()).stderr(Stdio::piped());
-    c.env("VIBEKEY_LANGUAGE", cfg.language.as_deref().unwrap_or("auto"));
+    c.arg("-c")
+        .arg(cmd)
+        .env("VIBEKEY_WAV", &path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped());
+    c.env(
+        "VIBEKEY_LANGUAGE",
+        cfg.language.as_deref().unwrap_or("auto"),
+    );
     c.env("VIBEKEY_PROMPT", cfg.prompt.as_deref().unwrap_or(""));
     let result = run_with_timeout(c, cfg.timeout);
     let _ = std::fs::remove_file(&path);
     let out = result?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("voice.stt.command exited with {}: {}", out.status, err.trim().chars().take(200).collect::<String>()));
+        return Err(format!(
+            "voice.stt.command exited with {}: {}",
+            out.status,
+            err.trim().chars().take(200).collect::<String>()
+        ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -605,8 +731,16 @@ fn run_with_timeout(c: Command, timeout: Duration) -> Result<std::process::Outpu
     run_timed(c, timeout, "voice.stt.command", "voice.timeout_s")
 }
 
-pub(crate) fn run_timed(mut c: Command, timeout: Duration, what: &str, limit: &str) -> Result<std::process::Output, String> {
-    let child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("cannot run {what}: {e}"))?;
+pub(crate) fn run_timed(
+    mut c: Command,
+    timeout: Duration,
+    what: &str,
+    limit: &str,
+) -> Result<std::process::Output, String> {
+    let child = c
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run {what}: {e}"))?;
     let pid = child.id();
     let (tx, rx) = channel();
     thread::spawn(move || {
@@ -617,15 +751,32 @@ pub(crate) fn run_timed(mut c: Command, timeout: Duration, what: &str, limit: &s
         Err(_) => {
             // SAFETY: plain kill(2) on the child's pid.
             unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-            Err(format!("{what} took longer than {limit} ({} s)", timeout.as_secs()))
+            Err(format!(
+                "{what} took longer than {limit} ({} s)",
+                timeout.as_secs()
+            ))
         }
     }
 }
 
 /// `orca terminal send --terminal <handle> --text <text> [--enter] --json`.
-fn orca_send(cli: &str, handle: &str, text: &str, enter: bool, timeout: Duration) -> Result<(), String> {
+fn orca_send(
+    cli: &str,
+    handle: &str,
+    text: &str,
+    enter: bool,
+    timeout: Duration,
+) -> Result<(), String> {
     let mut c = Command::new(cli);
-    c.args(["terminal", "send", "--terminal", handle, "--text", text, "--json"]);
+    c.args([
+        "terminal",
+        "send",
+        "--terminal",
+        handle,
+        "--text",
+        text,
+        "--json",
+    ]);
     if enter {
         c.arg("--enter");
     }
@@ -639,7 +790,13 @@ fn orca_send(cli: &str, handle: &str, text: &str, enter: bool, timeout: Duration
         .pointer("/error/message")
         .and_then(|v| v.as_str())
         .map(str::to_owned)
-        .unwrap_or_else(|| String::from_utf8_lossy(&out.stderr).trim().chars().take(200).collect());
+        .unwrap_or_else(|| {
+            String::from_utf8_lossy(&out.stderr)
+                .trim()
+                .chars()
+                .take(200)
+                .collect()
+        });
     Err(format!("orca terminal send to {handle} failed: {why}"))
 }
 
@@ -671,10 +828,14 @@ mod tests {
     fn levels_and_normalize() {
         assert_eq!(rms_dbfs(&[]), -120.0);
         assert_eq!(rms_dbfs(&[0; 100]), -120.0);
-        let full: Vec<i16> = (0..1600).map(|i| if i % 2 == 0 { 32767 } else { -32767 }).collect();
+        let full: Vec<i16> = (0..1600)
+            .map(|i| if i % 2 == 0 { 32767 } else { -32767 })
+            .collect();
         assert!(rms_dbfs(&full).abs() < 0.01);
         // -40 dBFS square wave: +30 dB max, so it ends at -10 dBFS.
-        let mut quiet: Vec<i16> = (0..1600).map(|i| if i % 2 == 0 { 328 } else { -328 }).collect();
+        let mut quiet: Vec<i16> = (0..1600)
+            .map(|i| if i % 2 == 0 { 328 } else { -328 })
+            .collect();
         let g = normalize(&mut quiet);
         assert!((g - 30.0).abs() < 0.1, "gain {g}");
         assert!((rms_dbfs(&quiet) + 10.0).abs() < 0.2);
@@ -698,7 +859,10 @@ mod tests {
         assert_eq!(clean(" Hello world.\n"), "Hello world.");
         assert_eq!(clean("[BLANK_AUDIO]"), "");
         assert_eq!(clean(" (upbeat music) "), "");
-        assert_eq!(clean("Run the tests [BLANK_AUDIO] now"), "Run the tests now");
+        assert_eq!(
+            clean("Run the tests [BLANK_AUDIO] now"),
+            "Run the tests now"
+        );
         assert_eq!(clean("*coughs* okay"), "okay");
         assert_eq!(clean("line one\nline two"), "line one line two");
         assert_eq!(clean("f(x"), "f(x");
@@ -708,15 +872,29 @@ mod tests {
     #[test]
     fn replaces_whole_words_any_case_longest_first() {
         let r = |pairs: &[(&str, &str)]| {
-            let mut v: Vec<(String, String)> = pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+            let mut v: Vec<(String, String)> = pairs
+                .iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect();
             v.sort_by_key(|(f, _)| std::cmp::Reverse(f.len()));
             v
         };
-        let rules = r(&[("vibe key d", "vibekeyd"), ("vibe key", "vibekey"), ("al05", "AU05"), ("test1", "test 1")]);
-        assert_eq!(replace_words("Run Vibe Key D, then vibe key.", &rules), "Run vibekeyd, then vibekey.");
+        let rules = r(&[
+            ("vibe key d", "vibekeyd"),
+            ("vibe key", "vibekey"),
+            ("al05", "AU05"),
+            ("test1", "test 1"),
+        ]);
+        assert_eq!(
+            replace_words("Run Vibe Key D, then vibe key.", &rules),
+            "Run vibekeyd, then vibekey."
+        );
         assert_eq!(replace_words("AL05 test1", &rules), "AU05 test 1");
         // Not inside other words.
-        assert_eq!(replace_words("ral05 test12 contest1", &rules), "ral05 test12 contest1");
+        assert_eq!(
+            replace_words("ral05 test12 contest1", &rules),
+            "ral05 test12 contest1"
+        );
         // Replacements are not matched again.
         assert_eq!(replace_words("a", &r(&[("a", "a a")])), "a a");
         assert_eq!(replace_words("naïve al05", &rules), "naïve AU05");
@@ -732,7 +910,10 @@ mod tests {
             {"info": {"props": {"node.name": "alsa_input.usb-AU05_AU05_2026-00.analog-stereo", "media.class": "Audio/Source"}}},
             {"info": null}
         ]);
-        assert_eq!(au05_source_in(&dump).as_deref(), Some("alsa_input.usb-AU05_AU05_2026-00.analog-stereo"));
+        assert_eq!(
+            au05_source_in(&dump).as_deref(),
+            Some("alsa_input.usb-AU05_AU05_2026-00.analog-stereo")
+        );
         assert_eq!(au05_source_in(&serde_json::json!([])), None);
     }
 

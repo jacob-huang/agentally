@@ -51,13 +51,19 @@ impl State {
     }
 
     fn load() -> State {
-        State::path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| State::parse(&t)).unwrap_or_default()
+        State::path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| State::parse(&t))
+            .unwrap_or_default()
     }
 
     fn save(&self) {
         let Some(p) = State::path() else { return };
         let text = json!({ "skip": self.skip, "not_before_ms": self.not_before_ms }).to_string();
-        let r = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&p, text));
+        let r = p
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&p, text));
         if let Err(e) = r {
             eprintln!("updates: cannot save {}: {e}", p.display());
         }
@@ -86,7 +92,8 @@ pub fn spawn(hub: Arc<Hub>) {
         .filter(|p| p.is_file());
     let Some(cli) = cli else { return };
     // Built from source: nothing to update.
-    if !(cli.starts_with("/usr/bin") || cli.parent().is_some_and(|d| d.ends_with("Contents/MacOS"))) {
+    if !(cli.starts_with("/usr/bin") || cli.parent().is_some_and(|d| d.ends_with("Contents/MacOS")))
+    {
         return;
     }
     thread::spawn(move || {
@@ -148,7 +155,10 @@ fn parse_look(json: &[u8]) -> Result<Option<String>, String> {
     if v.get("newer").and_then(Value::as_bool) != Some(true) {
         return Ok(None);
     }
-    let latest = v.get("latest").and_then(Value::as_str).ok_or("answer without a version")?;
+    let latest = v
+        .get("latest")
+        .and_then(Value::as_str)
+        .ok_or("answer without a version")?;
     Ok(Some(latest.to_owned()))
 }
 
@@ -177,7 +187,10 @@ fn wait_a_day(mut child: Child) -> Option<String> {
         match child.try_wait() {
             Ok(Some(_)) => {
                 let out = child.wait_with_output().ok()?;
-                return out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned());
+                return out
+                    .status
+                    .success()
+                    .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned());
             }
             Ok(None) => thread::sleep(Duration::from_millis(500)),
             Err(_) => return None,
@@ -203,7 +216,11 @@ fn ask(version: &str) -> Option<Answer> {
         .spawn()
         .ok()?;
     let said = wait_a_day(child)?;
-    Some(said.strip_prefix("button returned:").and_then(clicked).unwrap_or(Answer::Later))
+    Some(
+        said.strip_prefix("button returned:")
+            .and_then(clicked)
+            .unwrap_or(Answer::Later),
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -212,22 +229,39 @@ fn ask(version: &str) -> Option<Answer> {
     // Through systemd: vibekeyd may have started before the desktop and not
     // know its display. A dialog left by a daemon that stopped goes first.
     const UNIT: &str = "vibekey-ask";
-    let _ = Command::new("systemctl").args(["--user", "stop", UNIT]).stdin(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = Command::new("systemctl")
+        .args(["--user", "stop", UNIT])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     let text = format!("--text=vibekey {version} is available (you have {}).\n\nInstall it now? The keypad pauses for a few seconds.", env!("CARGO_PKG_VERSION"));
     let started = Instant::now();
     let out = Command::new("systemd-run")
         .args(["--user", "--quiet", "--collect", "--wait", "--pipe"])
         .arg(format!("--unit={UNIT}"))
-        .args(["zenity", "--question", "--title=vibekey", "--icon=software-update-available", &text])
+        .args([
+            "zenity",
+            "--question",
+            "--title=vibekey",
+            "--icon=software-update-available",
+            &text,
+        ])
         // With --switch there are only these buttons, and zenity prints the
         // one that was clicked. Its exit code does not tell a click on OK
         // from some failures, so it is not used.
-        .args(["--switch", "--extra-button=Install", "--extra-button=Later", "--extra-button=Skip this version"])
+        .args([
+            "--switch",
+            "--extra-button=Install",
+            "--extra-button=Later",
+            "--extra-button=Skip this version",
+        ])
         .arg(format!("--timeout={}", DAY_MS / 1000))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output();
-    let said = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default();
+    let said = out
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_default();
     if let Some(a) = clicked(&said) {
         return Some(a);
     }
@@ -236,8 +270,12 @@ fn ask(version: &str) -> Option<Answer> {
         return Some(Answer::Later);
     }
     // No zenity or no display.
-    let text = format!("Version {version} is available. To install it, run in a terminal: vibekey update");
-    let _ = Command::new("notify-send").args(["-a", "vibekey", "vibekey update", &text]).stdin(Stdio::null()).status();
+    let text =
+        format!("Version {version} is available. To install it, run in a terminal: vibekey update");
+    let _ = Command::new("notify-send")
+        .args(["-a", "vibekey", "vibekey update", &text])
+        .stdin(Stdio::null())
+        .status();
     None
 }
 
@@ -266,10 +304,15 @@ fn start_update(cli: &PathBuf) -> Result<(), String> {
     let mut cmd = {
         // Its own unit: systemd ends everything in ours.
         let mut c = Command::new("systemd-run");
-        c.args(["--user", "--collect", "--quiet", "--unit=vibekey-update"]).arg(cli).args(args);
+        c.args(["--user", "--collect", "--quiet", "--unit=vibekey-update"])
+            .arg(cli)
+            .args(args);
         c
     };
-    let mut child = cmd.stdin(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
     thread::spawn(move || {
         let _ = child.wait();
     });
@@ -298,22 +341,38 @@ mod tests {
 
     #[test]
     fn state_survives_a_restart_and_a_damaged_file() {
-        let s = State { skip: Some("0.3.0".into()), not_before_ms: 5 };
-        assert_eq!(State::parse(&json!({ "skip": s.skip, "not_before_ms": 5 }).to_string()), s);
+        let s = State {
+            skip: Some("0.3.0".into()),
+            not_before_ms: 5,
+        };
+        assert_eq!(
+            State::parse(&json!({ "skip": s.skip, "not_before_ms": 5 }).to_string()),
+            s
+        );
         assert_eq!(State::parse("{"), State::default());
     }
 
     #[test]
     fn only_a_click_on_install_installs() {
         assert_eq!(clicked("Install"), Some(Answer::Install));
-        for other in ["", "install", "Install\nLater", "Later", "Skip this version", "cannot open display"] {
+        for other in [
+            "",
+            "install",
+            "Install\nLater",
+            "Later",
+            "Skip this version",
+            "cannot open display",
+        ] {
             assert_ne!(clicked(other), Some(Answer::Install), "{other}");
         }
     }
 
     #[test]
     fn reads_the_answer_of_the_cli() {
-        assert_eq!(parse_look(br#"{"latest":"0.3.0","newer":true}"#), Ok(Some("0.3.0".into())));
+        assert_eq!(
+            parse_look(br#"{"latest":"0.3.0","newer":true}"#),
+            Ok(Some("0.3.0".into()))
+        );
         assert_eq!(parse_look(br#"{"latest":"0.2.0","newer":false}"#), Ok(None));
         assert!(parse_look(b"").is_err());
     }

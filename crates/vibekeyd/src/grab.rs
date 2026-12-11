@@ -29,10 +29,19 @@ fn event_nodes(hidraw: &str) -> Result<Vec<PathBuf>, String> {
         .and_then(|n| n.to_str())
         .filter(|n| n.starts_with("hidraw"))
         .ok_or_else(|| format!("{hidraw} is not a hidraw node"))?;
-    let inputs = Path::new("/sys/class/hidraw").join(name).join("device/input");
+    let inputs = Path::new("/sys/class/hidraw")
+        .join(name)
+        .join("device/input");
     let mut out = Vec::new();
-    for input in std::fs::read_dir(&inputs).map_err(|e| format!("{}: {e}", inputs.display()))?.flatten() {
-        for ev in std::fs::read_dir(input.path()).into_iter().flatten().flatten() {
+    for input in std::fs::read_dir(&inputs)
+        .map_err(|e| format!("{}: {e}", inputs.display()))?
+        .flatten()
+    {
+        for ev in std::fs::read_dir(input.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let n = ev.file_name();
             if n.to_string_lossy().starts_with("event") {
                 out.push(Path::new("/dev/input").join(n));
@@ -59,7 +68,11 @@ impl Grab {
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             // SAFETY: EVIOCGRAB takes an int argument by value on an open evdev fd.
             if unsafe { libc::ioctl(f.as_raw_fd(), EVIOCGRAB, 1 as libc::c_int) } != 0 {
-                return Err(format!("{}: grab failed: {}", path.display(), std::io::Error::last_os_error()));
+                return Err(format!(
+                    "{}: grab failed: {}",
+                    path.display(),
+                    std::io::Error::last_os_error()
+                ));
             }
             devices.push((path, f));
         }
@@ -67,7 +80,10 @@ impl Grab {
     }
 
     pub fn paths(&self) -> Vec<String> {
-        self.devices.iter().map(|(p, _)| p.display().to_string()).collect()
+        self.devices
+            .iter()
+            .map(|(p, _)| p.display().to_string())
+            .collect()
     }
 
     /// Discard queued events so the kernel buffers stay empty.

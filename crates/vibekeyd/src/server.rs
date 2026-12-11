@@ -19,7 +19,10 @@ use crate::hub::{now_ms, Hub};
 /// stale socket file otherwise. Directory 0700, socket 0600.
 pub fn bind(path: &Path) -> io::Result<UnixListener> {
     if let Some(dir) = path.parent() {
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
     }
     if path.exists() {
         if UnixStream::connect(path).is_ok() {
@@ -55,6 +58,37 @@ fn send(w: &mut impl Write, m: &Message) -> io::Result<()> {
     w.write_all(line.as_bytes())
 }
 
+/// Hand a fix-lights step to the device thread and wait for its frames.
+fn repair(hub: &Hub, step: vibekey_api::RepairStep) -> Message {
+    let st = hub.status();
+    if !st.connected || st.key_unit_online != Some(true) {
+        return Message::Error {
+            message: "the key unit is not reachable (receiver not connected or key unit offline)"
+                .into(),
+        };
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut slot = hub.repair.lock().unwrap();
+        if slot.is_some() {
+            return Message::Error {
+                message: "another repair step is running".into(),
+            };
+        }
+        *slot = Some((step, tx));
+    }
+    match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+        Ok(Ok(frames)) => Message::Frames { frames },
+        Ok(Err(message)) => Message::Error { message },
+        Err(_) => {
+            hub.repair.lock().unwrap().take();
+            Message::Error {
+                message: "the device thread did not run the step".into(),
+            }
+        }
+    }
+}
+
 fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
     let mut out = stream.try_clone()?;
     for line in BufReader::new(stream).lines() {
@@ -67,17 +101,42 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 protocol: PROTOCOL_VERSION,
                 daemon: env!("CARGO_PKG_VERSION").into(),
             },
-            Ok(Request::Status) => Message::Status { status: hub.status() },
-            Ok(Request::SessionUpdate { source, id, state, cwd, event }) => {
-                update_session(hub, &source, &id, state, cwd, event.as_deref().unwrap_or("manual"));
+            Ok(Request::Status) => Message::Status {
+                status: hub.status(),
+            },
+            Ok(Request::SessionUpdate {
+                source,
+                id,
+                state,
+                cwd,
+                event,
+            }) => {
+                update_session(
+                    hub,
+                    &source,
+                    &id,
+                    state,
+                    cwd,
+                    event.as_deref().unwrap_or("manual"),
+                );
                 Message::Ok
             }
-            Ok(Request::Hook { agent, event, session_id, cwd, detail, orca }) => {
+            Ok(Request::Hook {
+                agent,
+                event,
+                session_id,
+                cwd,
+                detail,
+                orca,
+            }) => {
                 match hub.config().hook(&agent, &event, detail.as_deref()) {
                     HookOutcome::State(state) => {
                         update_session(hub, &agent, &session_id, state, cwd, &event);
                         if let Some(o) = orca {
-                            hub.registry.lock().unwrap().set_orca(&agent, &session_id, o);
+                            hub.registry
+                                .lock()
+                                .unwrap()
+                                .set_orca(&agent, &session_id, o);
                         }
                     }
                     HookOutcome::End => {
@@ -95,7 +154,9 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                     "default" => Ok(None),
                     m => vibekey_config::DeliverMode::parse(m)
                         .map(Some)
-                        .ok_or_else(|| format!("unknown delivery {m:?} (type, orca, command, default)")),
+                        .ok_or_else(|| {
+                            format!("unknown delivery {m:?} (type, orca, command, default)")
+                        }),
                 };
                 match m.and_then(|m| hub.set_deliver(m)) {
                     Ok(_) => Message::Ok,
@@ -111,9 +172,11 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 Message::Ok
             }
             Ok(Request::KeysRefresh) => {
-                hub.keys_refresh.store(true, std::sync::atomic::Ordering::Relaxed);
+                hub.keys_refresh
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
                 Message::Ok
             }
+            Ok(Request::LightsRepair { step }) => repair(hub, step),
             Ok(Request::Sessions) => Message::Sessions {
                 sessions: hub.registry.lock().unwrap().list(Instant::now()),
             },
@@ -130,7 +193,13 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                     snapshot.push(Event::Battery { battery });
                 }
                 for event in snapshot {
-                    send(&mut out, &Message::Event { t_ms: now_ms(), event })?;
+                    send(
+                        &mut out,
+                        &Message::Event {
+                            t_ms: now_ms(),
+                            event,
+                        },
+                    )?;
                 }
                 for event_line in rx {
                     out.write_all(event_line.as_bytes())?;
@@ -147,8 +216,19 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
     Ok(())
 }
 
-fn update_session(hub: &Hub, source: &str, id: &str, state: AgentState, cwd: Option<String>, why: &str) {
-    let prev = hub.registry.lock().unwrap().update(source, id, state, cwd, Instant::now());
+fn update_session(
+    hub: &Hub,
+    source: &str,
+    id: &str,
+    state: AgentState,
+    cwd: Option<String>,
+    why: &str,
+) {
+    let prev = hub
+        .registry
+        .lock()
+        .unwrap()
+        .update(source, id, state, cwd, Instant::now());
     if prev != Some(state) {
         let short: String = id.chars().take(8).collect();
         eprintln!(

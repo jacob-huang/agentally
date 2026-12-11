@@ -36,7 +36,14 @@ extern "C" {
     fn CGRequestPostEventAccess() -> bool;
     fn CGEventSourceCreate(state: i32) -> Ref;
     fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Ref;
-    fn CGEventCreateScrollWheelEvent2(source: Ref, unit: u32, count: u32, w1: i32, w2: i32, w3: i32) -> Ref;
+    fn CGEventCreateScrollWheelEvent2(
+        source: Ref,
+        unit: u32,
+        count: u32,
+        w1: i32,
+        w2: i32,
+        w3: i32,
+    ) -> Ref;
     fn CGEventSetFlags(event: Ref, flags: u64);
     fn CGEventPost(tap: u32, event: Ref);
     fn AXIsProcessTrusted() -> bool;
@@ -60,7 +67,11 @@ pub fn allowed() -> bool {
 /// The same for a process started now (`vibekeyd --check-access`).
 fn allowed_if_restarted() -> bool {
     std::env::current_exe()
-        .and_then(|exe| std::process::Command::new(exe).arg("--check-access").status())
+        .and_then(|exe| {
+            std::process::Command::new(exe)
+                .arg("--check-access")
+                .status()
+        })
         .is_ok_and(|s| s.success())
 }
 
@@ -78,16 +89,16 @@ unsafe impl Send for Keyboard {}
 /// positions). `None`: no such key on a Mac, or not possible with CGEvent.
 fn mac_key(code: u16) -> Option<u16> {
     Some(match code {
-        1 => 53,                                                                  // Escape
-        2..=11 => [18, 19, 20, 21, 23, 22, 26, 28, 25, 29][usize::from(code - 2)], // 1..9, 0
-        12 => 27,                                                                 // -
-        13 => 24,                                                                 // =
-        14 => 51,                                                                 // Backspace
-        15 => 48,                                                                 // Tab
+        1 => 53,                                                                     // Escape
+        2..=11 => [18, 19, 20, 21, 23, 22, 26, 28, 25, 29][usize::from(code - 2)],   // 1..9, 0
+        12 => 27,                                                                    // -
+        13 => 24,                                                                    // =
+        14 => 51,                                                                    // Backspace
+        15 => 48,                                                                    // Tab
         16..=25 => [12, 13, 14, 15, 17, 16, 32, 34, 31, 35][usize::from(code - 16)], // qwertyuiop
-        26 => 33,                                                                 // [
-        27 => 30,                                                                 // ]
-        28 => 36,                                                                 // Return
+        26 => 33,                                                                    // [
+        27 => 30,                                                                    // ]
+        28 => 36,                                                                    // Return
         KEY_LEFTCTRL => 59,
         30..=38 => [0, 1, 2, 3, 5, 4, 38, 40, 37][usize::from(code - 30)], // asdfghjkl
         39 => 41,                                                          // ;
@@ -100,11 +111,11 @@ fn mac_key(code: u16) -> Option<u16> {
         52 => 47,                                                    // .
         53 => 44,                                                    // /
         KEY_LEFTALT => 58,
-        57 => 49,                                                                   // Space
-        58 => 57,                                                                   // Caps Lock
+        57 => 49, // Space
+        58 => 57, // Caps Lock
         59..=68 => [122, 120, 99, 118, 96, 97, 98, 100, 101, 109][usize::from(code - 59)], // F1..F10
-        87 => 103,                                                                  // F11
-        88 => 111,                                                                  // F12
+        87 => 103,                                                                         // F11
+        88 => 111,                                                                         // F12
         KEY_RIGHTALT => 61,
         102 => 115, // Home
         103 => 126, // Up
@@ -133,7 +144,9 @@ fn own_flags(mac: u16) -> u64 {
     match mac {
         123..=126 => FLAG_FN | FLAG_KEYPAD,
         114..=117 | 119 | 121 => FLAG_FN, // Help, Home, Page Up, Delete, End, Page Down
-        64 | 79 | 80 | 90 | 96..=101 | 103 | 105..=107 | 109 | 111 | 113 | 118 | 120 | 122 => FLAG_FN, // F1..F20
+        64 | 79 | 80 | 90 | 96..=101 | 103 | 105..=107 | 109 | 111 | 113 | 118 | 120 | 122 => {
+            FLAG_FN
+        } // F1..F20
         _ => 0,
     }
 }
@@ -152,7 +165,12 @@ impl Keyboard {
     pub fn open(_codes: &[u16]) -> io::Result<Keyboard> {
         // Also means: this process started without the permission.
         static ASKED: AtomicBool = AtomicBool::new(false);
-        let denied = || Err(io::Error::new(io::ErrorKind::PermissionDenied, "no Accessibility permission"));
+        let denied = || {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "no Accessibility permission",
+            ))
+        };
         if ASKED.load(Ordering::Relaxed) {
             if !allowed_if_restarted() {
                 return denied();
@@ -250,7 +268,14 @@ impl Keyboard {
         for _ in 0..steps.unsigned_abs() {
             // SAFETY: as in `post`.
             unsafe {
-                let ev = CGEventCreateScrollWheelEvent2(self.source, SCROLL_UNIT_LINE, 1, steps.signum(), 0, 0);
+                let ev = CGEventCreateScrollWheelEvent2(
+                    self.source,
+                    SCROLL_UNIT_LINE,
+                    1,
+                    steps.signum(),
+                    0,
+                    0,
+                );
                 if ev.is_null() {
                     return Err(io::Error::other("CGEventCreateScrollWheelEvent2 failed"));
                 }
@@ -286,26 +311,71 @@ mod tests {
     #[test]
     fn only_navigation_and_function_keys_carry_fn() {
         for c in (' '..='~').chain(['\n', '\t']) {
-            assert_eq!(own_flags(mac_key(char_key(c).unwrap().0).unwrap()), 0, "{c:?}");
+            assert_eq!(
+                own_flags(mac_key(char_key(c).unwrap().0).unwrap()),
+                0,
+                "{c:?}"
+            );
         }
-        for name in ["Escape", "Return", "Backspace", "ctrl", "shift", "alt", "super"] {
-            assert_eq!(own_flags(mac_key(parse_combo(name).unwrap().key).unwrap()), 0, "{name}");
+        for name in [
+            "Escape",
+            "Return",
+            "Backspace",
+            "ctrl",
+            "shift",
+            "alt",
+            "super",
+        ] {
+            assert_eq!(
+                own_flags(mac_key(parse_combo(name).unwrap().key).unwrap()),
+                0,
+                "{name}"
+            );
         }
         let nav = ["Home", "End", "PageUp", "PageDown", "Delete"].map(str::to_owned);
         for name in nav.into_iter().chain((1..=20).map(|n| format!("F{n}"))) {
-            assert_eq!(own_flags(mac_key(key_code(&name).unwrap()).unwrap()), FLAG_FN, "{name}");
+            assert_eq!(
+                own_flags(mac_key(key_code(&name).unwrap()).unwrap()),
+                FLAG_FN,
+                "{name}"
+            );
         }
         for name in ["Up", "Down", "Left", "Right"] {
-            assert_eq!(own_flags(mac_key(key_code(name).unwrap()).unwrap()), FLAG_FN | FLAG_KEYPAD, "{name}");
+            assert_eq!(
+                own_flags(mac_key(key_code(name).unwrap()).unwrap()),
+                FLAG_FN | FLAG_KEYPAD,
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn known_positions() {
         for (name, mac) in [
-            ("a", 0), ("e", 14), ("l", 37), ("m", 46), ("p", 35), ("z", 6), ("1", 18), ("5", 23), ("6", 22), ("0", 29),
-            ("Return", 36), ("Escape", 53), ("space", 49), ("Up", 126), ("Down", 125), ("Left", 123), ("Right", 124),
-            ("F1", 122), ("F10", 109), ("F11", 103), ("F12", 111), ("F13", 105), ("F20", 90), ("Delete", 117),
+            ("a", 0),
+            ("e", 14),
+            ("l", 37),
+            ("m", 46),
+            ("p", 35),
+            ("z", 6),
+            ("1", 18),
+            ("5", 23),
+            ("6", 22),
+            ("0", 29),
+            ("Return", 36),
+            ("Escape", 53),
+            ("space", 49),
+            ("Up", 126),
+            ("Down", 125),
+            ("Left", 123),
+            ("Right", 124),
+            ("F1", 122),
+            ("F10", 109),
+            ("F11", 103),
+            ("F12", 111),
+            ("F13", 105),
+            ("F20", 90),
+            ("Delete", 117),
         ] {
             assert_eq!(mac_key(key_code(name).unwrap()), Some(mac), "{name}");
         }

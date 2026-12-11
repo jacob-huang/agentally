@@ -302,6 +302,14 @@ by the rounds below; the cause is OPEN.
 4. vibekeyd sends whatever works by itself when the unit comes back from a
    sleep. Repeat step 1 several times to confirm.
 
+Steps 2 and 3 are `vibekey fix-lights` (0.2.5): snapshot (the baseline's
+queries), rewrite (every lit LED's effect again), mode cycle (lighting mode 0
+for 1.5 s, then the record's mode and a rewrite), online cycle (host-online
+`00`, 1.5 s, `03`, rewrite), restart (`01 01 0c 00`). All were tried on a
+healthy unit on 2026-12-11: every write acknowledged, lights lit afterwards
+(camera). The restart is acknowledged with `81 01 0c 10` but nothing restarts:
+the knob stayed lit throughout and the unit never went offline.
+
 Results so far (2026-12-10 and 2026-12-11):
 
 | Round | Cable | Receiver | Sleep delay | Outcome |

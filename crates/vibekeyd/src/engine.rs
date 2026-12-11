@@ -221,7 +221,9 @@ impl Engine {
 
     /// Whether the key unit's firmware is one we tested; `None` until read.
     pub fn firmware_tested(&self) -> Option<bool> {
-        self.key_unit_firmware.as_deref().map(|v| vibekey_api::TESTED_FIRMWARE.contains(&v))
+        self.key_unit_firmware
+            .as_deref()
+            .map(|v| vibekey_api::TESTED_FIRMWARE.contains(&v))
     }
 
     /// LED writes are allowed on tested firmware, or on any (even unread)
@@ -284,9 +286,12 @@ impl Engine {
         if !leds_allowed && self.original.is_some() {
             // Untested firmware: we wrote nothing; keep any saved original
             // for a later run that is allowed to restore it.
-            out.push(Action::Log("untested key unit firmware: leaving LEDs as they are".into()));
+            out.push(Action::Log(
+                "untested key unit firmware: leaving LEDs as they are".into(),
+            ));
         }
-        if let (true, Some(orig), Some(cur)) = (leds_allowed, self.original, self.lighting.clone()) {
+        if let (true, Some(orig), Some(cur)) = (leds_allowed, self.original, self.lighting.clone())
+        {
             let mut want = cur.clone();
             for (i, l) in want.lights.iter_mut().enumerate() {
                 l.kind = orig.kinds[i];
@@ -320,10 +325,15 @@ impl Engine {
         if let Some((b, _)) = self.wake {
             if reports.iter().any(|r| native::is_release(r)) {
                 self.wake = None;
-                out.push(Action::Log(format!("wake press of {b:?} released (native report)")));
+                out.push(Action::Log(format!(
+                    "wake press of {b:?} released (native report)"
+                )));
                 self.last_input = Some(now);
                 self.idle_since = now;
-                out.push(Action::Emit(Event::Button { button: b, pressed: false }));
+                out.push(Action::Emit(Event::Button {
+                    button: b,
+                    pressed: false,
+                }));
                 if self.mode == Mode::Vendor {
                     return out;
                 }
@@ -331,13 +341,19 @@ impl Engine {
         }
         match self.mode {
             Mode::Native => {
-                out.push(Action::Log("input while handed back: resuming vendor mode".into()));
+                out.push(Action::Log(
+                    "input while handed back: resuming vendor mode".into(),
+                ));
                 out.extend(self.enter_vendor(now));
                 self.wake_open = true;
                 out.extend(self.wake_press(reports, now));
                 out
             }
-            Mode::Vendor if self.resumed_at.is_some_and(|t| now.duration_since(t) < RESUME_GRACE) => {
+            Mode::Vendor
+                if self
+                    .resumed_at
+                    .is_some_and(|t| now.duration_since(t) < RESUME_GRACE) =>
+            {
                 out.extend(self.wake_press(reports, now));
                 out
             }
@@ -357,16 +373,24 @@ impl Engine {
         if !self.wake_open {
             return vec![];
         }
-        let Some(w) = native::wake(&self.keys, reports) else { return vec![] };
+        let Some(w) = native::wake(&self.keys, reports) else {
+            return vec![];
+        };
         self.wake_open = false;
         self.last_input = Some(now);
         self.idle_since = now;
         let mut out = vec![
             Action::Log(format!("wake press is {:?}", w.button)),
-            Action::Emit(Event::Button { button: w.button, pressed: true }),
+            Action::Emit(Event::Button {
+                button: w.button,
+                pressed: true,
+            }),
         ];
         if w.released {
-            out.push(Action::Emit(Event::Button { button: w.button, pressed: false }));
+            out.push(Action::Emit(Event::Button {
+                button: w.button,
+                pressed: false,
+            }));
         } else {
             self.wake = Some((w.button, now));
         }
@@ -382,7 +406,9 @@ impl Engine {
             return out;
         }
         if self.mode == Mode::Native && self.agent_active {
-            out.push(Action::Log("agent active while handed back: resuming vendor mode".into()));
+            out.push(Action::Log(
+                "agent active while handed back: resuming vendor mode".into(),
+            ));
             out.extend(self.enter_vendor(now));
         }
         if self.mode == Mode::Vendor {
@@ -410,7 +436,12 @@ impl Engine {
         }
         if now >= self.next_online_poll {
             out.push(Action::Send(status::ONLINE_REQUEST.to_vec()));
-            self.next_online_poll = now + if self.settling(now) { SETTLE_POLL } else { self.cfg.online_poll };
+            self.next_online_poll = now
+                + if self.settling(now) {
+                    SETTLE_POLL
+                } else {
+                    self.cfg.online_poll
+                };
             // A version query sent while the receiver was still settling can
             // go unanswered; retry with the presence poll until we have one.
             if self.receiver_firmware.is_none() {
@@ -428,8 +459,13 @@ impl Engine {
         if let Some((b, since)) = self.wake {
             if now.duration_since(since) >= WAKE_HOLD_LIMIT {
                 self.wake = None;
-                out.push(Action::Log(format!("no release for the wake press of {b:?}: releasing it")));
-                out.push(Action::Emit(Event::Button { button: b, pressed: false }));
+                out.push(Action::Log(format!(
+                    "no release for the wake press of {b:?}: releasing it"
+                )));
+                out.push(Action::Emit(Event::Button {
+                    button: b,
+                    pressed: false,
+                }));
             }
         }
         if self.key_unit_online == Some(true) && now >= self.next_battery_poll {
@@ -438,7 +474,10 @@ impl Engine {
             out.push(Action::Send(settings::LIGHTING_REQUEST.to_vec()));
             self.next_battery_poll = now + self.cfg.battery_poll;
         }
-        if self.mode == Mode::Vendor && self.key_unit_online == Some(true) && now >= self.next_light_write {
+        if self.mode == Mode::Vendor
+            && self.key_unit_online == Some(true)
+            && now >= self.next_light_write
+        {
             out.extend(self.light_writes(now));
         }
         out
@@ -476,7 +515,9 @@ impl Engine {
                         return out;
                     }
                     self.wake = None;
-                    out.push(Action::Log(format!("wake press of {b:?} released (vendor event)")));
+                    out.push(Action::Log(format!(
+                        "wake press of {b:?} released (vendor event)"
+                    )));
                 }
             }
             out.push(Action::Emit(event));
@@ -515,8 +556,18 @@ impl Engine {
             }
         } else if settings::is_lighting_reply(f) {
             if let Ok(l) = settings::parse_lighting(f) {
-                let kinds = [l.lights[0].kind, l.lights[1].kind, l.lights[2].kind, l.lights[3].kind];
-                let work = [l.lights[0].work_time, l.lights[1].work_time, l.lights[2].work_time, l.lights[3].work_time];
+                let kinds = [
+                    l.lights[0].kind,
+                    l.lights[1].kind,
+                    l.lights[2].kind,
+                    l.lights[3].kind,
+                ];
+                let work = [
+                    l.lights[0].work_time,
+                    l.lights[1].work_time,
+                    l.lights[2].work_time,
+                    l.lights[3].work_time,
+                ];
                 // First read after a reconnect: an LED that differs from what
                 // we left, with a value we never wrote, was changed elsewhere
                 // (Ulanzi Studio on another computer). Adopt it, field by
@@ -528,7 +579,9 @@ impl Engine {
                 // the first read after connecting can bring news.
                 let marked = Original::from_marker(work[0]).filter(|_| self.lighting.is_none());
                 let adopted = match (left, self.original) {
-                    (Some(left), Some(o)) if marked.is_none() => self.changed_elsewhere(left, kinds, work, o),
+                    (Some(left), Some(o)) if marked.is_none() => {
+                        self.changed_elsewhere(left, kinds, work, o)
+                    }
                     _ => None,
                 };
                 if let Some(o) = adopted {
@@ -540,13 +593,23 @@ impl Engine {
                 let updated = match self.original {
                     _ if adopted.is_some() => adopted,
                     own if marked.is_some() => {
-                        let work_times = own.and_then(|o| o.work_times).or(Original::FACTORY.work_times);
-                        marked.map(|kinds| Original { kinds, work_times }).filter(|o| own != Some(*o))
+                        let work_times = own
+                            .and_then(|o| o.work_times)
+                            .or(Original::FACTORY.work_times);
+                        marked
+                            .map(|kinds| Original { kinds, work_times })
+                            .filter(|o| own != Some(*o))
                     }
                     // Left by a vibekey version without markers.
                     None if work.contains(&WORK_TIME_STEADY) => Some(Original::FACTORY),
-                    None => Some(Original { kinds, work_times: Some(work) }),
-                    Some(o) if o.work_times.is_none() => Some(Original { work_times: Some(work), ..o }),
+                    None => Some(Original {
+                        kinds,
+                        work_times: Some(work),
+                    }),
+                    Some(o) if o.work_times.is_none() => Some(Original {
+                        work_times: Some(work),
+                        ..o
+                    }),
                     Some(_) => None,
                 };
                 if let Some(o) = updated {
@@ -558,20 +621,35 @@ impl Engine {
         } else if settings::is_dongle_version_reply(f) {
             if let Ok(v) = settings::parse_version(f) {
                 self.receiver_firmware = Some(format!("{}.{}.{}", v.0, v.1, v.2));
-                out.push(Action::Log(format!("receiver firmware {}.{}.{}", v.0, v.1, v.2)));
+                out.push(Action::Log(format!(
+                    "receiver firmware {}.{}.{}",
+                    v.0, v.1, v.2
+                )));
             }
         } else if settings::is_firmware_version_reply(f) {
             if let Ok(v) = settings::parse_version(f) {
                 self.key_unit_firmware = Some(format!("{}.{}.{}", v.0, v.1, v.2));
-                out.push(Action::Log(format!("key unit firmware {}.{}.{}", v.0, v.1, v.2)));
+                out.push(Action::Log(format!(
+                    "key unit firmware {}.{}.{}",
+                    v.0, v.1, v.2
+                )));
             }
-        } else if let Some(i) = (0..6u8).find(|&i| keyconfig::matches(f, keyconfig::ACCESS_READ_REPLY, i)) {
+        } else if let Some(i) =
+            (0..6u8).find(|&i| keyconfig::matches(f, keyconfig::ACCESS_READ_REPLY, i))
+        {
             if let Ok(r) = keyconfig::parse_read_reply(f) {
                 self.keys[i as usize] = Some(r.entries);
                 if self.keys.iter().all(Option::is_some) && self.keys_read_at.is_none() {
                     self.keys_read_at = Some(now);
-                    let names: Vec<String> = self.keys.iter().map(|e| native::describe(e.as_deref().unwrap_or(&[]))).collect();
-                    out.push(Action::Log(format!("device key table (fallback): {}", names.join(" | "))));
+                    let names: Vec<String> = self
+                        .keys
+                        .iter()
+                        .map(|e| native::describe(e.as_deref().unwrap_or(&[])))
+                        .collect();
+                    out.push(Action::Log(format!(
+                        "device key table (fallback): {}",
+                        names.join(" | ")
+                    )));
                 }
             }
         } else if let Some((kind, value)) = settings::parse_state_notice(f) {
@@ -586,7 +664,8 @@ impl Engine {
     /// has just been powered (plugged in, or a KVM switch) leaves the first
     /// requests unanswered; the normal poll would cost seconds of dark keys.
     fn settling(&self, now: Instant) -> bool {
-        self.connected_at.is_some_and(|t| now.duration_since(t) < SETTLE_LIMIT)
+        self.connected_at
+            .is_some_and(|t| now.duration_since(t) < SETTLE_LIMIT)
             && (self.receiver_firmware.is_none()
                 || self.key_unit_online != Some(true)
                 || self.key_unit_firmware.is_none()
@@ -596,7 +675,13 @@ impl Engine {
     /// The original with each LED field that changed while away, if any.
     /// A read value counts only if it differs from what we left there and
     /// is not something this run wrote; steady work time (ours) never counts.
-    fn changed_elsewhere(&self, left: ([u8; 4], [u8; 4]), kinds: [u8; 4], work: [u8; 4], o: Original) -> Option<Original> {
+    fn changed_elsewhere(
+        &self,
+        left: ([u8; 4], [u8; 4]),
+        kinds: [u8; 4],
+        work: [u8; 4],
+        o: Original,
+    ) -> Option<Original> {
         let mut next = o;
         let mut next_work = o.work_times.unwrap_or(work);
         let mut any = false;
@@ -655,7 +740,10 @@ impl Engine {
         self.mode_warned = false;
         let mut next = cur.clone();
         let own_work = self.original.and_then(|o| o.work_times);
-        let marker = self.original.filter(|_| self.desired.is_some()).and_then(|o| o.marker());
+        let marker = self
+            .original
+            .filter(|_| self.desired.is_some())
+            .and_then(|o| o.marker());
         for (i, l) in next.lights.iter_mut().enumerate() {
             l.kind = want[i];
             l.work_time = if self.steady && self.desired.is_some() && want[i] != OFF {
@@ -681,7 +769,8 @@ impl Engine {
                 // (idle's dimmed knob becoming steady) needs its effect
                 // written again, after the work time, or it stays dark.
                 for (i, (n, c)) in next.lights.iter().zip(cur.lights.iter()).enumerate() {
-                    if n.kind != OFF && n.kind == c.kind && (relight || n.work_time != c.work_time) {
+                    if n.kind != OFF && n.kind == c.kind && (relight || n.work_time != c.work_time)
+                    {
                         writes.push(settings::lighting_write_frame(&next, 0x04, i as u8));
                     }
                 }
@@ -764,10 +853,27 @@ impl Engine {
         self.last_input
     }
     pub fn lights(&self) -> Option<Pattern> {
-        self.lighting
-            .as_ref()
-            .map(|l| [l.lights[0].kind, l.lights[1].kind, l.lights[2].kind, l.lights[3].kind])
+        self.lighting.as_ref().map(|l| {
+            [
+                l.lights[0].kind,
+                l.lights[1].kind,
+                l.lights[2].kind,
+                l.lights[3].kind,
+            ]
+        })
     }
+    /// The lighting record as last read or written.
+    pub fn lighting(&self) -> Option<&Lighting> {
+        self.lighting.as_ref()
+    }
+
+    /// Write the effect of every lit LED again at the next tick, even if the
+    /// record already holds it (`vibekey fix-lights`).
+    pub fn relight_now(&mut self, now: Instant) {
+        self.relight = true;
+        self.next_light_write = now;
+    }
+
     pub fn lighting_mode(&self) -> Option<u8> {
         self.lighting.as_ref().map(|l| l.mode)
     }
@@ -823,7 +929,9 @@ mod tests {
     const ONLINE_ON: [u8; 5] = [0x06, 0x03, 0x0A, 0x11, 0x01];
     const ONLINE_OFF: [u8; 5] = [0x06, 0x03, 0x0A, 0x11, 0x00];
     /// Key-unit version reply for 4.6.3 (fixtures/2026-12-08-readonly-queries.txt).
-    const FW_TESTED: [u8; 13] = [0x81, 0x04, 0x04, 0x11, 0x41, 0, 0, 0x28, 0x28, 0x01, 0x04, 0x06, 0x03];
+    const FW_TESTED: [u8; 13] = [
+        0x81, 0x04, 0x04, 0x11, 0x41, 0, 0, 0x28, 0x28, 0x01, 0x04, 0x06, 0x03,
+    ];
 
     #[test]
     fn connect_takes_control_and_heartbeats_on_schedule() {
@@ -836,12 +944,21 @@ mod tests {
         // First tick polls presence (and retries the unanswered receiver
         // version query) but does not heartbeat again yet.
         let s = sends(&e.tick(t0 + Duration::from_millis(10)));
-        assert_eq!(s, vec![status::ONLINE_REQUEST.to_vec(), settings::DONGLE_VERSION_REQUEST.to_vec()]);
+        assert_eq!(
+            s,
+            vec![
+                status::ONLINE_REQUEST.to_vec(),
+                settings::DONGLE_VERSION_REQUEST.to_vec()
+            ]
+        );
         let s = sends(&e.tick(t0 + Duration::from_millis(400)));
         assert!(s.is_empty());
         // Nothing answered yet, so the presence poll repeats too.
         let s = sends(&e.tick(t0 + Duration::from_millis(810)));
-        assert_eq!(s.iter().filter(|f| f[..] == status::HEARTBEAT[..]).count(), 1);
+        assert_eq!(
+            s.iter().filter(|f| f[..] == status::HEARTBEAT[..]).count(),
+            1
+        );
     }
 
     #[test]
@@ -853,7 +970,10 @@ mod tests {
         assert_eq!(ev.len(), 2);
         assert_eq!(
             ev[1],
-            Event::Button { button: Button::Key1, pressed: true }
+            Event::Button {
+                button: Button::Key1,
+                pressed: true
+            }
         );
         assert_eq!(
             emits(&e.on_frame(&[0x8B, 0x10, 0x73, 0x01, 0x05], t0)),
@@ -861,7 +981,10 @@ mod tests {
         );
         assert_eq!(
             emits(&e.on_frame(&[0x8B, 0x10, 0x6E, 0x00, 0x03], t0)),
-            vec![Event::Button { button: Button::Knob, pressed: false }]
+            vec![Event::Button {
+                button: Button::Knob,
+                pressed: false
+            }]
         );
     }
 
@@ -869,7 +992,10 @@ mod tests {
     fn idle_handoff_then_resume_on_native_input() {
         let (mut e, t0) = engine(Some(300));
         e.on_connect(t0);
-        e.on_frame(&[0x8B, 0x10, 0x6F, 0x01, 0x00], t0 + Duration::from_secs(10));
+        e.on_frame(
+            &[0x8B, 0x10, 0x6F, 0x01, 0x00],
+            t0 + Duration::from_secs(10),
+        );
         // 299 s after the last input: still vendor.
         e.tick(t0 + Duration::from_secs(309));
         assert_eq!(e.mode(), Some(Mode::Vendor));
@@ -945,12 +1071,18 @@ mod tests {
         let (mut e, t0) = engine(None);
         e.on_connect(t0);
         // Polled reply from our unit: 4105 mV, 100 %, charging.
-        let reply = [0x81, 0x01, 0x02, 0x11, 0x09, 0x10, 0x64, 0x00, 0xDE, 0x01, 0x01];
+        let reply = [
+            0x81, 0x01, 0x02, 0x11, 0x09, 0x10, 0x64, 0x00, 0xDE, 0x01, 0x01,
+        ];
         let ev = emits(&e.on_frame(&reply, t0));
         assert_eq!(
             ev,
             vec![Event::Battery {
-                battery: Battery { millivolts: 4105, percent: Some(100), charging: Some(true) }
+                battery: Battery {
+                    millivolts: 4105,
+                    percent: Some(100),
+                    charging: Some(true)
+                }
             }]
         );
         // Notice with a new voltage but the same level: silent, charging kept.
@@ -963,7 +1095,8 @@ mod tests {
     /// Lighting GET reply from our unit (Phase 0): mode 2, brightness 7,
     /// effects [breathe, breathe, breathe, solid].
     const LIGHTING: [u8; 28] = [
-        0x81, 0x0B, 0x88, 0x11, 0, 0, 2, 7, 2, 10, 2, 7, 7, 2, 10, 2, 7, 7, 2, 10, 2, 7, 7, 1, 10, 2, 7, 7,
+        0x81, 0x0B, 0x88, 0x11, 0, 0, 2, 7, 2, 10, 2, 7, 7, 2, 10, 2, 7, 7, 2, 10, 2, 7, 7, 1, 10,
+        2, 7, 7,
     ];
 
     fn online_with_lighting(lighting: &[u8]) -> (Engine, Instant, Vec<Action>) {
@@ -978,13 +1111,22 @@ mod tests {
     #[test]
     fn writes_only_changed_led_effects_and_restores_on_shutdown() {
         let (mut e, t0, a) = online_with_lighting(&LIGHTING);
-        assert!(a.contains(&Action::SaveOriginal(Some(Original { kinds: [2, 2, 2, 1], work_times: Some([10; 4]) }))));
+        assert!(a.contains(&Action::SaveOriginal(Some(Original {
+            kinds: [2, 2, 2, 1],
+            work_times: Some([10; 4])
+        }))));
         e.set_pattern([0, 2, 2, 2]);
         let w = sends(&e.tick(t0 + Duration::from_millis(1)));
-        let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
+        let w: Vec<_> = w
+            .into_iter()
+            .filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04])
+            .collect();
         // Key 1 breathe→off and knob solid→breathe, then keys 2 and 3
         // rewritten unchanged because the unit just came online.
-        assert_eq!(w.iter().map(|f| f[5]).collect::<Vec<_>>(), vec![0, 0, 3, 1, 2]);
+        assert_eq!(
+            w.iter().map(|f| f[5]).collect::<Vec<_>>(),
+            vec![0, 0, 3, 1, 2]
+        );
         // The marker (original [2, 2, 2, 1]) goes out before the pattern.
         assert_eq!((w[0][4], w[0][5], w[0][9]), (0x08, 0, 239));
         assert_eq!((w[1][4], w[1][5], w[1][8]), (0x04, 0, 0));
@@ -994,11 +1136,21 @@ mod tests {
         let again = sends(&e.tick(t0 + Duration::from_secs(1)));
         assert!(again.iter().all(|f| f[..4] != [0x01, 0x0B, 0x88, 0x04]));
         let a = e.on_shutdown();
-        let restore: Vec<_> = sends(&a).into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
+        let restore: Vec<_> = sends(&a)
+            .into_iter()
+            .filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04])
+            .collect();
         assert_eq!(restore.len(), 3);
-        assert_eq!((restore[2][4], restore[2][5], restore[2][9]), (0x08, 0, 10), "marker removed last");
+        assert_eq!(
+            (restore[2][4], restore[2][5], restore[2][9]),
+            (0x08, 0, 10),
+            "marker removed last"
+        );
         assert!(a.contains(&Action::SaveOriginal(None)));
-        assert_eq!(sends(&a).last().unwrap(), &status::software_online(false).to_vec());
+        assert_eq!(
+            sends(&a).last().unwrap(),
+            &status::software_online(false).to_vec()
+        );
     }
 
     #[test]
@@ -1016,15 +1168,23 @@ mod tests {
         e.set_steady(false);
         e.set_pattern([0, 0, 0, 1]);
         let w = sends(&e.tick(t0 + Duration::from_secs(1)));
-        let w: Vec<_> = w.into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
-        assert!(w.iter().all(|f| f[9] == 239 && f[14] == 10 && f[19] == 10 && f[24] == 10));
+        let w: Vec<_> = w
+            .into_iter()
+            .filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04])
+            .collect();
+        assert!(w
+            .iter()
+            .all(|f| f[9] == 239 && f[14] == 10 && f[19] == 10 && f[24] == 10));
         assert_eq!(w.iter().filter(|f| f[4] == 0x08).count(), 3);
         // Shutdown restores effects and work times.
         e.set_agent_active(true);
         e.set_steady(true);
         e.set_pattern([0, 2, 2, 2]);
         e.tick(t0 + Duration::from_secs(2));
-        let r: Vec<_> = sends(&e.on_shutdown()).into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).collect();
+        let r: Vec<_> = sends(&e.on_shutdown())
+            .into_iter()
+            .filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04])
+            .collect();
         let last = r.last().unwrap();
         assert_eq!((last[8], last[13], last[18], last[23]), (2, 2, 2, 1));
         assert_eq!((last[9], last[14], last[19], last[24]), (10, 10, 10, 10));
@@ -1047,7 +1207,10 @@ mod tests {
         let knob: Vec<u8> = w.iter().filter(|f| f[5] == 3).map(|f| f[4]).collect();
         // Work time first, then the effect again.
         assert_eq!(knob, vec![0x08, 0x04]);
-        assert!(w.iter().filter(|f| f[5] == 3).all(|f| f[8 + 15] == 1 && f[9 + 15] == 255));
+        assert!(w
+            .iter()
+            .filter(|f| f[5] == 3)
+            .all(|f| f[8 + 15] == 1 && f[9 + 15] == 255));
         let key1: Vec<u8> = w.iter().filter(|f| f[5] == 0).map(|f| f[4]).collect();
         assert_eq!(key1, vec![0x04], "key 1's work time stays the marker");
     }
@@ -1072,12 +1235,22 @@ mod tests {
     #[test]
     fn legacy_saved_original_learns_work_times_from_device() {
         let t0 = Instant::now();
-        let mut e = Engine::new(Config::default(), t0, Some(Original { kinds: [2, 2, 2, 1], work_times: None }));
+        let mut e = Engine::new(
+            Config::default(),
+            t0,
+            Some(Original {
+                kinds: [2, 2, 2, 1],
+                work_times: None,
+            }),
+        );
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
         e.on_frame(&FW_TESTED, t0);
         let a = e.on_frame(&LIGHTING, t0);
-        assert!(a.contains(&Action::SaveOriginal(Some(Original { kinds: [2, 2, 2, 1], work_times: Some([10; 4]) }))));
+        assert!(a.contains(&Action::SaveOriginal(Some(Original {
+            kinds: [2, 2, 2, 1],
+            work_times: Some([10; 4])
+        }))));
     }
 
     #[test]
@@ -1088,13 +1261,22 @@ mod tests {
         e.set_pattern([0, 0, 0, 2]);
         let a = e.tick(t0 + Duration::from_millis(1));
         assert!(sends(&a).iter().all(|f| f[..4] != [0x01, 0x0B, 0x88, 0x04]));
-        assert!(a.iter().any(|x| matches!(x, Action::Log(l) if l.contains("not Active"))));
+        assert!(a
+            .iter()
+            .any(|x| matches!(x, Action::Log(l) if l.contains("not Active"))));
     }
 
     #[test]
     fn saved_original_from_a_crash_wins_over_device_state() {
         let t0 = Instant::now();
-        let mut e = Engine::new(Config::default(), t0, Some(Original { kinds: [2, 2, 2, 1], work_times: Some([10; 4]) }));
+        let mut e = Engine::new(
+            Config::default(),
+            t0,
+            Some(Original {
+                kinds: [2, 2, 2, 1],
+                work_times: Some([10; 4]),
+            }),
+        );
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
         e.on_frame(&FW_TESTED, t0);
@@ -1103,7 +1285,9 @@ mod tests {
         let a = e.on_frame(&left_by_crash, t0);
         assert!(!a.iter().any(|x| matches!(x, Action::SaveOriginal(_))));
         let restore = sends(&e.on_shutdown());
-        assert!(restore.iter().any(|f| f[..6] == [0x01, 0x0B, 0x88, 0x04, 0x04, 0] && f[8] == 2));
+        assert!(restore
+            .iter()
+            .any(|f| f[..6] == [0x01, 0x0B, 0x88, 0x04, 0x04, 0] && f[8] == 2));
     }
 
     #[test]
@@ -1114,7 +1298,9 @@ mod tests {
         assert_eq!(e.mode(), Some(Mode::Native));
         e.on_native_reports(&[], t0 + Duration::from_secs(400));
         // The wake press's release arrives right after resuming.
-        assert!(e.on_native_reports(&[], t0 + Duration::from_millis(400_300)).is_empty());
+        assert!(e
+            .on_native_reports(&[], t0 + Duration::from_millis(400_300))
+            .is_empty());
     }
 
     fn key_reply(i: u8, entries: &[u8]) -> Vec<u8> {
@@ -1124,7 +1310,9 @@ mod tests {
     }
 
     fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+        s.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
     }
 
     /// Online, key table of our unit read, then handed back after 300 s.
@@ -1133,16 +1321,32 @@ mod tests {
         e.on_connect(t0);
         let a = e.on_frame(&ONLINE_ON, t0);
         e.on_frame(&FW_TESTED, t0);
-        let reads: Vec<Vec<u8>> = sends(&a).into_iter().filter(|f| f[..4] == [0x01, 0x06, 0x50, 0x01]).collect();
-        assert_eq!(reads.len(), 6, "all six slots requested when the unit comes online");
-        for (i, entries) in [&[0x03, 0x08, 0x02, 0x08][..], &[0x02, 0x01], &[0x02, 0x29], &[0x02, 0x01], &[0x02, 0x01], &[0x02, 0x01]]
-            .iter()
-            .enumerate()
+        let reads: Vec<Vec<u8>> = sends(&a)
+            .into_iter()
+            .filter(|f| f[..4] == [0x01, 0x06, 0x50, 0x01])
+            .collect();
+        assert_eq!(
+            reads.len(),
+            6,
+            "all six slots requested when the unit comes online"
+        );
+        for (i, entries) in [
+            &[0x03, 0x08, 0x02, 0x08][..],
+            &[0x02, 0x01],
+            &[0x02, 0x29],
+            &[0x02, 0x01],
+            &[0x02, 0x01],
+            &[0x02, 0x01],
+        ]
+        .iter()
+        .enumerate()
         {
             e.on_frame(&key_reply(i as u8, entries), t0);
         }
         assert!(e.key_table_read_at().is_some());
-        assert!(sends(&e.tick(t0 + Duration::from_secs(1))).iter().all(|f| f[..3] != [0x01, 0x06, 0x50]));
+        assert!(sends(&e.tick(t0 + Duration::from_secs(1)))
+            .iter()
+            .all(|f| f[..3] != [0x01, 0x06, 0x50]));
         e.tick(t0 + Duration::from_secs(300));
         assert_eq!(e.mode(), Some(Mode::Native));
         (e, t0)
@@ -1156,14 +1360,34 @@ mod tests {
         let a = e.on_native_reports(&[hex("03 08 00 00 00 00 00 00 00")], t);
         assert_eq!(e.mode(), Some(Mode::Vendor));
         assert!(emits(&a).iter().all(|x| !matches!(x, Event::Button { .. })));
-        let a = e.on_native_reports(&[hex("03 08 00 08 00 00 00 00 00")], t + Duration::from_millis(20));
-        assert!(emits(&a).contains(&Event::Button { button: Button::Key1, pressed: true }));
+        let a = e.on_native_reports(
+            &[hex("03 08 00 08 00 00 00 00 00")],
+            t + Duration::from_millis(20),
+        );
+        assert!(emits(&a).contains(&Event::Button {
+            button: Button::Key1,
+            pressed: true
+        }));
         // The vendor channel repeating the press is swallowed; its release ends it.
-        assert!(emits(&e.on_frame(&[0x8B, 0x10, 0x6F, 0x01, 0x00], t + Duration::from_millis(500))).is_empty());
+        assert!(emits(&e.on_frame(
+            &[0x8B, 0x10, 0x6F, 0x01, 0x00],
+            t + Duration::from_millis(500)
+        ))
+        .is_empty());
         let a = e.on_frame(&[0x8B, 0x10, 0x6F, 0x00, 0x00], t + Duration::from_secs(3));
-        assert_eq!(emits(&a), vec![Event::Button { button: Button::Key1, pressed: false }]);
+        assert_eq!(
+            emits(&a),
+            vec![Event::Button {
+                button: Button::Key1,
+                pressed: false
+            }]
+        );
         // A later native release does not release again.
-        assert!(emits(&e.on_native_reports(&[hex("03 00 00 00 00 00 00 00 00")], t + Duration::from_secs(4))).is_empty());
+        assert!(emits(&e.on_native_reports(
+            &[hex("03 00 00 00 00 00 00 00 00")],
+            t + Duration::from_secs(4)
+        ))
+        .is_empty());
     }
 
     #[test]
@@ -1171,29 +1395,50 @@ mod tests {
         let (mut e, t0) = handed_back_with_table();
         let t = t0 + Duration::from_secs(400);
         e.on_native_reports(&[hex("03 00 00 29 00 00 00 00 00")], t);
-        let a = e.on_native_reports(&[hex("03 00 00 00 00 00 00 00 00")], t + Duration::from_secs(2));
-        assert_eq!(emits(&a), vec![Event::Button { button: Button::Key3, pressed: false }]);
-        assert!(sends(&a).is_empty(), "a wake release is not a firmware fallback");
+        let a = e.on_native_reports(
+            &[hex("03 00 00 00 00 00 00 00 00")],
+            t + Duration::from_secs(2),
+        );
+        assert_eq!(
+            emits(&a),
+            vec![Event::Button {
+                button: Button::Key3,
+                pressed: false
+            }]
+        );
+        assert!(
+            sends(&a).is_empty(),
+            "a wake release is not a firmware fallback"
+        );
 
         let (mut e, t0) = handed_back_with_table();
         let t = t0 + Duration::from_secs(400);
         e.on_native_reports(&[hex("03 00 00 29 00 00 00 00 00")], t);
         assert!(emits(&e.tick(t + Duration::from_secs(59))).is_empty());
         let a = e.tick(t + Duration::from_secs(60));
-        assert!(emits(&a).contains(&Event::Button { button: Button::Key3, pressed: false }));
+        assert!(emits(&a).contains(&Event::Button {
+            button: Button::Key3,
+            pressed: false
+        }));
     }
 
     #[test]
     fn ambiguous_or_unread_wake_press_only_wakes() {
         let (mut e, t0) = handed_back_with_table();
-        let a = e.on_native_reports(&[hex("03 00 00 01 00 00 00 00 00")], t0 + Duration::from_secs(400));
+        let a = e.on_native_reports(
+            &[hex("03 00 00 01 00 00 00 00 00")],
+            t0 + Duration::from_secs(400),
+        );
         assert_eq!(e.mode(), Some(Mode::Vendor));
         assert!(emits(&a).iter().all(|x| !matches!(x, Event::Button { .. })));
         // Without a table nothing can be named.
         let (mut e, t0) = engine(Some(300));
         e.on_connect(t0);
         e.tick(t0 + Duration::from_secs(300));
-        let a = e.on_native_reports(&[hex("03 00 00 29 00 00 00 00 00")], t0 + Duration::from_secs(400));
+        let a = e.on_native_reports(
+            &[hex("03 00 00 29 00 00 00 00 00")],
+            t0 + Duration::from_secs(400),
+        );
         assert!(emits(&a).iter().all(|x| !matches!(x, Event::Button { .. })));
     }
 
@@ -1223,10 +1468,21 @@ mod tests {
         e.on_connect(t0 + Duration::from_secs(10));
         e.on_frame(&ONLINE_ON, t0 + Duration::from_secs(10));
         e.on_frame(&FW_TESTED, t0 + Duration::from_secs(10));
-        e.on_frame(&lighting_reply([1, 2, 2, 2], [10, 255, 255, 255]), t0 + Duration::from_secs(10));
+        e.on_frame(
+            &lighting_reply([1, 2, 2, 2], [10, 255, 255, 255]),
+            t0 + Duration::from_secs(10),
+        );
         let o = e.original.unwrap();
-        assert_eq!(o.kinds, [1, 2, 2, 1], "only key 1 adopted; knob keeps the user's solid");
-        assert_eq!(o.work_times, Some([10; 4]), "our steady 255 never becomes the original");
+        assert_eq!(
+            o.kinds,
+            [1, 2, 2, 1],
+            "only key 1 adopted; knob keeps the user's solid"
+        );
+        assert_eq!(
+            o.work_times,
+            Some([10; 4]),
+            "our steady 255 never becomes the original"
+        );
     }
 
     /// Effects and work times the key unit would hold after `e`'s writes.
@@ -1245,7 +1501,10 @@ mod tests {
     #[test]
     fn switching_between_computers_keeps_the_users_light_settings() {
         let user = ([2, 1, 0, 1], [10; 4]);
-        let original = Original { kinds: user.0, work_times: Some(user.1) };
+        let original = Original {
+            kinds: user.0,
+            work_times: Some(user.1),
+        };
         let (mut a, t0) = engine(None);
         let (mut b, _) = engine(None);
         let mut now = t0;
@@ -1267,7 +1526,10 @@ mod tests {
         now += Duration::from_secs(10);
         plug_in(&mut a, on_unit, now);
         let a = a.on_shutdown();
-        let last = sends(&a).into_iter().rfind(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).unwrap();
+        let last = sends(&a)
+            .into_iter()
+            .rfind(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04])
+            .unwrap();
         assert_eq!([last[8], last[13], last[18], last[23]], user.0);
         assert_eq!([last[9], last[14], last[19], last[24]], user.1);
     }
@@ -1283,7 +1545,11 @@ mod tests {
                 .count()
         };
         e.on_connect(t0);
-        assert_eq!(polls(&mut e, 0, 2000), 4, "every 0.5 s while nothing answers");
+        assert_eq!(
+            polls(&mut e, 0, 2000),
+            4,
+            "every 0.5 s while nothing answers"
+        );
         let t = t0 + Duration::from_millis(2000);
         e.on_frame(&ONLINE_ON, t);
         e.on_frame(&FW_TESTED, t);
@@ -1316,20 +1582,31 @@ mod tests {
         e.set_pattern([0, 0, 0, 2]);
         let w = e.tick(t0 + Duration::from_secs(1)); // we think this is on the LEDs
         assert!(sends(&w).iter().any(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]));
-        assert_eq!(e.lighting.as_ref().unwrap().lights.map(|l| l.kind), [0, 0, 0, 2]);
+        assert_eq!(
+            e.lighting.as_ref().unwrap().lights.map(|l| l.kind),
+            [0, 0, 0, 2]
+        );
         e.on_disconnect();
         // ...but only the first pattern landed.
         e.on_connect(t0 + Duration::from_secs(10));
         e.on_frame(&ONLINE_ON, t0 + Duration::from_secs(10));
         e.on_frame(&FW_TESTED, t0 + Duration::from_secs(10));
-        let a = e.on_frame(&lighting_reply([0, 1, 0, 1], [10; 4]), t0 + Duration::from_secs(10));
+        let a = e.on_frame(
+            &lighting_reply([0, 1, 0, 1], [10; 4]),
+            t0 + Duration::from_secs(10),
+        );
         assert!(!a.iter().any(|x| matches!(x, Action::SaveOriginal(_))));
         assert_eq!(e.original.unwrap().kinds, [2, 2, 2, 1]);
     }
 
     #[test]
     fn untested_firmware_leaves_the_leds_alone_unless_allowed() {
-        let led = |a: &[Action]| sends(a).into_iter().filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04]).count();
+        let led = |a: &[Action]| {
+            sends(a)
+                .into_iter()
+                .filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04])
+                .count()
+        };
         let (mut e, t0) = engine(None);
         e.on_connect(t0);
         e.on_frame(&ONLINE_ON, t0);
@@ -1343,9 +1620,14 @@ mod tests {
         assert_eq!(e.firmware_tested(), Some(false));
         let a = e.tick(t0 + Duration::from_millis(2));
         assert_eq!(led(&a), 0);
-        assert!(a.iter().any(|x| matches!(x, Action::Log(m) if m.contains("4.6.9 is untested"))));
+        assert!(a
+            .iter()
+            .any(|x| matches!(x, Action::Log(m) if m.contains("4.6.9 is untested"))));
         // Warned once.
-        assert!(!e.tick(t0 + Duration::from_millis(3)).iter().any(|x| matches!(x, Action::Log(_))));
+        assert!(!e
+            .tick(t0 + Duration::from_millis(3))
+            .iter()
+            .any(|x| matches!(x, Action::Log(_))));
         e.set_untested_firmware(true);
         assert!(led(&e.tick(t0 + Duration::from_millis(4))) > 0);
     }
@@ -1385,7 +1667,10 @@ mod tests {
             studio[8 + 5 * i] = 1;
         }
         let a = e.on_frame(&studio, t0 + Duration::from_secs(20));
-        assert!(a.contains(&Action::SaveOriginal(Some(Original { kinds: [1, 1, 1, 1], work_times: Some([10; 4]) }))));
+        assert!(a.contains(&Action::SaveOriginal(Some(Original {
+            kinds: [1, 1, 1, 1],
+            work_times: Some([10; 4])
+        }))));
         // Later reads (our own writes) do not replace it again.
         e.set_pattern([0, 2, 2, 2]);
         e.tick(t0 + Duration::from_secs(21));
@@ -1397,7 +1682,10 @@ mod tests {
     fn shutdown_hands_back_once() {
         let (mut e, t0) = engine(None);
         e.on_connect(t0);
-        assert_eq!(sends(&e.on_shutdown()), vec![status::software_online(false).to_vec()]);
+        assert_eq!(
+            sends(&e.on_shutdown()),
+            vec![status::software_online(false).to_vec()]
+        );
         assert!(e.on_shutdown().is_empty());
     }
 }

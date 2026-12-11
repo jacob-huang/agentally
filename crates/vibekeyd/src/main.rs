@@ -38,7 +38,11 @@ fn main() -> ExitCode {
     let args = Args::parse();
     #[cfg(target_os = "macos")]
     if args.check_access {
-        return if vibekeyd::keyboard::allowed() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        return if vibekeyd::keyboard::allowed() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
     }
     let path = args.socket.unwrap_or_else(vibekey_api::socket_path);
     let listener = match server::bind(&path) {
@@ -89,7 +93,9 @@ fn main() -> ExitCode {
     };
     let settings = device::Settings {
         config_path,
-        idle_handoff_override: args.idle_handoff.map(|s| (s > 0).then(|| Duration::from_secs(s))),
+        idle_handoff_override: args
+            .idle_handoff
+            .map(|s| (s > 0).then(|| Duration::from_secs(s))),
     };
     device::run(cfg, hub, stop, settings);
 

@@ -7,7 +7,10 @@ use vibekey_proto::frame;
 use vibekeyd::engine::{Action, Config, Engine};
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
 }
 
 fn records(name: &str) -> Vec<serde_json::Value> {
@@ -22,7 +25,14 @@ fn records(name: &str) -> Vec<serde_json::Value> {
 #[test]
 fn heartbeat_capture_decodes_identically_and_yields_expected_events() {
     let t0 = Instant::now();
-    let mut engine = Engine::new(Config { idle_handoff: None, ..Config::default() }, t0, None);
+    let mut engine = Engine::new(
+        Config {
+            idle_handoff: None,
+            ..Config::default()
+        },
+        t0,
+        None,
+    );
     engine.on_connect(t0);
     let mut events = vec![];
     let mut frames = 0;
@@ -47,13 +57,23 @@ fn heartbeat_capture_decodes_identically_and_yields_expected_events() {
     let k = |delta| Event::Knob { delta };
     let expected = vec![
         // passB sweep
-        b(Button::Key1, true), b(Button::Key1, false),
-        b(Button::Key2, true), b(Button::Key2, false),
-        b(Button::Key3, true), b(Button::Key3, false),
-        k(1), k(1), k(1), k(-1), k(-1), k(-1),
-        b(Button::Key1, true), b(Button::Key1, false),
+        b(Button::Key1, true),
+        b(Button::Key1, false),
+        b(Button::Key2, true),
+        b(Button::Key2, false),
+        b(Button::Key3, true),
+        b(Button::Key3, false),
+        k(1),
+        k(1),
+        k(1),
+        k(-1),
+        k(-1),
+        k(-1),
+        b(Button::Key1, true),
+        b(Button::Key1, false),
         // passB-knob
-        b(Button::Knob, true), b(Button::Knob, false),
+        b(Button::Knob, true),
+        b(Button::Knob, false),
     ];
     assert_eq!(events, expected);
 }
@@ -69,7 +89,10 @@ fn native_capture_has_no_vendor_key_events() {
         }
         let plain = frame::decode_report(&unhex(r["raw"].as_str().unwrap())).unwrap();
         for a in engine.on_frame(&plain, t0) {
-            assert!(!matches!(a, Action::Emit(Event::Button { .. } | Event::Knob { .. })));
+            assert!(!matches!(
+                a,
+                Action::Emit(Event::Button { .. } | Event::Knob { .. })
+            ));
         }
     }
 }
