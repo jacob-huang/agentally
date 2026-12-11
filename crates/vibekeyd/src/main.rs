@@ -28,10 +28,18 @@ struct Args {
     /// Socket path (default: $XDG_RUNTIME_DIR/vibekey/vibekeyd.sock).
     #[arg(long)]
     socket: Option<PathBuf>,
+    /// Exit with 0 if macOS allows this program to post key events.
+    #[cfg(target_os = "macos")]
+    #[arg(long, hide = true)]
+    check_access: bool,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
+    #[cfg(target_os = "macos")]
+    if args.check_access {
+        return if vibekeyd::keyboard::allowed() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     let path = args.socket.unwrap_or_else(vibekey_api::socket_path);
     let listener = match server::bind(&path) {
         Ok(l) => l,
@@ -87,5 +95,10 @@ fn main() -> ExitCode {
 
     let _ = std::fs::remove_file(&path);
     eprintln!("stopped");
+    // launchd starts the daemon again only after a failure.
+    #[cfg(target_os = "macos")]
+    if vibekeyd::keyboard::RESTART.load(std::sync::atomic::Ordering::Relaxed) {
+        return ExitCode::FAILURE;
+    }
     ExitCode::SUCCESS
 }

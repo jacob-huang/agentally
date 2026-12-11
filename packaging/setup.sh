@@ -3,7 +3,8 @@
 # again: every step replaces or skips what is already there.
 #   vibekey setup [--no-voice] [--no-hooks] [--no-gnome] [--model NAME]
 #
-# 1. start the daemon (and remove copies left by the old script installs)
+# 1. start the daemon (and remove copies left by the old script installs); on a
+#    Mac, wait until the user has allowed Vibekey under Accessibility
 # 2. Claude Code hooks (agent state -> LEDs), if ~/.claude exists
 # 3. GNOME Shell focus extension (per-application profiles), on GNOME
 # 4. local speech-to-text: downloads a whisper model (small.en, ~490 MB)
@@ -16,7 +17,7 @@ while [ $# -gt 0 ]; do
         --no-hooks) hooks=0 ;;
         --no-gnome) gnome=0 ;;
         --model) [ $# -ge 2 ] || { echo "--model needs a name" >&2; exit 2; }; model=$2; shift ;;
-        -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
     esac
     shift
@@ -58,6 +59,18 @@ else
     systemctl --user daemon-reload
     systemctl --user restart vibekeyd.service
     echo "running; starts at login"
+fi
+
+# Whether key actions work: vibekeyd answers and reports no missing permission.
+allowed() { st=$("$vibekey" status 2>/dev/null) && ! echo "$st" | grep -q "^key actions"; }
+if [ "$mac" = 1 ]; then
+    sleep 2 # the daemon was just started
+    if "$vibekey" status 2>/dev/null | grep -q "^key actions"; then
+        step "permission"
+        echo "Turn Vibekey on in System Settings > Privacy & Security > Accessibility"
+        echo "(macOS 27: Device Control and Data Access). Setup goes on meanwhile."
+        [ ! -t 1 ] || open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" || true
+    fi
 fi
 
 if [ "$hooks" = 1 ] && [ -d "$HOME/.claude" ]; then
@@ -119,11 +132,22 @@ if [ "$voice" = 1 ]; then
     [ ! -d "$HOME/.local/src/whisper.cpp" ] || echo "no longer needed, delete if you like: ~/.local/src/whisper.cpp"
 fi
 
-step "checks"
-if [ "$mac" = 1 ]; then
-    echo "Allow Vibekey when macOS asks: Accessibility now (macOS 27 calls it Device"
-    echo "Control and Data Access), Microphone at the first dictation."
-    echo "After allowing Accessibility, restart vibekeyd once:"
-    echo "  launchctl kickstart -k $domain/io.github.jacob-huang.vibekey"
+if [ "$mac" = 1 ] && "$vibekey" status 2>/dev/null | grep -q "^key actions"; then
+    step "waiting for the permission"
+    echo "Turn Vibekey on under Accessibility; vibekeyd then restarts by itself."
+    n=0
+    while ! allowed && [ "$n" -lt "${VIBEKEY_WAIT_S:-300}" ]; do
+        sleep 2
+        n=$((n + 2))
+    done
+    if allowed; then
+        echo "allowed"
+        sleep 5 # let it open the receiver again
+    else
+        echo "not allowed yet; key actions start once it is"
+    fi
 fi
+
+step "checks"
+[ "$mac" = 0 ] || echo "macOS asks for the microphone at the first dictation; allow it."
 "$here/check.sh"

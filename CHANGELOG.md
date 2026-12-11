@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- macOS: the installer opens the Accessibility settings and waits until Vibekey
+  is allowed; vibekeyd then restarts by itself.
 - macOS 26: when the keypad's keyboard interface cannot be opened because the
-  permission is missing, `vibekey check` says so and how to fix it. vibekeyd
-  also tries again every 10 seconds.
+  permission is missing, `vibekey check` says so. vibekeyd also tries again
+  every 10 seconds.
 
 ## 0.2.4
 

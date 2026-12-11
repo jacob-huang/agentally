@@ -546,7 +546,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                             let mut e = format!("standard interface not available: {e}");
                             if e.contains("0xE00002E2") {
                                 // kIOReturnNotPermitted
-                                e.push_str("; allow Vibekey under Accessibility, then restart it: launchctl kickstart -k gui/$(id -u)/io.github.jacob-huang.vibekey");
+                                e.push_str("; in System Settings > Privacy & Security, allow Vibekey under Accessibility (and Input Monitoring, if listed)");
                             }
                             if controls.grab_error.as_deref() != Some(&e) {
                                 eprintln!("{e}; no resume after an idle handoff until it is");

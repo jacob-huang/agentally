@@ -47,6 +47,23 @@ extern "C" {
     fn CFRelease(cf: Ref);
 }
 
+/// Set when the daemon stops only to be started again by launchd.
+pub static RESTART: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process may post events. macOS can keep answering with what was
+/// true when the process started.
+pub fn allowed() -> bool {
+    // SAFETY: plain C calls without arguments.
+    unsafe { CGPreflightPostEventAccess() || AXIsProcessTrusted() }
+}
+
+/// The same for a process started now (`vibekeyd --check-access`).
+fn allowed_if_restarted() -> bool {
+    std::env::current_exe()
+        .and_then(|exe| std::process::Command::new(exe).arg("--check-access").status())
+        .is_ok_and(|s| s.success())
+}
+
 pub struct Keyboard {
     source: Ref,
     /// Modifiers currently held by us.
@@ -133,16 +150,27 @@ fn modifier_flag(code: u16) -> u64 {
 
 impl Keyboard {
     pub fn open(_codes: &[u16]) -> io::Result<Keyboard> {
+        // Also means: this process started without the permission.
         static ASKED: AtomicBool = AtomicBool::new(false);
+        let denied = || Err(io::Error::new(io::ErrorKind::PermissionDenied, "no Accessibility permission"));
+        if ASKED.load(Ordering::Relaxed) {
+            if !allowed_if_restarted() {
+                return denied();
+            }
+            // macOS 26 also refused the receiver's keyboard interface to a
+            // process that was running before the permission was given.
+            if !RESTART.swap(true, Ordering::Relaxed) {
+                eprintln!("Accessibility allowed; restarting to use it");
+                let _ = signal_hook::low_level::raise(signal_hook::consts::SIGTERM);
+            }
+            return denied();
+        }
         // SAFETY: plain C calls without arguments or with a constant.
         unsafe {
-            // The first answers from a cache filled when the process started,
-            // the second follows a permission granted while it runs.
-            if !CGPreflightPostEventAccess() && !AXIsProcessTrusted() {
-                if !ASKED.swap(true, Ordering::Relaxed) {
-                    CGRequestPostEventAccess();
-                }
-                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "no Accessibility permission"));
+            if !allowed() {
+                ASKED.store(true, Ordering::Relaxed);
+                CGRequestPostEventAccess();
+                return denied();
             }
             let source = CGEventSourceCreate(SOURCE_HID_STATE);
             if source.is_null() {

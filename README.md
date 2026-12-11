@@ -70,9 +70,8 @@ install on GNOME, log out and back in to start the extension.
 
 - **Accessibility**, called **Device Control and Data Access** in macOS 27
   (System Settings > Privacy & Security): key actions and typed dictation, and
-  on macOS 26 also keeping wake presses off the desktop. Restart vibekeyd once
-  after allowing it:
-  `launchctl kickstart -k gui/$(id -u)/io.github.jacob-huang.vibekey`
+  on macOS 26 also keeping wake presses off the desktop. The installer waits
+  for it, and vibekeyd restarts by itself once it is allowed.
 - **Microphone**, at the first dictation.
 
 The app is signed with a certificate made on your Mac, so the permissions
