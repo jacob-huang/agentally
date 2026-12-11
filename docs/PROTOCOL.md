@@ -265,8 +265,9 @@ writing from Linux):
   receiver lost power overnight (key unit on battery), no LED lit at all
   although writes were acknowledged and read back correctly. Power-cycling
   the key unit fixed it, as on 2026-12-08.
-- **And again** (2026-12-10): worked until 22:31 the evening before, dark all
-  day, power-cycling fixed it. While stuck, the record read mode 2, knob
+- **And again** (2026-12-10): worked until 22:31 the evening before, noticed
+  dark in the evening after the receiver had been without power for hours (see
+  the test plan below); power-cycling fixed it. While stuck, the record read mode 2, knob
   breathing, work time 255, brightness 7: all correct.
 - Work time 255 keeps the LED lit: keys 3 and knob at 255 kept breathing
   while key 2 at 10 went dark. vibekeyd uses 255 on lit LEDs while an agent
@@ -310,19 +311,35 @@ Results so far (2026-12-10 and 2026-12-11):
 | 3 | in, charging | moved to the Mac mini 22:51 (vibekeyd 0.2.4, handed back after 300 s idle) | 3600 s | 7 hours, watched by camera every 5 minutes: the knob never went dark; at 06:00 bottom, middle and knob lit on command; back on ser9max (vibekeyd 0.2.2) 08:28, all three lit again |
 
 So a deep sleep does not cause it by itself, with or without the receiver (one
-round each). Round 3 repeated what is known of the 2026-12-10 case, including
-the receiver's return in the morning, and the lights still worked: either the
-fault is intermittent or something about that night is missing here. Untested:
-hours of sleep instead of minutes, and the receiver without power overnight
-(the 2026-12-09 case), with the cable in or out.
+round each), and neither does a night with an idle host (round 3).
+
+Current hypothesis (2026-12-11): the lights die when the receiver has been
+without power for hours. Both cases with a known history had that, and no round
+so far did:
+
+| Case | Receiver without power | Key unit |
+| --- | --- | --- |
+| 2026-12-09, noticed in the morning | 23:25 to 09:04 (USB hub off) | on battery |
+| 2026-12-10, noticed in the evening | about 10:15 to 15:00 (MacBook Pro undocked) | on the cable overnight and in the evening |
+| round 2, lights fine | 22:12 to 22:33 | on battery |
+| round 3, lights fine | never | on the cable |
+
+Next test: the receiver unplugged for about 5 hours, the cable in, the sleep
+delay at its normal 3600 s. Refuted if the lights work afterwards.
 
 Firmware behaviour seen in round 2: when the link is lost the unit breathes the
 knob by itself and goes dark within about a minute, whatever the host had set.
 
-The night before the 2026-12-10 case: at 22:31 a KVM switch moved the receiver
-from ser9max to a Mac mini, whose vibekeyd 0.2.1 opened it and handed control
-back after 300 s idle. The unit was on the cable. The receiver came back to
-ser9max at 09:01. When it left the Mac is not known (its log has no times).
+History of the 2026-12-10 case, from the ser9max log and the user's account
+(marked U):
+
+- 22:31 the evening before: the KVM switch moved the receiver to a Mac mini,
+  whose vibekeyd 0.2.1 handed control back after 300 s idle.
+- 09:01 to 10:05: on ser9max; handed back at 09:06. Whether the lights worked
+  in this hour is not known.
+- 10:05: to a MacBook Pro without vibekey; undocked about 10:15 (U), docked
+  again about 15:00 (U).
+- 18:48: back on ser9max; the user noticed that all lights were off (U).
 
 ## 7. Host-online mode, heartbeat and key events
 
