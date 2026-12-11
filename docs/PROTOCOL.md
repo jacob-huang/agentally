@@ -282,8 +282,9 @@ on and by effect (off, solid, breathing), brightness and timing.
 
 ### Stuck lights: test plan
 
-Hypothesis (OPEN): the lights stay off after the key unit wakes from deep sleep
-(sleep delay `01 01 42`, 3600 s on our unit), until it restarts.
+First hypothesis: the lights stay off after the key unit wakes from deep sleep
+(sleep delay `01 01 42`, 3600 s on our unit), until it restarts. Not supported
+by the rounds below; the cause is OPEN.
 
 1. Reproduce. Either overnight as it happened before, or faster with the sleep
    delay set to a few minutes (restore 3600 afterwards) and vibekeyd stopped,
@@ -299,6 +300,25 @@ Hypothesis (OPEN): the lights stay off after the key unit wakes from deep sleep
    (known from vibekey-elements, not used by us yet).
 4. vibekeyd sends whatever works by itself when the unit comes back from a
    sleep. Repeat step 1 several times to confirm.
+
+Results so far (2026-12-10):
+
+| Round | Cable | Receiver | Sleep delay | Outcome |
+| --- | --- | --- | --- | --- |
+| 1 | in, charging | connected, vibekeyd stopped from 21:34 to 22:11 | 180 s | never went offline (checked to 21:53, 9 minutes of it without sending anything; not in standby by `01 01 0d`); lights worked |
+| 2 | out, on battery | unplugged 22:12 to 22:33 | 180 s | slept (offline until a key press, `0b 0b 01`); all lights worked after waking |
+
+So a deep sleep does not cause it by itself, with or without the receiver (one
+round each). Untested: hours instead of minutes, and the cable in with the
+receiver away.
+
+Firmware behaviour seen in round 2: when the link is lost the unit breathes the
+knob by itself and goes dark within about a minute, whatever the host had set.
+
+The night before the 2026-12-10 case: at 22:31 a KVM switch moved the receiver
+from ser9max to a Mac mini, whose vibekeyd 0.2.1 opened it and handed control
+back after 300 s idle. The unit was on the cable. The receiver came back to
+ser9max at 09:01. When it left the Mac is not known (its log has no times).
 
 ## 7. Host-online mode, heartbeat and key events
 
