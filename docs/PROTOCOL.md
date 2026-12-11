@@ -329,6 +329,7 @@ delay at its normal 3600 s. Refuted if the lights work afterwards.
 
 Firmware behaviour seen in round 2: when the link is lost the unit breathes the
 knob by itself and goes dark within about a minute, whatever the host had set.
+On the cable it goes dark as well (2026-12-11, dark 90 s after the receiver left).
 
 History of the 2026-12-10 case, from the ser9max log and the user's account
 (marked U):
