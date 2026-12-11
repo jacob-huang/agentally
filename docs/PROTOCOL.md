@@ -301,16 +301,19 @@ by the rounds below; the cause is OPEN.
 4. vibekeyd sends whatever works by itself when the unit comes back from a
    sleep. Repeat step 1 several times to confirm.
 
-Results so far (2026-12-10):
+Results so far (2026-12-10 and 2026-12-11):
 
 | Round | Cable | Receiver | Sleep delay | Outcome |
 | --- | --- | --- | --- | --- |
 | 1 | in, charging | connected, vibekeyd stopped from 21:34 to 22:11 | 180 s | never went offline (checked to 21:53, 9 minutes of it without sending anything; not in standby by `01 01 0d`); lights worked |
 | 2 | out, on battery | unplugged 22:12 to 22:33 | 180 s | slept (offline until a key press, `0b 0b 01`); all lights worked after waking |
+| 3 | in, charging | moved to the Mac mini 22:51 (vibekeyd 0.2.4, handed back after 300 s idle) | 3600 s | 7 hours, watched by camera every 5 minutes: the knob never went dark; at 06:00 bottom, middle and knob lit on command |
 
 So a deep sleep does not cause it by itself, with or without the receiver (one
-round each). Untested: hours instead of minutes, and the cable in with the
-receiver away.
+round each), and neither do hours on the cable with an idle host (round 3, the
+conditions of the 2026-12-10 case up to the morning). Untested: the receiver
+coming back to ser9max after such a night, hours of sleep instead of minutes,
+and the cable in with the receiver away or without power.
 
 Firmware behaviour seen in round 2: when the link is lost the unit breathes the
 knob by itself and goes dark within about a minute, whatever the host had set.
