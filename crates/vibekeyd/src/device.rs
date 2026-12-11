@@ -480,14 +480,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             serial.as_deref().unwrap_or("?")
         );
         // Holding interface 2 open also lets us see input while handed back.
-        let mut watch = match InputWatch::open(api_ref, transport.id()) {
-            Ok(w) => Some(w),
-            Err(e) => {
-                eprintln!("standard interface not available ({e}); idle resume disabled");
-                None
-            }
-        };
-
+        let mut watch: Option<InputWatch> = None;
         let mut grab: Option<Grab> = None;
         let mut next_grab_try = Instant::now();
         controls.grab_error = None;
@@ -545,6 +538,23 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             // from the key table. The nodes can appear a moment after the
             // hidraw node, and permissions may arrive with a udev reload.
             if grab.is_none() && now >= next_grab_try {
+                // macOS refuses the open until the user has given permission.
+                if watch.is_none() {
+                    match InputWatch::open(api_ref, transport.id()) {
+                        Ok(w) => watch = Some(w),
+                        Err(e) => {
+                            let mut e = format!("standard interface not available: {e}");
+                            if e.contains("0xE00002E2") {
+                                // kIOReturnNotPermitted
+                                e.push_str("; allow Vibekey under Accessibility, then restart it: launchctl kickstart -k gui/$(id -u)/io.github.jacob-huang.vibekey");
+                            }
+                            if controls.grab_error.as_deref() != Some(&e) {
+                                eprintln!("{e}; no resume after an idle handoff until it is");
+                            }
+                            controls.grab_error = Some(e);
+                        }
+                    }
+                }
                 if let Some(w) = watch.as_ref() {
                     match Grab::open(w.path()) {
                         Ok(g) => {

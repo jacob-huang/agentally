@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- macOS 26: when the keypad's keyboard interface cannot be opened because the
+  permission is missing, `vibekey check` says so and how to fix it. vibekeyd
+  also tries again every 10 seconds.
+
 ## 0.2.4
 
 - macOS 26 and earlier: the installer stopped with "no identity found" while

@@ -135,7 +135,7 @@ errs=$(echo "$st" | grep -E "^(voice error|config )" | grep -i error)
 if [ -n "$errs" ]; then echo "$errs" | sed 's/^/  FAIL  /'; fails=$((fails + 1)); fi
 
 echo "log since start"
-echo "$jl" | grep -E "holding the standard|cannot hold|key actions disabled|config not applied|Ulanzi Studio" | sed 's/^.*vibekeyd\[[0-9]*\]: //; s/^/        /'
+echo "$jl" | grep -E "holding the standard|cannot hold|standard interface not|key actions disabled|config not applied|Ulanzi Studio" | sed 's/^.*vibekeyd\[[0-9]*\]: //; s/^/        /'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; fi

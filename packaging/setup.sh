@@ -123,5 +123,7 @@ step "checks"
 if [ "$mac" = 1 ]; then
     echo "Allow Vibekey when macOS asks: Accessibility now (macOS 27 calls it Device"
     echo "Control and Data Access), Microphone at the first dictation."
+    echo "After allowing Accessibility, restart vibekeyd once:"
+    echo "  launchctl kickstart -k $domain/io.github.jacob-huang.vibekey"
 fi
 "$here/check.sh"
