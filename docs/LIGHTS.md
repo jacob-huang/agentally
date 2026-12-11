@@ -174,14 +174,16 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   (Ulanzi Studio), and that becomes what is restored on exit. While the marker
   is there, changes by Studio's Agent Sync are ignored: it only writes its own
   status patterns.
-- **Stuck lights.** Seen twice (2026-12-08 and 2026-12-10): the unit shows no
-  light at all while it acknowledges every write and reads back the right
-  record (mode, brightness, work time), so the daemon cannot detect it. Keys,
-  knob and microphone keep working. The first time it was dark even in Always
-  On at full brightness. Fix: unplug the USB-C cable and turn the key unit off
-  and on; the daemon lights it again by itself. Cause unknown. Both times the
-  unit was on the charger and full; the second began while the receiver was
-  away from this computer overnight.
+- **Stuck lights.** Seen three times (the evening of 2026-12-08, the mornings
+  of 2026-12-09 and 2026-12-10): the unit shows no light at all while it
+  acknowledges every write and reads back the right record (mode, brightness,
+  work time), so the daemon cannot detect it. Keys, knob and microphone keep
+  working. Workaround: turn the key unit off and on; the daemon lights it again
+  by itself. Cause not known yet. Not the charger (the second time the unit was
+  on battery) and not our light writes (the first time, vibekey had never sent
+  one). Suspected: the unit's deep sleep (sleep delay 3600 s). The last two
+  times the lights worked in the evening and were dead in the morning. Test plan
+  in [PROTOCOL.md](PROTOCOL.md#stuck-lights-test-plan).
 
 ## Checking what the daemon thinks
 

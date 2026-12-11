@@ -264,7 +264,10 @@ writing from Linux):
 - **Stuck lights again** (2026-12-09): after the USB hub carrying the
   receiver lost power overnight (key unit on battery), no LED lit at all
   although writes were acknowledged and read back correctly. Power-cycling
-  the key unit fixed it, as on 2026-12-01.
+  the key unit fixed it, as on 2026-12-08.
+- **And again** (2026-12-10): worked until 22:31 the evening before, dark all
+  day, power-cycling fixed it. While stuck, the record read mode 2, knob
+  breathing, work time 255, brightness 7: all correct.
 - Work time 255 keeps the LED lit: keys 3 and knob at 255 kept breathing
   while key 2 at 10 went dark. vibekeyd uses 255 on lit LEDs while an agent
   is active and the user's own value otherwise, restoring it on exit.
@@ -276,6 +279,26 @@ writing from Linux):
 LED colour: light amber on all four lights, fixed (observed 2026-12-08; no
 source shows a colour setting). States can only differ by which lights are
 on and by effect (off, solid, breathing), brightness and timing.
+
+### Stuck lights: test plan
+
+Hypothesis (OPEN): the lights stay off after the key unit wakes from deep sleep
+(sleep delay `01 01 42`, 3600 s on our unit), until it restarts.
+
+1. Reproduce. Either overnight as it happened before, or faster with the sleep
+   delay set to a few minutes (restore 3600 afterwards) and vibekeyd stopped,
+   once with the receiver powered and once without. Start with the receiver
+   away: on 2026-12-09 the unit was left handed back for 2.6 hours (16:06 to
+   18:42) with the receiver connected here, and the lights worked that evening.
+   Refuted if the unit slept and the lights work after waking.
+2. While stuck, before any power cycle: save the replies to all read-only
+   queries of section 4 and compare them with a healthy unit
+   (`fixtures/2026-12-10-lights-healthy-queries.txt`).
+3. Try one recovery at a time and look at the unit after each: lighting mode
+   2 → 0 → 2; host-online 0 → 3; another sleep and wake; reboot `01 01 0c 00`
+   (known from vibekey-elements, not used by us yet).
+4. vibekeyd sends whatever works by itself when the unit comes back from a
+   sleep. Repeat step 1 several times to confirm.
 
 ## 7. Host-online mode, heartbeat and key events
 
