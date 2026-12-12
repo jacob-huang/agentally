@@ -101,7 +101,7 @@ fi
 
 # The log since the daemon's last start.
 if [ "$mac" = 1 ]; then
-    jl=$(awk '/^listening on /{s=""} {s=s $0 "\n"} END{printf "%s", s}' "$HOME/Library/Logs/vibekey/vibekeyd.log" 2>/dev/null)
+    jl=$(awk '/^([0-9-]+ [0-9:]+ )?listening on /{s=""} {s=s $0 "\n"} END{printf "%s", s}' "$HOME/Library/Logs/vibekey/vibekeyd.log" 2>/dev/null)
 else
     jl=$(journalctl --user -u vibekeyd --since "$(systemctl --user show vibekeyd -p ActiveEnterTimestamp --value)" --no-pager 2>/dev/null)
 fi

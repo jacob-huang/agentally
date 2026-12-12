@@ -1,5 +1,16 @@
 # Changes
 
+## 0.2.7
+
+- Linux: the package no longer starts vibekeyd for every account on the
+  computer, service accounts included. `vibekey setup` turns it on for the
+  user who runs it. Updating keeps it on for accounts that ran the setup
+  before and stops it for the others.
+- macOS: `vibekey check` again shows only the log since the daemon's last
+  start (0.2.6 broke this when it added times to the log).
+- A daemon that starts after one that could not reach the keypad no longer
+  calls that an unclean shutdown.
+
 ## 0.2.6
 
 - macOS: each line in `~/Library/Logs/vibekey/vibekeyd.log` starts with the

@@ -2,9 +2,9 @@
 # Build a Debian/Ubuntu package of vibekey from this checkout:
 #   packaging/debian/build-deb.sh        -> target/debian/vibekey_<version>_<arch>.deb
 # Needs cargo, dpkg-dev, git, cmake and g++. The package installs the daemon
-# and CLI to /usr/bin, the udev rule, the systemd user units (vibekeyd enabled
-# for every user), the GNOME Shell focus extension and the speech-to-text
-# server. `vibekey setup` does the per-user rest.
+# and CLI to /usr/bin, the udev rule, the systemd user units, the GNOME Shell
+# focus extension and the speech-to-text server. `vibekey setup` does the
+# per-user rest, including enabling vibekeyd for that user.
 set -eu
 cd "$(dirname "$0")/../.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -85,20 +85,40 @@ if [ "$1" = configure ]; then
         udevadm trigger --subsystem-match=hidraw --subsystem-match=input --action=change || true
         udevadm trigger --subsystem-match=misc --sysname-match=uinput --action=change || true
     fi
-    systemctl --global enable vibekeyd.service >/dev/null 2>&1 || true
-    # Start it for everyone logged in; on an update restart what runs.
-    verb=start
-    [ -z "$2" ] || verb=try-restart
-    for user in $(loginctl list-users --no-legend 2>/dev/null | awk '$1 >= 1000 {print $2}'); do
-        as() { timeout 20 systemctl --user --machine="$user@.host" "$@" >/dev/null 2>&1 || true; }
-        as daemon-reload
-        as "$verb" vibekeyd.service
-        as try-restart vibekey-whisper.service
-    done
+    # Before 0.2.7 the package enabled vibekeyd for every account, so it also
+    # ran for service accounts. Now `vibekey setup` enables it per user. Keep
+    # it for accounts that ran the setup (its speech-to-text drop-in or Claude
+    # Code hooks), stop it for the others.
+    migrate=0
+    if [ -n "$2" ] && dpkg --compare-versions "$2" lt 0.2.7 \
+        && [ "$(systemctl --global is-enabled vibekeyd.service 2>/dev/null)" = enabled ]; then
+        migrate=1
+        getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 {print $1 ":" $6}' | while IFS=: read -r user home; do
+            [ -d "$home" ] || continue
+            if [ -d "$home/.config/systemd/user/vibekey-whisper.service.d" ] \
+                || grep -qs "vibekey" "$home/.claude/settings.json"; then
+                runuser -u "$user" -- sh -c 'd="$1/.config/systemd/user/default.target.wants" && mkdir -p "$d" && ln -sf /usr/lib/systemd/user/vibekeyd.service "$d/vibekeyd.service"' sh "$home" || true
+            fi
+        done
+        systemctl --global disable vibekeyd.service >/dev/null 2>&1 || true
+    fi
+    # On an update restart what runs; a new install starts with `vibekey setup`.
+    if [ -n "$2" ]; then
+        for user in $(loginctl list-users --no-legend 2>/dev/null | awk '$1 >= 1000 {print $2}'); do
+            as() { timeout 20 systemctl --user --machine="$user@.host" "$@" >/dev/null 2>&1; }
+            as daemon-reload || true
+            if [ "$migrate" = 1 ] && ! as is-enabled vibekeyd.service; then
+                as stop vibekeyd.service || true
+            else
+                as try-restart vibekeyd.service || true
+            fi
+            as try-restart vibekey-whisper.service || true
+        done
+    fi
     # Quoted, not a here-document: nothing here may be expanded or run (this
     # runs as root).
     # The one-line installer sets VIBEKEY_INSTALLER and runs the setup itself.
-    [ -n "$2" ] || [ -n "$VIBEKEY_INSTALLER" ] || echo 'vibekey: run "vibekey setup" as your own user for voice input and Claude Code hooks.'
+    [ -n "$2" ] || [ -n "$VIBEKEY_INSTALLER" ] || echo 'vibekey: run "vibekey setup" as your own user to start the daemon and set up voice input and Claude Code hooks.'
 fi
 SCRIPT
 cat > "$root/DEBIAN/prerm" <<'SCRIPT'

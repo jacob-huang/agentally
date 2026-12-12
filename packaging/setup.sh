@@ -57,6 +57,8 @@ else
         [ ! -f "$HOME/.local/bin/$b" ] || { rm -f "$HOME/.local/bin/$b"; echo "removed the old ~/.local/bin/$b"; }
     done
     systemctl --user daemon-reload
+    # Per user: the package does not start it for accounts that never ran this.
+    systemctl --user enable -q vibekeyd.service
     systemctl --user restart vibekeyd.service
     echo "running; starts at login"
 fi
