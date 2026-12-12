@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.1
+
+- `agentally uninstall` removes agentally cleanly: its hooks in Claude
+  Code, Codex and pi (other hooks stay, each file backed up), the GNOME
+  extension, the services, on macOS the app, login agents, links, signing
+  keychain and permissions, and on Linux the package. Settings and speech
+  models stay unless `--all`; it asks first unless `--yes`. Also clears
+  what is left from the name vibekey.
+
 ## 0.3.0
 
 - **New name: Agentally** (was vibekey), so the project no longer uses

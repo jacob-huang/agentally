@@ -101,6 +101,15 @@ enum Cmd {
     },
     /// Check an installed agentally: services, keypad, key actions, voice.
     Check,
+    /// Remove agentally: agent hooks, GNOME extension, services, the app or
+    /// package. Keeps settings and speech models unless --all; asks first
+    /// unless --yes.
+    Uninstall {
+        /// --all also deletes settings, logs and speech models; --yes does
+        /// not ask.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// The keypad's lights stay dark although it works otherwise: try the
     /// known software fixes one at a time, asking after each whether the
     /// lights are back, and save what the keypad reported. Run this before
@@ -460,6 +469,7 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         }
         Cmd::Setup { args } => return update::script("setup.sh", &args),
         Cmd::Check => return update::script("check.sh", &[]),
+        Cmd::Uninstall { args } => return update::script("uninstall.sh", &args),
         Cmd::FixLights => return fix_lights::run(path),
         Cmd::Device { json, action } => {
             let set = action.map(|DeviceAction::Set { setting, value }| (setting, value));

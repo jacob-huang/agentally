@@ -113,15 +113,13 @@ off, set `check = false` under `[updates]` in the config.
 
     ./install.sh --build         # in a checkout; needs Rust, git, cmake, a C++ compiler
 
-    agentally hooks uninstall      # first, on both systems
-    agentally hooks uninstall codex
-    agentally hooks uninstall pi
-    sudo apt purge agentally       # Linux
-    launchctl bootout gui/$(id -u)/io.github.jacob-huang.agentally            # macOS
-    launchctl bootout gui/$(id -u)/io.github.jacob-huang.agentally-whisper
-    rm -r ~/Applications/Agentally.app ~/.local/bin/agentally ~/Library/LaunchAgents/io.github.jacob-huang.agentally*
+    agentally uninstall          # asks first; --all also deletes settings and speech models
 
-Speech models stay in `~/.local/share/agentally`, settings in `~/.config/agentally`.
+It removes agentally's hooks from Claude Code, Codex and pi (other hooks
+stay), the GNOME extension, the services, on macOS the app with its login
+agents, signing keychain and permissions, and on Linux the package (asking
+for your password). Settings stay in `~/.config/agentally` and speech models
+in `~/.local/share/agentally` unless you add `--all`.
 
 ## Everyday use
 

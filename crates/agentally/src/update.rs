@@ -156,7 +156,7 @@ fn installed() -> Result<Install, String> {
     })
 }
 
-/// Run `setup.sh` or `check.sh` of the installed copy.
+/// Run `setup.sh`, `check.sh` or `uninstall.sh` of the installed copy.
 pub fn script(name: &str, args: &[String]) -> Result<(), String> {
     let dir = match installed()? {
         Install::Deb => PathBuf::from("/usr/share/agentally"),

@@ -28,7 +28,7 @@ install -m 0755 "$whisper/whisper-server" "$root/usr/lib/agentally/whisper/"
 install -m 0644 "$whisper"/*.so* "$root/usr/lib/agentally/whisper/"
 install -m 0644 packaging/gnome-shell/agentally@agentally/*.json packaging/gnome-shell/agentally@agentally/*.js packaging/gnome-shell/agentally@agentally/*.css \
     "$root/usr/share/gnome-shell/extensions/agentally@agentally/"
-install -m 0755 packaging/setup.sh packaging/check.sh "$root/usr/share/agentally/"
+install -m 0755 packaging/setup.sh packaging/check.sh packaging/uninstall.sh "$root/usr/share/agentally/"
 install -m 0644 README.md docs/CONFIG.md docs/LIGHTS.md docs/VOICE.md docs/PROTOCOL.md "$root/usr/share/doc/agentally/"
 {
     echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
@@ -142,7 +142,7 @@ if [ "$1" = remove ] || [ "$1" = purge ]; then
     for user in $(loginctl list-users --no-legend 2>/dev/null | awk '$1 >= 1000 {print $2}'); do
         timeout 20 systemctl --user --machine="$user@.host" stop agentallyd.service agentally-whisper.service >/dev/null 2>&1 || true
     done
-    echo 'agentally: Claude Code hooks stay in ~/.claude/settings.json; remove them with "agentally hooks uninstall" before removing the package.'
+    echo 'agentally: accounts that ran "agentally setup" but not "agentally uninstall" keep their agent hooks; remove those by hand from the agent settings.'
 fi
 SCRIPT
 cat > "$root/DEBIAN/postrm" <<'SCRIPT'

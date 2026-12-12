@@ -16,6 +16,6 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp target/release/agentallyd target/release/agentally "$app/Contents/MacOS/"
 cp "$whisper/whisper-server" "$app/Contents/Helpers/"
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
-cp LICENSE THIRD_PARTY_NOTICES.md "$whisper/LICENSE.whisper.cpp" packaging/setup.sh packaging/check.sh \
+cp LICENSE THIRD_PARTY_NOTICES.md "$whisper/LICENSE.whisper.cpp" packaging/setup.sh packaging/check.sh packaging/uninstall.sh \
     packaging/macos/install-app.sh packaging/macos/agent.plist packaging/macos/whisper.plist "$app/Contents/Resources/"
 echo "$PWD/$app"
