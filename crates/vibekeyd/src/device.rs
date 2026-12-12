@@ -533,7 +533,9 @@ fn timing(c: &vibekey_config::Config) -> Timing {
 pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings) {
     let saved = load_original();
     if let Some(p) = saved {
-        log!("found LED effects {p:?} saved by an unclean shutdown; will restore them on exit");
+        // Left by a run that stopped while the key unit was out of reach (the
+        // receiver on another computer, or a crash), so it could not restore.
+        log!("LED effects {p:?} not restored yet by an earlier run; will restore them on exit");
     }
     let mut engine = Engine::new(cfg, Instant::now(), saved);
     let injector = Injector::spawn();

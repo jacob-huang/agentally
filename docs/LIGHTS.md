@@ -157,7 +157,8 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
 - **Restore on exit.** On first contact the daemon saves your effects and work
   times to `$XDG_STATE_HOME/vibekey/original-lights.json` (default
   `~/.local/state`) and puts them back when it stops, including when it was
-  handed back. If it crashed, the next start restores from that file. Our
+  handed back. If it stopped while the receiver was on another computer, or
+  crashed, the next start restores from that file. Our
   unit's originals: key 1–3 breathing, knob solid, work time 10 on all four.
 - **Moving between computers** (a KVM switch, or carrying the receiver). The
   computer you leave cannot restore anything, so while a daemon drives the
