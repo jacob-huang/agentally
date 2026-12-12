@@ -283,7 +283,7 @@ to half a second.
 - Seeing error and listening on the unit. Listening is set by voice input
   (`agentally/voice-N` sessions) and by `{ hold = …, listening = true }`
   bindings; a voice failure shows error for 4 seconds.
-- Brightness or breathing speed per state (both are per-LED fields the
-  firmware accepts; unused so far).
+- Breathing speed per state (a per-LED field the firmware accepts; unused
+  so far). Brightness per state is done (`brightness` in `[lights.<state>]`).
 - Default hook tables for agents other than Claude Code, Codex and pi
   (add your own `[hooks.<agent>]`, see CONFIG.md).
