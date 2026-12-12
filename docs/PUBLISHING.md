@@ -1,4 +1,9 @@
-# Before making the repo public
+# Making the repo public
+
+**Public since 2026-12-12**, with the session links and the old vibekey
+releases kept, the curl installer merged and topics added. Tested without a
+GitHub login: the one-liner script, the latest-release API, a release
+download with its checksum, and `agentally update --check`.
 
 **Decided 2026-12-09:** publish the TEA key with the README notice (option A
 below), MIT for the whole repo, commit author on the GitHub `noreply`
@@ -21,7 +26,7 @@ Nothing here is legal advice.
 | GitHub Actions secrets | None used |
 | Vendor code, binaries, Studio logs | None committed (`refs/`, `build/` ignored) |
 | Screenshot | `docs/topbar.png`, example sessions only |
-| Install without `gh` | Prepared on branch `public`: merge it right after the switch (see below) |
+| Install without `gh` | Done: the one-liner uses curl |
 
 ## Switching
 
