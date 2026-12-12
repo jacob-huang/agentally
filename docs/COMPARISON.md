@@ -19,7 +19,7 @@ README says works but we could not check.
 | Per-application bindings | Yes, including GNOME on Wayland (Shell extension) and macOS | App switching on X11; on Wayland only for XWayland clients |
 | Radial on-screen menu | No | Yes, with nested menus |
 | Actions | Keys, macros, commands, mouse wheel | Keys, macros, mouse buttons, wheel, pointer movement; shell commands planned |
-| Device settings (noise reduction, standby and sleep delays, LED brightness and mode) | Yes, `vibekey device` (since the release after 0.2.7); no mic switch, which the firmware ignores | Yes, mic switch included |
+| Device settings (noise reduction, standby and sleep delays, LED brightness and mode) | Yes, `vibekey device` (since 0.2.8); no mic switch, which the firmware ignores | Yes, mic switch included |
 | Writes the on-device key table | Never; read-only by design | Yes (`set-key`, settings window) |
 | Idle handoff so the unit can sleep | Yes | Yes |
 | Receiver on a KVM switch | Yes: the computer that gets it takes over; the user's LED settings travel with the unit | No |

@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.2.8
 
 - `vibekey device` shows the settings stored on the keypad, and
   `vibekey device set` changes one: microphone noise reduction, standby and
