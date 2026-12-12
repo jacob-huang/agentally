@@ -16,10 +16,15 @@ an M1 Mac mini with macOS 27). An unofficial project, not affiliated with
 Ulanzi; see [Licence and notices](#licence-and-notices). Called vibekey
 before 0.3.0; updating moves everything to the new name.
 
+![The GNOME top bar with four agents: Claude Code waiting (amber circle 1),
+Codex working (blue square 2), Claude Code done (green circle 3) and pi
+working (blue triangle 4); the open menu lists them with their folders and
+the keypad's battery](docs/topbar.png)
+
 ## What it does
 
 - **Agent state on the LEDs.** Claude Code and Codex hooks, a pi extension (and any agent running in
-  [Orca](https://www.greptile.com/grepository/stablyai/orca/docs/agent-integrations-and-hooks),
+  [Orca](https://github.com/stablyai/orca),
   polled through its CLI) report working, waiting, done and error; the LEDs
   show the most urgent state across all sessions ([docs/LIGHTS.md](docs/LIGHTS.md)).
 - **Voice input.** Hold the top key and speak; local whisper.cpp transcribes
