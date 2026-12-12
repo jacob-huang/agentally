@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.7
 
 - macOS menu bar indicator: the same marks as the GNOME top bar (shape =
   which agent, colour = its state, ID inside) and the same menu (keypad
