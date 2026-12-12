@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.2.11
 
 - GNOME top-bar indicator, in the extension `vibekey setup` already turns
   on: a dot in the colour of the most urgent agent state (amber waiting,
