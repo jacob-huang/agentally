@@ -45,7 +45,8 @@ jobs:
       - run: |
           sudo dpkg -i "${{ steps.build.outputs.deb }}"
           /usr/bin/vibekey --version
-          systemctl --global is-enabled vibekeyd.service
+          # enabled per user by `vibekey setup`, not for every account
+          ! systemctl --global is-enabled -q vibekeyd.service
           ! ldd /usr/lib/vibekey/whisper/whisper-server | grep 'not found'
           sudo test ! -e /root/.claude
           sudo dpkg --purge vibekey
