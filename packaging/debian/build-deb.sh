@@ -24,7 +24,7 @@ install -m 0644 packaging/linux/70-vibekey.rules "$root/usr/lib/udev/rules.d/"
 install -m 0644 packaging/linux/vibekeyd.service packaging/linux/vibekey-whisper.service "$root/usr/lib/systemd/user/"
 install -m 0755 "$whisper/whisper-server" "$root/usr/lib/vibekey/whisper/"
 install -m 0644 "$whisper"/*.so* "$root/usr/lib/vibekey/whisper/"
-install -m 0644 packaging/gnome-shell/vibekey-focus@vibekey/metadata.json packaging/gnome-shell/vibekey-focus@vibekey/extension.js \
+install -m 0644 packaging/gnome-shell/vibekey-focus@vibekey/*.json packaging/gnome-shell/vibekey-focus@vibekey/*.js packaging/gnome-shell/vibekey-focus@vibekey/*.css \
     "$root/usr/share/gnome-shell/extensions/vibekey-focus@vibekey/"
 install -m 0755 packaging/setup.sh packaging/check.sh "$root/usr/share/vibekey/"
 install -m 0644 README.md docs/CONFIG.md docs/LIGHTS.md docs/VOICE.md docs/PROTOCOL.md "$root/usr/share/doc/vibekey/"

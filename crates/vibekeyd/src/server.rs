@@ -124,6 +124,30 @@ fn device_settings(hub: &Hub, change: Option<vibekey_api::DeviceChange>) -> Mess
     }
 }
 
+/// Show a session's Orca terminal, as the knob's `orca_next` does.
+fn orca_show(hub: &Hub, handle: String) -> Message {
+    let known = hub
+        .registry
+        .lock()
+        .unwrap()
+        .list(Instant::now())
+        .iter()
+        .any(|s| s.orca.as_deref() == Some(handle.as_str()));
+    if !known {
+        return Message::Error {
+            message: format!("no current session in Orca terminal {handle}"),
+        };
+    }
+    let Some(cli) = crate::orca::cli(hub) else {
+        return Message::Error {
+            message: "no Orca CLI known: set orca.cli".into(),
+        };
+    };
+    log!("orca: showing {handle} (panel menu)");
+    crate::orca::switch(cli, handle);
+    Message::Ok
+}
+
 fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
     let mut out = stream.try_clone()?;
     for line in BufReader::new(stream).lines() {
@@ -213,6 +237,7 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
             }
             Ok(Request::LightsRepair { step }) => repair(hub, step),
             Ok(Request::DeviceSettings { set }) => device_settings(hub, set),
+            Ok(Request::OrcaShow { handle }) => orca_show(hub, handle),
             Ok(Request::Sessions) => Message::Sessions {
                 sessions: hub.registry.lock().unwrap().list(Instant::now()),
             },

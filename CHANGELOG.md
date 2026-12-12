@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+- GNOME top-bar indicator, in the extension `vibekey setup` already turns
+  on: a dot in the colour of the most urgent agent state (amber waiting,
+  red error, blue working, green done, purple listening, grey idle; hollow
+  when the receiver or the daemon is missing). Its menu shows the keypad's
+  battery and every agent session; clicking one in an Orca terminal brings
+  that terminal to the front. Log out and back in once after updating.
+- Socket: `{"cmd":"orca.show","handle":"…"}` brings a listed session's Orca
+  terminal to the front.
+
 ## 0.2.10
 
 - pi coding agent: `vibekey hooks install pi` (run by `vibekey setup` when

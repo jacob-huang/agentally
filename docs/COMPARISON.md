@@ -11,7 +11,7 @@ README says works but we could not check.
 | Aim | Agent state and voice input for AI coding | General control centre: remap, radial menu, device settings |
 | Tested on hardware | Linux (GNOME on Wayland), macOS (Apple silicon) | Linux only; its README says the macOS and Windows backends are compile-checked but untested |
 | Packages | amd64 `.deb`, Apple-silicon `.app`, one-line installer | amd64 and arm64 `.deb`, macOS `.dmg` (Apple silicon and Intel), Windows NSIS and MSI |
-| Interface | TOML file, reloaded live; CLI | Tauri tray app with a settings window and keymap editor; CLI |
+| Interface | TOML file, reloaded live; CLI; GNOME top-bar indicator | Tauri tray app with a settings window and keymap editor; CLI |
 | Agent state on the LEDs | Claude Code and Codex hooks, a pi extension, and Orca-polled agents, most urgent state across sessions | None |
 | Voice input | Local whisper.cpp or any OpenAI-compatible endpoint; push-to-talk or hands-free; typed, pasted, or sent to the agent's Orca terminal | None |
 | Gestures | Tap, double tap, hold; knob turns with and without the knob pressed | Single, double, long press |
@@ -65,7 +65,9 @@ README says works but we could not check.
    codex`, `vibekey hooks install pi`); Gemini CLI, Cursor and Copilot CLI
    still only through Orca.
 3. **Layers.**
-4. **A GUI:** at least a tray or menu-bar item with state, battery and agents.
+4. **A GUI:** the GNOME top-bar indicator (state, battery, agents, click to
+   an agent's terminal) is done; nothing on macOS yet, and no settings
+   window.
 5. **Radial menu** (less natural here: the knob already selects agents).
 6. **Platforms:** arm64 Linux and Intel Mac builds are cheap; Windows is large.
 7. **Distribution:** private repository, so installs need a `gh` login.

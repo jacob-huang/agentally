@@ -138,6 +138,12 @@ pub enum Request {
     },
     /// List sessions.
     Sessions,
+    /// Bring the Orca terminal of a listed session to the front (the GNOME
+    /// panel menu). Only handles of current sessions are accepted.
+    #[serde(rename = "orca.show")]
+    OrcaShow {
+        handle: String,
+    },
     /// One step of `vibekey fix-lights`. The daemon answers with
     /// [`Message::Frames`]: what it sent and what came back during the step.
     #[serde(rename = "lights.repair")]
