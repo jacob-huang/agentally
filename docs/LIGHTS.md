@@ -182,8 +182,9 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   know one at a time and saves a report. If none works, turn the key unit off
   and on; the daemon lights it again by itself. Cause not known yet. Not the charger (the second time the unit was
   on battery) and not our light writes (the first time, vibekey had never sent
-  one). A short deep sleep does not cause it either (tested 2026-12-10). Main
-  suspect: the receiver had no power for hours before the last two cases.
+  one). A short deep sleep does not cause it either (tested 2026-12-10). In the
+  last two cases the receiver had no power for hours first, but repeating that
+  (on the cable and on battery, 2026-12-11 and 2026-12-12) did not reproduce it.
   Tests so far and plan in [PROTOCOL.md](PROTOCOL.md#stuck-lights-test-plan).
 
 ## Checking what the daemon thinks

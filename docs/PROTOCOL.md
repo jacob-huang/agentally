@@ -310,7 +310,7 @@ healthy unit on 2026-12-11: every write acknowledged, lights lit afterwards
 (camera). The restart is acknowledged with `81 01 0c 10` but nothing restarts:
 the knob stayed lit throughout and the unit never went offline.
 
-Results so far (2026-12-10 and 2026-12-11):
+Results so far (2026-12-10 to 2026-12-12):
 
 | Round | Cable | Receiver | Sleep delay | Outcome |
 | --- | --- | --- | --- | --- |
@@ -332,6 +332,7 @@ so far did:
 | round 2, lights fine | 22:12 to 22:33 | on battery |
 | round 3, lights fine | never | on the cable |
 | round 4, lights fine | 08:40 to 14:21 | on the cable |
+| round 5, lights fine | 14:53 to 09:44 the next day | on battery |
 
 Round 4 (2026-12-11): receiver unplugged 08:40 to 14:21 (5 h 41 min), the
 key unit on the cable, sleep delay 3600 s. The lights went dark within 90 s of
@@ -340,6 +341,18 @@ bottom and middle lit on command (checked in pictures), and all read-only
 queries matched the healthy baseline except the battery and the knob's current
 effect. So hours without receiver power on the cable do not cause it, at least
 not every time. Left: the same on battery (the 2026-12-09 case).
+
+Round 5 (2026-12-11 to 2026-12-12): receiver and charging cable unplugged
+14:53 to 09:44 (18 h 51 min), the key unit on battery, sleep delay 3600 s.
+Dark within 90 s. On return the unit was offline; 15 s later a native report
+arrived (cause not recorded: a touch, or the cable going back in) and it came
+online. The knob lit at once; `listening` lit
+bottom, middle and knob (pictures, checked by eye and by warm-pixel counts at
+the key bases). No fix-lights step was needed. Battery still read 100 %,
+4192 mV. So the 2026-12-09 conditions, repeated for longer, did not reproduce
+it either. Hours without receiver power is no longer a sufficient cause; it
+may still be needed, together with something not yet found (what the KVM
+switch or the other hosts sent, the unit's state when the receiver left).
 
 Firmware behaviour seen in round 2: when the link is lost the unit breathes the
 knob by itself and goes dark within about a minute, whatever the host had set.
