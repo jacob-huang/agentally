@@ -41,8 +41,15 @@ impl Default for Timeouts {
     }
 }
 
+/// Source of agentally's own sessions (voice input): they get no number.
+pub const OWN_SOURCE: &str = "agentally";
+
 #[derive(Debug, Clone)]
 struct Session {
+    /// See [`SessionInfo::n`].
+    n: u32,
+    /// See [`SessionInfo::agent`]; the source unless told otherwise.
+    agent: Option<String>,
     state: AgentState,
     cwd: Option<String>,
     orca: Option<OrcaTerminal>,
@@ -95,10 +102,17 @@ impl Registry {
             .sessions
             .get(&(source.to_owned(), id.to_owned()))
             .map(|s| s.state);
+        let n = if prev.is_none() && source != OWN_SOURCE {
+            self.free_number()
+        } else {
+            0
+        };
         let entry = self
             .sessions
             .entry((source.to_owned(), id.to_owned()))
             .or_insert(Session {
+                n,
+                agent: None,
                 state,
                 cwd: None,
                 orca: None,
@@ -114,9 +128,50 @@ impl Registry {
         prev
     }
 
-    /// Remember the Orca terminal a session runs in.
-    pub fn set_orca(&mut self, source: &str, id: &str, orca: OrcaTerminal) {
+    /// The lowest number no current session has.
+    fn free_number(&self) -> u32 {
+        let used: HashSet<u32> = self.sessions.values().map(|s| s.n).collect();
+        (1..).find(|n| !used.contains(n)).unwrap_or(1)
+    }
+
+    /// Remember what kind of agent a session is, when the source does not
+    /// say (Orca's listing covers several kinds).
+    pub fn set_agent(&mut self, source: &str, id: &str, agent: &str) {
         if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
+            s.agent = Some(agent.to_owned());
+        }
+    }
+
+    /// Remember the Orca terminal a session runs in. When another session is
+    /// already known in that terminal (Orca's view of the same agent, before
+    /// its hooks reported), this one takes over the lower number, so the
+    /// agent keeps the number it was first shown with.
+    pub fn set_orca(&mut self, source: &str, id: &str, orca: OrcaTerminal) {
+        let key = (source.to_owned(), id.to_owned());
+        let other = self
+            .sessions
+            .iter()
+            .filter(|(k, s)| {
+                // Only from Orca's view to the agent's own hooks, never back.
+                source != crate::orca::SOURCE
+                    && k.0 == crate::orca::SOURCE
+                    && s.n > 0
+                    && s.orca.as_ref().is_some_and(|o| o.handle == orca.handle)
+            })
+            .map(|(k, s)| (k.clone(), s.n))
+            .min_by_key(|(_, n)| *n);
+        let Some(mine) = self.sessions.get(&key).map(|s| s.n) else {
+            return;
+        };
+        if let Some((k, theirs)) = other.filter(|(_, theirs)| mine > 0 && *theirs < mine) {
+            if let Some(s) = self.sessions.get_mut(&k) {
+                s.n = mine;
+            }
+            if let Some(s) = self.sessions.get_mut(&key) {
+                s.n = theirs;
+            }
+        }
+        if let Some(s) = self.sessions.get_mut(&key) {
             s.orca = Some(orca);
         }
     }
@@ -331,6 +386,8 @@ impl Registry {
             .sessions
             .iter()
             .map(|((source, id), s)| SessionInfo {
+                n: s.n,
+                agent: s.agent.clone().unwrap_or_else(|| source.clone()),
                 source: source.clone(),
                 id: id.clone(),
                 state: s.state,
@@ -352,6 +409,63 @@ impl Registry {
 mod tests {
     use super::*;
     use AgentState::*;
+
+    fn numbers(r: &Registry, t: Instant) -> Vec<(String, u32, String)> {
+        let mut v: Vec<_> = r.list(t).into_iter().map(|s| (s.id, s.n, s.agent)).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn sessions_get_the_lowest_free_number_and_keep_it() {
+        let t = Instant::now();
+        let mut r = Registry::default();
+        r.update("claude", "a", Working, None, t);
+        r.update("codex", "b", Working, None, t);
+        r.update("agentally", "voice-1", Listening, None, t);
+        r.update("claude", "a", Done, None, t); // an update keeps the number
+        assert_eq!(
+            numbers(&r, t),
+            vec![
+                ("a".into(), 1, "claude".into()),
+                ("b".into(), 2, "codex".into()),
+                ("voice-1".into(), 0, "agentally".into()),
+            ]
+        );
+        r.end("claude", "a");
+        r.update("pi", "c", Working, None, t);
+        r.update("pi", "d", Working, None, t);
+        assert_eq!(r.list(t).iter().find(|s| s.id == "c").unwrap().n, 1);
+        assert_eq!(r.list(t).iter().find(|s| s.id == "d").unwrap().n, 3);
+    }
+
+    #[test]
+    fn hooks_take_over_the_number_orca_showed_first() {
+        let t = Instant::now();
+        let term = || OrcaTerminal {
+            handle: "term_1".into(),
+            cli: None,
+        };
+        let mut r = Registry::default();
+        r.update("pi", "other", Working, None, t);
+        r.update(crate::orca::SOURCE, "o1", Working, None, t);
+        r.set_orca(crate::orca::SOURCE, "o1", term());
+        r.set_agent(crate::orca::SOURCE, "o1", "codex");
+        assert_eq!(numbers(&r, t)[0], ("o1".into(), 2, "codex".into()));
+        // The agent's own hook reports from the same terminal.
+        r.update("codex", "h1", Working, None, t);
+        r.set_orca("codex", "h1", term());
+        // Orca's next poll must not take it back.
+        r.set_orca(crate::orca::SOURCE, "o1", term());
+        r.end(crate::orca::SOURCE, "o1");
+        assert_eq!(
+            numbers(&r, t),
+            vec![
+                ("h1".into(), 2, "codex".into()),
+                ("other".into(), 1, "pi".into()),
+            ]
+        );
+    }
 
     #[test]
     fn orca_target_prefers_waiting_then_recent() {

@@ -259,7 +259,8 @@ with `orca agent list`, so agents that do not report through agentally
 hooks (Codex without `agentally hooks install codex`, Orca chats) drive the lights too. An agent whose terminal a
 hook session already reports on is skipped. A turn that finished before
 agentallyd first saw it is not shown; such a terminal is still reachable
-with `orca_next`. `agentally sessions` lists polled agents as `orca/…`.
+with `orca_next`. `agentally sessions` lists polled agents as `<agent>/orca`
+(e.g. `codex/orca`).
 
 | Key | Default | Meaning |
 | --- | --- | --- |

@@ -36,6 +36,8 @@ pub struct Agent {
     pub pane: Option<String>,
     /// Worktree path, for the label.
     pub cwd: Option<String>,
+    /// Which agent Orca says it is: claude, codex…
+    pub agent: Option<String>,
 }
 
 pub fn map_state(s: &str) -> Option<AgentState> {
@@ -79,6 +81,7 @@ pub fn parse_agents(json: &[u8]) -> Result<Vec<Agent>, String> {
                 updated_ms: a.get("updatedAt").and_then(Value::as_u64).unwrap_or(0),
                 pane: s("paneKey").filter(|_| terminal),
                 cwd: s("worktreeId").and_then(|w| w.split_once("::").map(|(_, p)| p.to_owned())),
+                agent: s("agent"),
             })
         })
         .collect())
@@ -170,6 +173,9 @@ pub fn sync(
         };
         let prev = reg.update(SOURCE, &a.id, state, a.cwd.clone(), at);
         reg.touch(SOURCE, &a.id, now);
+        if let Some(agent) = &a.agent {
+            reg.set_agent(SOURCE, &a.id, agent);
+        }
         if let Some(h) = handle {
             reg.set_orca(
                 SOURCE,
@@ -496,6 +502,7 @@ mod tests {
             updated_ms: 1000,
             pane: Some("tab9:leaf9".into()),
             cwd: None,
+            agent: Some("codex".into()),
         });
         let mut terms9 = terms.clone();
         terms9.insert("tab9:leaf9".into(), "term_9".into());

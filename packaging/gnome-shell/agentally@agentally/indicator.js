@@ -1,5 +1,9 @@
-// Top-bar indicator: a dot in the colour of the most urgent agent state,
-// and a menu with the keypad, its battery and every agent session. A
+// Top-bar indicator: one shape per agent session, in the colour of its
+// state, with the session's number (the same as in `agentally sessions`),
+// in fixed order by number. The shape says which agent it is: a circle for
+// Claude Code, a square for Codex, a triangle for pi, a diamond for others.
+// With no sessions, one grey circle; a ring when the receiver or the daemon
+// is missing. The menu shows the keypad, its battery and every session; a
 // session in an Orca terminal can be clicked to bring that terminal to the
 // front, as the knob tap does.
 //
@@ -18,6 +22,8 @@ import {request, subscribe} from './daemon.js';
 
 const RECONNECT_S = 5;
 const REFRESH_S = 30;
+/// More sessions than this show as "+N" after the last shape.
+const MAX_SHAPES = 6;
 /// Most urgent first, as agentallyd ranks them.
 const ORDER = ['listening', 'waiting', 'error', 'working', 'done', 'idle'];
 const WORDS = {
@@ -28,20 +34,77 @@ const WORDS = {
     done: 'done',
     idle: 'idle',
 };
+const SHAPES = {claude: 'circle', codex: 'square', pi: 'triangle'};
 
 function dirName(cwd) {
     return cwd ? GLib.path_get_basename(cwd) : '';
+}
+
+/// The shape for a kind of agent.
+function shapeOf(agent) {
+    return SHAPES[agent] ?? 'diamond';
+}
+
+function tracePath(cr, shape, w, h) {
+    const m = Math.min(w, h);
+    const [x, y] = [(w - m) / 2, (h - m) / 2];
+    switch (shape) {
+    case 'circle':
+    case 'ring':
+        cr.arc(w / 2, h / 2, m / 2 - (shape === 'ring' ? 1 : 0), 0, 2 * Math.PI);
+        break;
+    case 'square':
+        cr.rectangle(x + m * 0.08, y + m * 0.08, m * 0.84, m * 0.84);
+        break;
+    case 'triangle':
+        cr.moveTo(w / 2, y);
+        cr.lineTo(x + m, y + m * 0.92);
+        cr.lineTo(x, y + m * 0.92);
+        cr.closePath();
+        break;
+    default: // diamond
+        cr.moveTo(w / 2, y);
+        cr.lineTo(x + m, h / 2);
+        cr.lineTo(w / 2, y + m);
+        cr.lineTo(x, h / 2);
+        cr.closePath();
+    }
+}
+
+/// A shape drawn in the foreground colour its style classes give it.
+function shapeWidget(shape, classes) {
+    const area = new St.DrawingArea({
+        style_class: `agentally-shape ${classes}`,
+        y_align: Clutter.ActorAlign.CENTER,
+    });
+    area.connect('repaint', a => {
+        const cr = a.get_context();
+        const [w, h] = a.get_surface_size();
+        const c = a.get_theme_node().get_foreground_color();
+        cr.setSourceRGBA(c.red / 255, c.green / 255, c.blue / 255, c.alpha / 255);
+        tracePath(cr, shape, w, h);
+        if (shape === 'ring') {
+            cr.setLineWidth(2);
+            cr.stroke();
+        } else {
+            cr.fill();
+        }
+        cr.$dispose();
+    });
+    return area;
+}
+
+/// Sessions by number; agentally's own (no number) last.
+function byNumber(list) {
+    return [...list].sort((a, b) => ((a.n || 1e9) - (b.n || 1e9)) || a.id.localeCompare(b.id));
 }
 
 export const Indicator = GObject.registerClass(
 class AgentallyIndicator extends PanelMenu.Button {
     _init() {
         super._init(0.5, 'Agentally');
-        this._dot = new St.Widget({
-            style_class: 'agentally-dot agentally-offline',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        this.add_child(this._dot);
+        this._bar = new St.BoxLayout({style_class: 'agentally-bar'});
+        this.add_child(this._bar);
 
         this._header = new PopupMenu.PopupMenuItem('', {reactive: false});
         this._summary = new PopupMenu.PopupMenuItem('', {reactive: false});
@@ -50,6 +113,17 @@ class AgentallyIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(this._summary);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this.menu.addMenuItem(this._sessions);
+        this._legend = new PopupMenu.PopupBaseMenuItem({reactive: false});
+        this._legendSeparator = new PopupMenu.PopupSeparatorMenuItem();
+        this.menu.addMenuItem(this._legendSeparator);
+        this.menu.addMenuItem(this._legend);
+        // Which shape is which agent: a grey shape before each name.
+        const row = new St.BoxLayout({style_class: 'agentally-legend'});
+        for (const [shape, name] of [['circle', 'Claude Code'], ['square', 'Codex'], ['triangle', 'pi'], ['diamond', 'other']]) {
+            row.add_child(shapeWidget(shape, 'agentally-small agentally-idle'));
+            row.add_child(new St.Label({text: name, style_class: 'agentally-legend-name', y_align: Clutter.ActorAlign.CENTER}));
+        }
+        this._legend.add_child(row);
         this.menu.connect('open-state-changed', (_m, open) => {
             if (open)
                 this._refresh();
@@ -135,14 +209,42 @@ class AgentallyIndicator extends PanelMenu.Button {
         return `Keypad: battery ${b.percent}%${b.charging ? ', charging' : ''}`;
     }
 
+    /// The top bar: a shape and number per session, or one overall mark.
+    _renderBar(state, list) {
+        this._bar.destroy_all_children();
+        const shown = this._running && this._status?.connected ? list : [];
+        if (!shown.length) {
+            const hollow = state === 'offline' || state === 'noreceiver';
+            this._bar.add_child(shapeWidget(hollow ? 'ring' : 'circle', `agentally-${state}`));
+            return;
+        }
+        for (const s of shown.slice(0, MAX_SHAPES)) {
+            this._bar.add_child(shapeWidget(shapeOf(s.agent || s.source), `agentally-${s.state}`));
+            if (s.n) {
+                this._bar.add_child(new St.Label({
+                    text: String(s.n),
+                    style_class: 'agentally-num',
+                    y_align: Clutter.ActorAlign.CENTER,
+                }));
+            }
+        }
+        if (shown.length > MAX_SHAPES) {
+            this._bar.add_child(new St.Label({
+                text: `+${shown.length - MAX_SHAPES}`,
+                style_class: 'agentally-num agentally-more',
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        }
+    }
+
     _render() {
         const state = this._state();
-        this._dot.style_class = `agentally-dot agentally-${state}`;
-        this.accessible_name = `Agentally: ${WORDS[state] ?? state}`;
+        const list = byNumber(this._list);
+        this._renderBar(state, list);
+        const urgent = [...list].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))[0];
+        this.accessible_name = `Agentally: ${list.length} agents, ${WORDS[urgent?.state ?? state] ?? state}`;
         this._header.label.text = this._headerText();
 
-        const list = [...this._list].sort((a, b) =>
-            ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.updated_ms_ago - b.updated_ms_ago);
         this._summary.visible = this._running;
         this._summary.label.text = list.length
             ? `Agents: ${WORDS[this._status?.agent_state] ?? 'idle'}`
@@ -151,11 +253,14 @@ class AgentallyIndicator extends PanelMenu.Button {
         this._sessions.removeAll();
         for (const s of list) {
             const where = dirName(s.cwd) || s.id.slice(0, 8);
-            const item = new PopupMenu.PopupMenuItem(`${s.source}   ${where}   ${WORDS[s.state] ?? s.state}`);
-            item.insert_child_at_index(new St.Widget({
-                style_class: `agentally-dot agentally-small agentally-${s.state}`,
+            const agent = s.agent || s.source;
+            const item = new PopupMenu.PopupMenuItem(`${agent}   ${where}   ${WORDS[s.state] ?? s.state}`);
+            item.insert_child_at_index(new St.Label({
+                text: s.n ? String(s.n) : '',
+                style_class: 'agentally-menu-num',
                 y_align: Clutter.ActorAlign.CENTER,
             }), 1);
+            item.insert_child_at_index(shapeWidget(shapeOf(agent), `agentally-small agentally-${s.state}`), 2);
             if (s.orca) {
                 item.connect('activate', () => {
                     request({cmd: 'orca.show', handle: s.orca}).catch(() => {});
@@ -166,6 +271,7 @@ class AgentallyIndicator extends PanelMenu.Button {
             }
             this._sessions.addMenuItem(item);
         }
+        this._legend.visible = this._legendSeparator.visible = list.length > 0;
     }
 
     destroy() {

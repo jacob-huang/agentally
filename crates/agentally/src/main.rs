@@ -407,11 +407,21 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 if sessions.is_empty() {
                     println!("no sessions");
                 }
+                let mut sessions = sessions;
+                // By number, as in the top bar; agentally's own (0) last.
+                sessions.sort_by_key(|s| (s.n == 0, s.n));
                 for s in sessions {
+                    let n = if s.n > 0 { s.n.to_string() } else { "-".into() };
+                    // The kind, and the source when they differ (Orca's view).
+                    let who = if s.agent.is_empty() || s.agent == s.source {
+                        s.source.clone()
+                    } else {
+                        format!("{}/{}", s.agent, s.source)
+                    };
                     println!(
-                        "{:<9} {:<8} {:<38} {:>6.0}s ago  {}{}",
+                        "{n:>2}  {:<9} {:<11} {:<38} {:>6.0}s ago  {}{}",
                         s.state.name(),
-                        s.source,
+                        who,
                         s.id,
                         s.updated_ms_ago as f64 / 1000.0,
                         s.cwd.unwrap_or_default(),

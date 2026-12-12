@@ -1,18 +1,22 @@
-/* Colours of the agent states, close to the keypad's own where it has one. */
-.agentally-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 7px; /* 10 px plus the 2 px border on each side */
-    border: 2px solid transparent;
-    margin: 0 3px;
-}
-.agentally-small { width: 8px; height: 8px; border-radius: 6px; margin: 0 6px 0 0; }
-.agentally-listening { background-color: #c061cb; }
-.agentally-waiting { background-color: #f6a00a; }
-.agentally-error { background-color: #e01b24; }
-.agentally-working { background-color: #3584e4; }
-.agentally-done { background-color: #33d17a; }
-.agentally-idle { background-color: #9a9996; }
-/* Hollow: no receiver, or no daemon. */
-.agentally-noreceiver { border-color: #9a9996; }
-.agentally-offline { border-color: #5e5c64; }
+/* The top bar: a shape per agent (circle Claude Code, square Codex, triangle
+   pi, diamond other) in the colour of its state, then its number. Shapes
+   are drawn in the foreground colour set below. */
+.agentally-bar { spacing: 0; }
+.agentally-shape { width: 12px; height: 12px; margin: 0 2px 0 4px; }
+.agentally-small { width: 10px; height: 10px; margin: 0 8px 0 0; }
+.agentally-num { font-size: 9pt; font-weight: bold; margin-right: 2px; }
+.agentally-more { margin-left: 6px; }
+.agentally-menu-num { min-width: 1.2em; text-align: right; margin-right: 6px; font-weight: bold; }
+.agentally-legend { spacing: 0; }
+.agentally-legend-name { font-size: 9pt; margin-right: 14px; color: #9a9996; }
+
+/* State colours, close to the keypad's own where it has one. */
+.agentally-listening { color: #c061cb; }
+.agentally-waiting { color: #f6a00a; }
+.agentally-error { color: #e01b24; }
+.agentally-working { color: #3584e4; }
+.agentally-done { color: #33d17a; }
+.agentally-idle { color: #9a9996; }
+/* Drawn as a ring: no receiver, or no daemon. */
+.agentally-noreceiver { color: #9a9996; }
+.agentally-offline { color: #5e5c64; }

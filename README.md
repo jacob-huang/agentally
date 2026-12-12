@@ -33,9 +33,12 @@ before 0.3.0; updating moves everything to the new name.
   the focus, e.g. the knob switches browser tabs in Firefox and scrolls
   elsewhere. macOS needs nothing extra; on GNOME a small Shell extension
   reports the focused app.
-- **Top-bar indicator on GNOME.** A dot in the colour of the most urgent
-  agent state; its menu shows the keypad's battery and every agent, and a
-  click brings an agent's Orca terminal to the front.
+- **Top-bar indicator on GNOME.** One mark per agent, in fixed order by
+  its number: the shape says which agent (circle Claude Code, square Codex,
+  triangle pi, diamond other), the colour its state (amber waiting, red
+  error, blue working, green done, grey idle). The menu shows the keypad's
+  battery and every agent; a click brings an agent's Orca terminal to the
+  front.
 - **Moves between computers.** Put the receiver on a KVM switch and run
   agentally on each machine: the one that gets it takes over by itself.
 - **Keypad settings.** Noise reduction, standby and sleep delays, lights

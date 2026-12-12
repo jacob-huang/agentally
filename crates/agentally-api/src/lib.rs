@@ -327,6 +327,15 @@ impl RepairStep {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
+    /// Short number for people (1, 2, 3…): the lowest free one when the
+    /// session appeared, kept until it ends. 0 for agentally's own sessions
+    /// (voice input).
+    #[serde(default)]
+    pub n: u32,
+    /// What kind of agent: claude, codex, pi…; for agents seen only through
+    /// Orca, the kind Orca reports. Picks the shape in the top bar.
+    #[serde(default)]
+    pub agent: String,
     pub source: String,
     pub id: String,
     pub state: AgentState,

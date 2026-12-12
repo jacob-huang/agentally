@@ -1,5 +1,17 @@
 # Changes
 
+## 0.3.4
+
+- Top bar: one mark per agent instead of one dot for all. The shape says
+  which agent (circle Claude Code, square Codex, triangle pi, diamond
+  anything else), the colour its state, and a number which one: the lowest
+  free number when the session appears, kept until it ends, in fixed order.
+  More than six show as "+N". The menu lists the sessions by number with
+  the same marks, and a legend. Log out and back in once after updating.
+- Each session now has that number (`n`) and its kind of agent (`agent`) in
+  `agentally sessions` and the socket's `sessions` reply. An agent seen
+  through Orca before its own hooks report keeps its number.
+
 ## 0.3.3
 
 - `agentally -h` shows each command's full description again, now
