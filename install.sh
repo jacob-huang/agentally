@@ -1,22 +1,22 @@
 #!/bin/sh
-# Install or update vibekey on Ubuntu/Debian (x86-64) or macOS (Apple silicon):
+# Install or update agentally on Ubuntu/Debian (x86-64) or macOS (Apple silicon):
 #
-#   gh api repos/jacob-huang/vibekey/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+#   gh api repos/jacob-huang/agentally/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
 #
 # or from a checkout: ./install.sh [--build]
 #
 #   --build          build this checkout instead of downloading a release
 #   --version X.Y.Z  that release instead of the latest
-# Everything else goes to `vibekey setup`: --no-voice, --no-hooks, --no-gnome,
+# Everything else goes to `agentally setup`: --no-voice, --no-hooks, --no-gnome,
 # --model NAME.
 #
 # Linux: installs the .deb with apt (asks for your password). macOS: puts
-# Vibekey.app in ~/Applications, no password. While the repository is private,
+# Agentally.app in ~/Applications, no password. While the repository is private,
 # downloading needs the GitHub CLI, logged in (`gh auth login`).
 set -eu
-repo=jacob-huang/vibekey
+repo=jacob-huang/agentally
 
-die() { echo "vibekey: $*" >&2; exit 1; }
+die() { echo "agentally: $*" >&2; exit 1; }
 
 # GitHub CLI, also where a bare PATH misses it.
 find_gh() {
@@ -71,7 +71,7 @@ main() {
         [ -f packaging/setup.sh ] || die "--build works only from a checkout"
         if [ "$os" = Darwin ]; then
             packaging/macos/build-app.sh
-            cp -R target/macos/Vibekey.app "$tmp/"
+            cp -R target/macos/Agentally.app "$tmp/"
         else
             deb=$(packaging/debian/build-deb.sh | tail -1)
             cp "$deb" "$tmp/"
@@ -88,7 +88,7 @@ main() {
             version=$(printf '%s' "$json" | tr ',' '\n' | sed -n 's/.*"tag_name": *"v\([0-9.]*\)".*/\1/p' | head -1)
             [ -n "$version" ] || die "cannot read the latest release"
         fi
-        if [ "$os" = Darwin ]; then file="vibekey-$version-macos-arm64.tar.gz"; else file="vibekey_${version}_amd64.deb"; fi
+        if [ "$os" = Darwin ]; then file="agentally-$version-macos-arm64.tar.gz"; else file="agentally_${version}_amd64.deb"; fi
         download "v$version" "$tmp" "$file" SHA256SUMS
         (
             cd "$tmp"
@@ -99,22 +99,22 @@ main() {
     fi
 
     if [ "$os" = Darwin ]; then
-        "$tmp/Vibekey.app/Contents/Resources/install-app.sh"
-        vibekey="$HOME/Applications/Vibekey.app/Contents/MacOS/vibekey"
+        "$tmp/Agentally.app/Contents/Resources/install-app.sh"
+        agentally="$HOME/Applications/Agentally.app/Contents/MacOS/agentally"
     else
         chmod 755 "$tmp" # apt reads the file as another user
-        rule=/etc/udev/rules.d/70-vibekey.rules
+        rule=/etc/udev/rules.d/70-agentally.rules
         echo "installing the package (asks for your password)"
         # A rule from the old script install would override the package's.
-        sudo sh -c "VIBEKEY_INSTALLER=1 apt-get install -qq -o Dpkg::Use-Pty=0 --reinstall --allow-downgrades '$tmp'/vibekey_*.deb \
+        sudo sh -c "AGENTALLY_INSTALLER=1 apt-get install -qq -o Dpkg::Use-Pty=0 --reinstall --allow-downgrades '$tmp'/agentally_*.deb \
             && if [ -f $rule ]; then rm $rule && udevadm control --reload-rules; fi"
-        vibekey=/usr/bin/vibekey
+        agentally=/usr/bin/agentally
     fi
     # shellcheck disable=SC2086 # options, checked above
-    "$vibekey" setup $setup
+    "$agentally" setup $setup
     case ":$PATH:" in
-        *":$(dirname "$vibekey"):"*|*":$HOME/.local/bin:"*) ;;
-        *) echo "note: add ~/.local/bin to your PATH to use the vibekey command" ;;
+        *":$(dirname "$agentally"):"*|*":$HOME/.local/bin:"*) ;;
+        *) echo "note: add ~/.local/bin to your PATH to use the agentally command" ;;
     esac
 }
 

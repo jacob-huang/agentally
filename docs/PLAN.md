@@ -8,7 +8,7 @@ The AU05 protocol is learnable, and most of it has already been learned: at leas
 
 - **Inputs need no driver.** The dongle enumerates as a standard keyboard, mouse wheel and microphone. Only the voice key needs raw HID reading.
 - **Control goes over one vendor HID channel.** Report `0x55`, 64-byte frames, TEA-encrypted with a fixed key shared by every unit. Key slots, lighting, microphone, power and battery all live there.
-- **Recommended approach:** do not start from a blank capture. Adopt an existing MIT-licensed protocol implementation, confirm it against your own unit, then build a small daemon (`vibekeyd`) with a local socket API that Claude Code hooks and an Orca adapter talk to.
+- **Recommended approach:** do not start from a blank capture. Adopt an existing MIT-licensed protocol implementation, confirm it against your own unit, then build a small daemon (`agentallyd`) with a local socket API that Claude Code hooks and an Orca adapter talk to.
 - **Largest unknown:** how much of the LED matrix is host-controllable. Community tools expose four LED channels with solid and breathing effects; custom status colours in Work mode are reported as unsupported by one project.
 - **Effort:** a usable Linux build in roughly two to three weekends; macOS adds permission handling and signing.
 
@@ -73,9 +73,9 @@ Firmware update and pairing stay with Ulanzi Studio. A new unit needs one Studio
 
 ## Software design
 
-One user-level daemon, `vibekeyd`, owns the dongle and exposes a local socket; everything else is a thin client. Only one process can reliably hold the vendor channel, so hooks and adapters never open the device themselves.
+One user-level daemon, `agentallyd`, owns the dongle and exposes a local socket; everything else is a thin client. Only one process can reliably hold the vendor channel, so hooks and adapters never open the device themselves.
 
-&#91;embedded content: vibekeyd architecture · three clients, one daemon, one device\]
+&#91;embedded content: agentallyd architecture · three clients, one daemon, one device\]
 
 Clients reach the device only through the daemon's socket; the device layer is the only code that differs between Linux and macOS.
 
@@ -98,7 +98,7 @@ Clients reach the device only through the daemon's socket; the device layer is t
 
 - **Language: Rust, building on halokey's protocol and HID crates if they hold up in Phase 0.** It is the only project aiming at both target platforms from one codebase, and its Linux path already runs. Fallback: a Python daemon on hidapi, porting au05ctl's codec, which is faster to write but harder to ship on macOS.
 - **Host-side remapping, neutral device table.** Write a fixed set of unused codes (F13 to F18) into the six firmware slots once, then map them in the daemon. Profiles then switch instantly and never wear the device flash. Without the daemon running the keys do nothing harmful.
-- **Socket protocol: JSON lines.** Requests such as `{"cmd":"session.update","source":"claude","id":"…","state":"waiting"}`; subscribers receive `key`, `knob`, `voice`, `battery` and `session` events. A `vibekey` CLI wraps it so hooks are one short command.
+- **Socket protocol: JSON lines.** Requests such as `{"cmd":"session.update","source":"claude","id":"…","state":"waiting"}`; subscribers receive `key`, `knob`, `voice`, `battery` and `session` events. An `agentally` CLI wraps it so hooks are one short command.
 - **Config: one TOML file** with device settings, profiles, bindings, LED policy and voice settings, reloaded on change.
 - **Fail quiet.** If the daemon is down, hook commands exit 0 within 100 ms so they never slow or block Claude Code.
 
@@ -119,7 +119,7 @@ With several agents running, the lights show the most urgent state across all se
 
 ### Claude Code
 
-Claude Code hooks call `vibekey session ...` with the session id and directory taken from the hook's JSON input. Event names below should be checked against the current hooks reference before wiring.
+Claude Code hooks call `agentally session ...` with the session id and directory taken from the hook's JSON input. Event names below should be checked against the current hooks reference before wiring.
 
 | Hook event | Session state sent |
 | --- | --- |
@@ -131,9 +131,9 @@ Claude Code hooks call `vibekey session ...` with the session id and directory t
 | SessionEnd | session removed |
 | SubagentStart, SubagentStop | ignored (fired after Stop by background work) |
 
-As implemented in Phase 2 (`vibekey hook claude`); the full table is in [docs/LIGHTS.md](LIGHTS.md).
+As implemented in Phase 2 (`agentally hook claude`); the full table is in [docs/LIGHTS.md](LIGHTS.md).
 
-Default bindings for the coding profile (planned; the implemented defaults and every option are in [docs/CONFIG.md](CONFIG.md), all overridable in `~/.config/vibekey/config.toml`):
+Default bindings for the coding profile (planned; the implemented defaults and every option are in [docs/CONFIG.md](CONFIG.md), all overridable in `~/.config/agentally/config.toml`):
 
 | Control | Gesture | Action |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ As implemented in Phase 3 (details in [docs/VOICE.md](VOICE.md)): capture starts
 
 ### Orca
 
-Orca already tracks agent state as `working`, `waiting`, `blocked` and `done`, fed by hooks it installs into each agent's own settings while preserving user-added commands. The vibekey hooks can therefore sit beside Orca's in Claude Code's settings.
+Orca already tracks agent state as `working`, `waiting`, `blocked` and `done`, fed by hooks it installs into each agent's own settings while preserving user-added commands. The agentally hooks can therefore sit beside Orca's in Claude Code's settings.
 
 - **State in:** the adapter polls `orca agent list --json` (and `orca terminal list --json` for handles) every 5 s, since each call costs about 0.3 s of CPU, and registers each agent as a session. This covers Codex and other agents with no hooks of their own. `blocked` maps to `waiting`.
 - **Actions out:** `orca terminal send --terminal <handle>` delivers dictated text to the chosen agent; the knob selects the handle.
@@ -172,12 +172,12 @@ Orca already tracks agent state as `working`, `waiting`, `blocked` and `done`, f
 Each phase ends with something that runs. Linux comes first because raw HID access, capture tooling and input grabbing are simplest there.
 
 1. **Phase 0: verify (one or two evenings).** Pair the unit once in Ulanzi Studio. Run steps 1 to 4 of protocol discovery. Build halokey and run its CLI against your unit. *Exit:* merged `PROTOCOL.md`, descriptor dumps, decrypted fixture frames, and a go or no-go on reusing halokey's crates. *Status (2026-12-08):* done; go on halokey's codec crates, see `docs/PROTOCOL.md`.
-2. **Phase 1: daemon core on Linux (one weekend).** Transport, codec, keepalive, heartbeat, battery, key and knob events, voice key from raw HID, udev rule, systemd user unit, socket API and `vibekey monitor`. *Exit:* every control shows up as an event on the socket. *Status (2026-12-09):* done. The 24-hour connection test was dropped (decision 2026-12-09): on the ser9max port the receiver never disconnected (the one failed overnight run was the KVM's USB hub losing power), and day-to-day use shows disconnects in the journal (`receiver closed`) if they ever happen.
+2. **Phase 1: daemon core on Linux (one weekend).** Transport, codec, keepalive, heartbeat, battery, key and knob events, voice key from raw HID, udev rule, systemd user unit, socket API and `agentally monitor`. *Exit:* every control shows up as an event on the socket. *Status (2026-12-09):* done. The 24-hour connection test was dropped (decision 2026-12-09): on the ser9max port the receiver never disconnected (the one failed overnight run was the KVM's USB hub losing power), and day-to-day use shows disconnects in the journal (`receiver closed`) if they ever happen.
 3. **Phase 2: lights and Claude Code (one weekend).** Capture Studio's status path (discovery steps 5 and 6), implement LED commands, session registry and LED policy, ship the hook snippet. *Exit:* the lights follow a live Claude Code session through working, waiting and done, with two sessions resolving by priority. *Status (2026-12-09):* done on the unit; `idle_prompt` notifications are ignored so a finished turn is not shown as waiting. Key 1's LED cannot be lit on its own from the host, only together with the other three in Always On mode (Studio capture and Linux test, 2026-12-09; see `docs/LIGHTS.md`).
 4. **Phase 3: actions and voice (one weekend).** Input grab, uinput injection, gestures, TOML profiles, audio capture, both speech-to-text backends, paste delivery. *Exit:* hold the voice key, speak, and the text appears at the Claude Code prompt; confirm and cancel work on permission prompts. *Status (2026-12-09):* done on the unit with whisper.cpp small.en (about 1 s per 6 s of speech); delivery per gesture as typing, paste or Orca. Input grab and wake-press handling after the idle handoff tested the same day. Macros (text, a 1.5 s wait, Return on a bottom-key double tap) and a `voice.replace` rule tested on the unit the same day; a replace rule only fires on the words whisper actually writes, so pick rules from real mishearings.
-5. **Phase 4: Orca adapter (a few evenings).** State polling, session merge, knob-driven terminal selection, `terminal send` delivery. *Exit:* with three agents in Orca, the knob reaches the waiting one and dictated text lands in its terminal. *Status (2026-12-09):* `terminal send` delivery done and tested; polling (`orca agent list` every 5 s, hook sessions win), session merge and knob tap `orca_next` tested on the unit (taps step through the agents while the pick is current; the first design's 8 s window was too short). Exit test passed on 2026-12-09: with this Claude Code session, a Codex terminal agent (no vibekey hooks, seen only through polling) and a Syncthing session, the knob reached Codex and dictated text landed and was submitted in its terminal. Repeated on the review-fixed build (visited-agents rounds) the same day: four taps went here, Codex, Syncthing, here.
-6. **Phase 5: macOS port (one to two weekends).** IOKit transport on hardware, device seize, CGEvent injection, CoreAudio capture, launchd agent, permission prompts, signing. *Exit:* Phases 1 to 4 exit tests pass on a Mac. *Status (2026-12-09):* works on a Mac mini (M1, macOS 27.2.1), tested on the unit: knob, paging, submit, push-to-talk and hands-free dictation (typed and into Orca), wake press kept off the desktop, browser profile, knob tap `orca_next`, lights from Claude Code hooks, Ulanzi Studio opened before and after vibekeyd, and moving the receiver between the Mac and Ubuntu with a KVM switch. Not tried on the Mac: the Cancel key on a permission prompt, the knob double tap, more than two agents. Seizing the receiver needed no Input Monitoring permission. *2026-12-10:* installed on a MacBook Pro (macOS 26.7.3), all checks pass; there opening interface 2 was refused (0xE00002E2) until the permission was given and vibekeyd restarted.
-7. **Phase 6: harden and share.** Codec tests from fixtures, firmware version check with a refusal on unknown versions, sleep and resume handling, packaging, and upstream contributions for anything fixed in borrowed code. *Status (2026-12-09):* fixture tests decode every captured frame; LED writes refused on key-unit firmware other than 4.6.3 (`device.untested_firmware` overrides); clippy clean; CI workflow (tests, clippy `-D warnings`) ready for the public repo. Sleep and resume: a 30 s s2idle suspend (`rtcwake -m mem -s 30`) on 2026-12-09 kept the receiver enumerated and the daemon in vendor mode with no disconnect; keys, knob and breathing LEDs worked after waking. A longer sleep test was dropped: the ser9max runs 24x7 and never sleeps. A reboot the same day showed the daemon starting before logind granted access to `/dev/uinput`; it now retries in the background instead of at the next key press. Upstream: the firmware version offset fix was sent to halokey as jiangzhuo/halokey#20. Per-application profiles tested on the unit through `vibekey focus` (the GNOME extension waits for a re-login).
+5. **Phase 4: Orca adapter (a few evenings).** State polling, session merge, knob-driven terminal selection, `terminal send` delivery. *Exit:* with three agents in Orca, the knob reaches the waiting one and dictated text lands in its terminal. *Status (2026-12-09):* `terminal send` delivery done and tested; polling (`orca agent list` every 5 s, hook sessions win), session merge and knob tap `orca_next` tested on the unit (taps step through the agents while the pick is current; the first design's 8 s window was too short). Exit test passed on 2026-12-09: with this Claude Code session, a Codex terminal agent (no agentally hooks, seen only through polling) and a Syncthing session, the knob reached Codex and dictated text landed and was submitted in its terminal. Repeated on the review-fixed build (visited-agents rounds) the same day: four taps went here, Codex, Syncthing, here.
+6. **Phase 5: macOS port (one to two weekends).** IOKit transport on hardware, device seize, CGEvent injection, CoreAudio capture, launchd agent, permission prompts, signing. *Exit:* Phases 1 to 4 exit tests pass on a Mac. *Status (2026-12-09):* works on a Mac mini (M1, macOS 27.2.1), tested on the unit: knob, paging, submit, push-to-talk and hands-free dictation (typed and into Orca), wake press kept off the desktop, browser profile, knob tap `orca_next`, lights from Claude Code hooks, Ulanzi Studio opened before and after agentallyd, and moving the receiver between the Mac and Ubuntu with a KVM switch. Not tried on the Mac: the Cancel key on a permission prompt, the knob double tap, more than two agents. Seizing the receiver needed no Input Monitoring permission. *2026-12-10:* installed on a MacBook Pro (macOS 26.7.3), all checks pass; there opening interface 2 was refused (0xE00002E2) until the permission was given and agentallyd restarted.
+7. **Phase 6: harden and share.** Codec tests from fixtures, firmware version check with a refusal on unknown versions, sleep and resume handling, packaging, and upstream contributions for anything fixed in borrowed code. *Status (2026-12-09):* fixture tests decode every captured frame; LED writes refused on key-unit firmware other than 4.6.3 (`device.untested_firmware` overrides); clippy clean; CI workflow (tests, clippy `-D warnings`) ready for the public repo. Sleep and resume: a 30 s s2idle suspend (`rtcwake -m mem -s 30`) on 2026-12-09 kept the receiver enumerated and the daemon in vendor mode with no disconnect; keys, knob and breathing LEDs worked after waking. A longer sleep test was dropped: the ser9max runs 24x7 and never sleeps. A reboot the same day showed the daemon starting before logind granted access to `/dev/uinput`; it now retries in the background instead of at the next key press. Upstream: the firmware version offset fix was sent to halokey as jiangzhuo/halokey#20. Per-application profiles tested on the unit through `agentally focus` (the GNOME extension waits for a re-login).
 
 ## Risks and open questions
 
@@ -187,8 +187,8 @@ Each phase ends with something that runs. Linux comes first because raw HID acce
 | LED matrix is not host-addressable | Status display limited to effects on four channels | Design the policy around six states that four channels can show; treat richer display as a bonus |
 | Bad write to device memory | Wrong bindings, or worse | Back up the table before every write, read back, roll back on mismatch; never touch firmware frames |
 | macOS permissions and signing | Input Monitoring and Accessibility prompts; unsigned builds are awkward | Ship as a signed app bundle hosting the daemon; document the two prompts (done 2026-12-09: Accessibility and Microphone; a certificate made on the Mac keeps them across updates) |
-| Ulanzi Studio running at the same time | It takes the device's replies and re-pushes its own profile on connect | Detect Studio and stop with a clear message (done 2026-12-09 on macOS: a dialog, then vibekeyd goes on once Studio has quit) |
-| Wayland restrictions | No global focus tracking for per-app profiles | Use uinput for injection; a small GNOME Shell extension reports the focused app to vibekeyd (done 2026-12-09), `vibekey focus` for other desktops |
+| Ulanzi Studio running at the same time | It takes the device's replies and re-pushes its own profile on connect | Detect Studio and stop with a clear message (done 2026-12-09 on macOS: a dialog, then agentallyd goes on once Studio has quit) |
+| Wayland restrictions | No global focus tracking for per-app profiles | Use uinput for injection; a small GNOME Shell extension reports the focused app to agentallyd (done 2026-12-09), `agentally focus` for other desktops |
 | Borrowed code is pre-alpha | Bugs in the foundation | Phase 0 go or no-go; the codec is small enough to rewrite from the notes |
 
 ### Legal note
@@ -200,9 +200,9 @@ Reverse engineering for interoperability with hardware you own is generally perm
 - [x] Does the microphone stream continuously or only while the voice key is held? Continuously; the key does not gate it (`docs/PROTOCOL.md`).
 - [x] Which Work-mode commands does Studio send for each Claude Code event, and can colours be set? Only per-LED effect writes for keys 2, 3 and the knob, chosen by whether any session waits; no colour or state command exists (`docs/PROTOCOL.md`).
 - [x] Do key events arrive on the vendor channel once the heartbeat is running? Yes, as `8b 10 <action> <state> <index>`, and the native reports stop.
-- [ ] Do slot writes survive a power cycle? Still open; vibekeyd reads the table and never writes it, so this matters only for a future on-device remapping feature.
+- [ ] Do slot writes survive a power cycle? Still open; agentallyd reads the table and never writes it, so this matters only for a future on-device remapping feature.
 - [x] Which Orca CLI command focuses a terminal? `orca terminal switch --terminal <handle>`.
-- [ ] Does Orca expose its agent-status stream to outside subscribers, which would replace polling? Not found in the CLI; vibekeyd polls `orca agent list` every 5 s.
+- [ ] Does Orca expose its agent-status stream to outside subscribers, which would replace polling? Not found in the CLI; agentallyd polls `orca agent list` every 5 s.
 
 ## Sources
 

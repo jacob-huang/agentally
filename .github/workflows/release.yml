@@ -33,11 +33,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --workspace --locked
       - run: packaging/macos/build-app.sh
-      - run: tar -czf "vibekey-${GITHUB_REF_NAME#v}-macos-arm64.tar.gz" -C target/macos Vibekey.app
+      - run: tar -czf "agentally-${GITHUB_REF_NAME#v}-macos-arm64.tar.gz" -C target/macos Agentally.app
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: vibekey-*.tar.gz
+          path: agentally-*.tar.gz
           if-no-files-found: error
 
   # Install the package on each macOS version the runners offer: it is signed on
@@ -53,12 +53,12 @@ jobs:
         with:
           name: macos
       - run: |
-          tar -xzf vibekey-*.tar.gz
+          tar -xzf agentally-*.tar.gz
           security list-keychains -d user > before
-          Vibekey.app/Contents/Resources/install-app.sh
+          Agentally.app/Contents/Resources/install-app.sh
           security list-keychains -d user | diff before -
-          codesign --verify --strict ~/Applications/Vibekey.app
-          test "$(~/.local/bin/vibekey --version)" = "vibekey ${GITHUB_REF_NAME#v}"
+          codesign --verify --strict ~/Applications/Agentally.app
+          test "$(~/.local/bin/agentally --version)" = "agentally ${GITHUB_REF_NAME#v}"
 
   publish:
     needs: [linux, macos, macos-install]
@@ -76,6 +76,6 @@ jobs:
       - run: |
           awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
           grep -q . notes.md
-          gh release create "$GITHUB_REF_NAME" out/* --title "vibekey ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+          gh release create "$GITHUB_REF_NAME" out/* --title "agentally ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,12 +1,12 @@
 # LED indicator states
 
-What the AU05's lights mean while `vibekeyd` runs, how the state is chosen,
+What the AU05's lights mean while `agentallyd` runs, how the state is chosen,
 and how the firmware behaves underneath. Protocol details are in
 [PROTOCOL.md §6](PROTOCOL.md#6-lighting-01-0b-88).
 
 Everything below describes the **defaults**. The pattern for each state, the
 hook-event mapping and the timeouts are all configurable in
-`~/.config/vibekey/config.toml` ([CONFIG.md](CONFIG.md)); the priority order
+`~/.config/agentally/config.toml` ([CONFIG.md](CONFIG.md)); the priority order
 and the firmware behaviour are fixed.
 
 ## The lights
@@ -21,7 +21,7 @@ Four single-colour LEDs, all light amber (the colour is fixed):
 | knob | knob ring | general activity |
 
 Each can be off, solid or breathing. Brightness is the unit's own setting
-(7 of 20 on ours); `vibekeyd` changes only the effect and, while an agent is
+(7 of 20 on ours); `agentallyd` changes only the effect and, while an agent is
 active, the work time (see [Firmware behaviour](#firmware-behaviour)).
 
 ## States
@@ -68,9 +68,9 @@ then goes dark, as Active mode normally behaves.
 
 ### From Claude Code hooks
 
-`vibekey hooks install` adds `vibekey hook claude` to these events in
-`~/.claude/settings.json` (`vibekey hooks print` shows the entries,
-`vibekey hooks uninstall` removes them). The hook reads the event's JSON on
+`agentally hooks install` adds `agentally hook claude` to these events in
+`~/.claude/settings.json` (`agentally hooks print` shows the entries,
+`agentally hooks uninstall` removes them). The hook reads the event's JSON on
 stdin, prints nothing, gives up after about 100 ms and always exits 0. The
 daemon maps the event with the `[hooks.claude]` config table; the defaults
 are:
@@ -101,11 +101,11 @@ are:
 
 ### From Codex hooks
 
-`vibekey hooks install codex` adds `vibekey hook codex` to these events in
+`agentally hooks install codex` adds `agentally hook codex` to these events in
 `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`), after any entries
 already there: Codex keys its trust to each hook's place in the list, so
 Orca's hooks stay trusted. Codex skips new hooks until they are trusted:
-type `/hooks` in Codex once and trust the vibekey entries. The daemon maps
+type `/hooks` in Codex once and trust the agentally entries. The daemon maps
 the events with `[hooks.codex]`:
 
 | Hook event | Session state |
@@ -128,12 +128,12 @@ the events with `[hooks.codex]`:
 
 ### From pi
 
-pi has no shell hooks; it loads TypeScript extensions. `vibekey hooks
-install pi` writes `~/.pi/agent/extensions/vibekey.ts` (or under
+pi has no shell hooks; it loads TypeScript extensions. `agentally hooks
+install pi` writes `~/.pi/agent/extensions/agentally.ts` (or under
 `$PI_CODING_AGENT_DIR`), which passes these pi events to
-`vibekey hook pi`, one short process each, and waits for it only when the
+`agentally hook pi`, one short process each, and waits for it only when the
 session shuts down. pi loads it at its next start (`/reload` in a running
-pi). `vibekey hooks uninstall pi` removes it, and only if it is ours. The
+pi). `agentally hooks uninstall pi` removes it, and only if it is ours. The
 daemon maps the events with `[hooks.pi]`:
 
 | pi event | Session state |
@@ -155,16 +155,16 @@ daemon maps the events with `[hooks.pi]`:
 - Tested 2026-12-12 with pi 1.10.0 on ser9max (`pi -p`): a prompt and a
   bash tool run each went idle, working, done, and the session ended with
   pi. Waiting, error and aborted were checked by feeding the events to
-  `vibekey hook pi`.
+  `agentally hook pi`.
 - Each session is keyed by `claude` + the hook's `session_id`; the hook's
-  `cwd` is kept for `vibekey sessions`.
+  `cwd` is kept for `agentally sessions`.
 
 ### By hand
 
-    vibekey session waiting            # also: error, listening, working, done, idle
-    vibekey session end                # remove the session
-    vibekey session working --id foo   # a second session; default id is "manual"
-    vibekey sessions                   # list sessions, most urgent first
+    agentally session waiting            # also: error, listening, working, done, idle
+    agentally session end                # remove the session
+    agentally session working --id foo   # a second session; default id is "manual"
+    agentally sessions                   # list sessions, most urgent first
 
 Other tools can send the same requests on the socket (see the README).
 
@@ -199,7 +199,7 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
 - **Active mode only.** The daemon drives the LEDs only when the unit's
   lighting mode is Active (mode 2, called Work Mode in Studio's help). In Always
   On or Always Off it leaves them alone, logs `lighting mode is N (not Active)`
-  once, and `vibekey status` says "not driven".
+  once, and `agentally status` says "not driven".
 - **Work time.** In Active mode each LED shows its effect for its work time
   after a write to that LED, then goes dark, though the record still reads the
   effect back. Work time 10 lasted a few seconds; 255 keeps the LED lit. The
@@ -213,7 +213,7 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   every 250 ms. The record is re-read once a minute to catch changes made
   elsewhere.
 - **Restore on exit.** On first contact the daemon saves your effects and work
-  times to `$XDG_STATE_HOME/vibekey/original-lights.json` (default
+  times to `$XDG_STATE_HOME/agentally/original-lights.json` (default
   `~/.local/state`) and puts them back when it stops, including when it was
   handed back. If it stopped while the receiver was on another computer, or
   crashed, the next start restores from that file. Our
@@ -222,10 +222,10 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   computer you leave cannot restore anything, so while a daemon drives the
   LEDs it keeps your original effects on the key unit itself, encoded in
   key 1's work time (160 to 240; that LED ignores the field in Active mode).
-  The next vibekeyd reads the marker on connecting and uses those as the
+  The next agentallyd reads the marker on connecting and uses those as the
   settings to restore, whichever computer stops its daemon. Work times are
   not encoded: a computer that never saw the originals restores 10, the
-  unit's own value. A pattern left by a vibekey version without the marker is
+  unit's own value. A pattern left by an agentally version without the marker is
   replaced by our unit's originals. (Tested on the unit 2026-12-09 by killing
   the daemon and deleting its saved file.)
 - **Changed elsewhere.** If the record has no marker after a reconnect and
@@ -237,10 +237,10 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   morning of 2026-12-09 and the evening of 2026-12-10): the unit shows no light at all while it
   acknowledges every write and reads back the right record (mode, brightness,
   work time), so the daemon cannot detect it. Keys, knob and microphone keep
-  working. Run `vibekey fix-lights` first: it tries the software fixes we
+  working. Run `agentally fix-lights` first: it tries the software fixes we
   know one at a time and saves a report. If none works, turn the key unit off
   and on; the daemon lights it again by itself. Cause not known yet. Not the charger (the second time the unit was
-  on battery) and not our light writes (the first time, vibekey had never sent
+  on battery) and not our light writes (the first time, agentally had never sent
   one). A short deep sleep does not cause it either (tested 2026-12-10). In the
   last two cases the receiver had no power for hours first, but repeating that
   (on the cable and on battery, 2026-12-11 and 2026-12-12) did not reproduce it.
@@ -248,9 +248,9 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
 
 ## Checking what the daemon thinks
 
-    vibekey status        # agent state, session count, effect per LED, lighting mode
-    vibekey monitor       # live events, including "agent state → …"
-    journalctl --user -u vibekeyd
+    agentally status        # agent state, session count, effect per LED, lighting mode
+    agentally monitor       # live events, including "agent state → …"
+    journalctl --user -u agentallyd
 
 The journal logs each session change with the hook event behind it and each
 change of the overall state with the pattern written:
@@ -260,13 +260,13 @@ change of the overall state with the pattern written:
     key press: finished turns acknowledged
 
 Patterns are `[key 1, key 2, key 3, knob]` with 0 off, 1 solid, 2 breathing.
-`vibekey status` shows the effects as written, which can lead the device by up
+`agentally status` shows the effects as written, which can lead the device by up
 to half a second.
 
 ## Not done yet
 
 - Seeing error and listening on the unit. Listening is set by voice input
-  (`vibekey/voice-N` sessions) and by `{ hold = …, listening = true }`
+  (`agentally/voice-N` sessions) and by `{ hold = …, listening = true }`
   bindings; a voice failure shows error for 4 seconds.
 - Brightness or breathing speed per state (both are per-LED fields the
   firmware accepts; unused so far).

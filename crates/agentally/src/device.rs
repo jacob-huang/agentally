@@ -1,0 +1,182 @@
+//! `agentally device`: show and change the settings stored on the keypad.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use agentally_api::{DeviceChange, DeviceSettings, LightsMode, Message, Request};
+use clap::ValueEnum;
+
+use crate::{connect, read_msg};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Setting {
+    /// Microphone noise reduction: on or off.
+    NoiseReduction,
+    /// Standby after this long without the host: e.g. 300, 5m (10 s to 1 h).
+    Standby,
+    /// Sleep (offline until a key press) after: e.g. 1h, or never.
+    Sleep,
+    /// Lighting mode: active (agent states), on (all solid) or off.
+    Lights,
+    /// LED brightness 0 to 20, every LED, solid and breathing.
+    Brightness,
+}
+
+pub fn run(path: &PathBuf, set: Option<(Setting, String)>, json: bool) -> Result<(), String> {
+    let change = set.map(|(s, v)| parse(s, &v)).transpose()?;
+    let (sock, mut r) = connect(path, &Request::DeviceSettings { set: change })?;
+    sock.set_read_timeout(Some(Duration::from_secs(45))).ok();
+    match read_msg(&mut r)? {
+        (line, Message::DeviceSettings { .. }) if json => println!("{line}"),
+        (_, Message::DeviceSettings { settings, changed }) => {
+            print(&settings);
+            match change {
+                Some(c) if changed => println!("\nchanged: {}", describe(c)),
+                Some(c) => println!("\nunchanged: the keypad already had {}", describe(c)),
+                None => {}
+            }
+            if let Some(LightsMode::On | LightsMode::Off) =
+                settings.lights_mode.and_then(LightsMode::from_byte)
+            {
+                println!("(agent states show only while the lights are active: agentally device set lights active)");
+            }
+        }
+        (_, Message::Error { message }) => return Err(message),
+        (_, other) => {
+            return Err(format!(
+                "unexpected reply {other:?} (is agentallyd older than this agentally?)"
+            ))
+        }
+    }
+    Ok(())
+}
+
+fn parse(s: Setting, v: &str) -> Result<DeviceChange, String> {
+    let v = v.trim().to_ascii_lowercase();
+    let c = match s {
+        Setting::NoiseReduction => DeviceChange::NoiseReduction(match v.as_str() {
+            "on" | "true" | "1" => true,
+            "off" | "false" | "0" => false,
+            _ => return Err(format!("noise-reduction: on or off, not {v:?}")),
+        }),
+        Setting::Standby => DeviceChange::StandbyDelay(seconds(&v)?),
+        Setting::Sleep => DeviceChange::SleepDelay(match v.as_str() {
+            "never" | "off" => 0,
+            _ => seconds(&v)?,
+        }),
+        Setting::Lights => DeviceChange::LightsMode(match v.as_str() {
+            "active" | "work" => LightsMode::Active,
+            "on" => LightsMode::On,
+            "off" => LightsMode::Off,
+            _ => return Err(format!("lights: active, on or off, not {v:?}")),
+        }),
+        Setting::Brightness => DeviceChange::Brightness(
+            v.parse()
+                .map_err(|_| format!("brightness: a number 0 to 20, not {v:?}"))?,
+        ),
+    };
+    c.check()?;
+    Ok(c)
+}
+
+/// `300`, `300s`, `5m`, `2h`.
+fn seconds(v: &str) -> Result<u32, String> {
+    let (n, unit) = match v.find(|c: char| !c.is_ascii_digit()) {
+        Some(i) => v.split_at(i),
+        None => (v, "s"),
+    };
+    let mult = match unit {
+        "s" => 1,
+        "m" | "min" => 60,
+        "h" => 3600,
+        _ => return Err(format!("{v:?}: a duration such as 300, 5m or 2h")),
+    };
+    n.parse::<u32>()
+        .ok()
+        .and_then(|n| n.checked_mul(mult))
+        .ok_or_else(|| format!("{v:?}: a duration such as 300, 5m or 2h"))
+}
+
+fn duration(s: u32) -> String {
+    match s {
+        0 => "never".into(),
+        s if s % 3600 == 0 => format!("{} h", s / 3600),
+        s if s % 60 == 0 => format!("{} min", s / 60),
+        s => format!("{s} s"),
+    }
+}
+
+fn describe(c: DeviceChange) -> String {
+    match c {
+        DeviceChange::NoiseReduction(on) => {
+            format!("noise reduction {}", if on { "on" } else { "off" })
+        }
+        DeviceChange::StandbyDelay(s) => format!("standby after {}", duration(s)),
+        DeviceChange::SleepDelay(0) => "sleep never".into(),
+        DeviceChange::SleepDelay(s) => format!("sleep after {}", duration(s)),
+        DeviceChange::LightsMode(m) => format!("lights {}", m.name()),
+        DeviceChange::Brightness(b) => format!("brightness {b}"),
+    }
+}
+
+fn print(s: &DeviceSettings) {
+    let unknown = || "no reply".to_string();
+    let row = |label: &str, v: String| println!("{label:<18}{v}");
+    row(
+        "noise reduction",
+        s.noise_reduction
+            .map_or_else(unknown, |on| if on { "on" } else { "off" }.into()),
+    );
+    row(
+        "standby after",
+        s.standby_delay.map_or_else(unknown, duration),
+    );
+    row("sleep after", s.sleep_delay.map_or_else(unknown, duration));
+    row(
+        "lights",
+        s.lights_mode
+            .map_or_else(unknown, |m| match LightsMode::from_byte(m) {
+                Some(LightsMode::Active) => "active (agent states shown)".into(),
+                Some(m) => m.name().into(),
+                None => format!("unknown mode {m}"),
+            }),
+    );
+    let same = |a: [u8; 4]| a.iter().all(|x| *x == a[0]).then_some(a[0]);
+    row(
+        "brightness",
+        match (s.brightness, s.solid_brightness, s.breathing_brightness) {
+            (Some(b), Some(so), Some(br)) if same(so) == Some(b) && same(br) == Some(b) => {
+                format!("{b} of 20")
+            }
+            (Some(b), Some(so), Some(br)) => format!(
+                "{b} of 20 when all on; per LED (key 1, 2, 3, knob) solid {so:?}, breathing {br:?}"
+            ),
+            _ => unknown(),
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_values() {
+        assert_eq!(seconds("300"), Ok(300));
+        assert_eq!(seconds("5m"), Ok(300));
+        assert_eq!(seconds("2h"), Ok(7200));
+        assert!(seconds("5x").is_err());
+        assert_eq!(
+            parse(Setting::Sleep, "never"),
+            Ok(DeviceChange::SleepDelay(0))
+        );
+        assert_eq!(
+            parse(Setting::Lights, "Active"),
+            Ok(DeviceChange::LightsMode(LightsMode::Active))
+        );
+        assert!(parse(Setting::Standby, "2h").is_err());
+        assert!(parse(Setting::Brightness, "21").is_err());
+        assert_eq!(duration(3600), "1 h");
+        assert_eq!(duration(300), "5 min");
+    }
+}

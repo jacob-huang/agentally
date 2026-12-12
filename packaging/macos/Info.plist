@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>io.github.jacob-huang.vibekey</string>
-    <key>CFBundleName</key><string>Vibekey</string>
-    <key>CFBundleDisplayName</key><string>Vibekey</string>
-    <key>CFBundleExecutable</key><string>vibekeyd</string>
+    <key>CFBundleIdentifier</key><string>io.github.jacob-huang.agentally</string>
+    <key>CFBundleName</key><string>Agentally</string>
+    <key>CFBundleDisplayName</key><string>Agentally</string>
+    <key>CFBundleExecutable</key><string>agentallyd</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleShortVersionString</key><string>@VERSION@</string>

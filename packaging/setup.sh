@@ -1,10 +1,10 @@
 #!/bin/sh
-# Set vibekey up for the current user; run as `vibekey setup`. Safe to run
+# Set agentally up for the current user; run as `agentally setup`. Safe to run
 # again: every step replaces or skips what is already there.
-#   vibekey setup [--no-voice] [--no-hooks] [--no-gnome] [--model NAME]
+#   agentally setup [--no-voice] [--no-hooks] [--no-gnome] [--model NAME]
 #
 # 1. start the daemon (and remove copies left by the old script installs); on a
-#    Mac, wait until the user has allowed Vibekey under Accessibility
+#    Mac, wait until the user has allowed Agentally under Accessibility
 # 2. Claude Code and Codex hooks and the pi extension (agent state -> LEDs), where installed
 # 3. GNOME Shell focus extension (per-application profiles), on GNOME
 # 4. local speech-to-text: downloads a whisper model (small.en, ~490 MB)
@@ -27,21 +27,21 @@ case "$model" in *[!A-Za-z0-9._-]*) echo "not a model name: $model" >&2; exit 2 
 here=$(cd "$(dirname "$0")" && pwd)
 mac=0
 [ "$(uname -s)" = Darwin ] && mac=1
-share="$HOME/.local/share/vibekey"
+share="$HOME/.local/share/agentally"
 step() { printf '\n== %s\n' "$1"; }
 
 if [ "$mac" = 1 ]; then
     app=$(cd "$here/../.." && pwd)
-    vibekey="$app/Contents/MacOS/vibekey"
+    agentally="$app/Contents/MacOS/agentally"
     domain="gui/$(id -u)"
-    label=io.github.jacob-huang.vibekey-whisper
+    label=io.github.jacob-huang.agentally-whisper
     agent="$HOME/Library/LaunchAgents/$label.plist"
     [ -n "$model" ] || model=$(sed -n 's#.*/ggml-\(.*\)\.bin</string>.*#\1#p' "$agent" 2>/dev/null | head -1)
 else
-    vibekey=/usr/bin/vibekey
+    agentally=/usr/bin/agentally
     units="$HOME/.config/systemd/user"
-    conf="$units/vibekey-whisper.service.d/vibekey.conf"
-    [ -n "$model" ] || model=$(cat "$conf" "$units/vibekey-whisper.service" 2>/dev/null | sed -n 's/^Environment=MODEL=//p' | head -1)
+    conf="$units/agentally-whisper.service.d/agentally.conf"
+    [ -n "$model" ] || model=$(cat "$conf" "$units/agentally-whisper.service" "$units/vibekey-whisper.service.d/vibekey.conf" 2>/dev/null | sed -n 's/^Environment=MODEL=//p' | head -1)
 
     step "daemon"
     # The old script install put its own copies here; they would win over the
@@ -53,23 +53,34 @@ else
             echo "removed the old $units/$u.service"
         fi
     done
+    # Left by vibekey before 0.3.0 if the package did not carry them over.
+    for u in vibekeyd vibekey-whisper; do
+        if [ -L "$units/default.target.wants/$u.service" ]; then
+            rm -f "$units/default.target.wants/$u.service"
+            echo "removed the old $u.service link"
+        fi
+    done
+    if [ -d "$units/vibekey-whisper.service.d" ]; then
+        rm -rf "$units/vibekey-whisper.service.d"
+        echo "removed the old vibekey-whisper.service.d"
+    fi
     for b in vibekeyd vibekey; do
         [ ! -f "$HOME/.local/bin/$b" ] || { rm -f "$HOME/.local/bin/$b"; echo "removed the old ~/.local/bin/$b"; }
     done
     systemctl --user daemon-reload
     # Per user: the package does not start it for accounts that never ran this.
-    systemctl --user enable -q vibekeyd.service
-    systemctl --user restart vibekeyd.service
+    systemctl --user enable -q agentallyd.service
+    systemctl --user restart agentallyd.service
     echo "running; starts at login"
 fi
 
-# Whether key actions work: vibekeyd answers and reports no missing permission.
-allowed() { st=$("$vibekey" status 2>/dev/null) && ! echo "$st" | grep -q "^key actions"; }
+# Whether key actions work: agentallyd answers and reports no missing permission.
+allowed() { st=$("$agentally" status 2>/dev/null) && ! echo "$st" | grep -q "^key actions"; }
 if [ "$mac" = 1 ]; then
     sleep 2 # the daemon was just started
-    if "$vibekey" status 2>/dev/null | grep -q "^key actions"; then
+    if "$agentally" status 2>/dev/null | grep -q "^key actions"; then
         step "permission"
-        echo "Turn Vibekey on in System Settings > Privacy & Security > Accessibility"
+        echo "Turn Agentally on in System Settings > Privacy & Security > Accessibility"
         echo "(macOS 27: Device Control and Data Access). Setup goes on meanwhile."
         [ ! -t 1 ] || open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" || true
     fi
@@ -77,26 +88,34 @@ fi
 
 if [ "$hooks" = 1 ] && [ -d "$HOME/.claude" ]; then
     step "Claude Code hooks"
-    "$vibekey" hooks install claude
+    "$agentally" hooks install claude
 fi
 
 if [ "$hooks" = 1 ] && [ -d "${CODEX_HOME:-$HOME/.codex}" ]; then
     step "Codex hooks"
-    "$vibekey" hooks install codex
+    "$agentally" hooks install codex
 fi
 
 if [ "$hooks" = 1 ] && [ -d "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}" ]; then
     step "pi extension"
-    "$vibekey" hooks install pi
+    "$agentally" hooks install pi
 fi
 
 if [ "$mac" = 0 ] && [ "$gnome" = 1 ] && command -v gnome-shell >/dev/null; then
     step "GNOME Shell focus extension"
-    uuid=vibekey-focus@vibekey
-    rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
+    uuid=agentally@agentally
+    old=vibekey-focus@vibekey # its name before 0.3.0
+    rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid" \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$old"
     # The system's own tools: a gsettings from Homebrew or Conda writes to a
     # private file that GNOME never reads.
     gsettings() { env -u GSETTINGS_BACKEND /usr/bin/gsettings "$@"; }
+    cur=$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null || true)
+    case "$cur" in
+        *"'$old'"*)
+            gsettings set org.gnome.shell enabled-extensions "$(echo "$cur" | sed "s/, '$old'//; s/'$old', //; s/'$old'//")"
+            echo "removed the old $old from the enabled extensions" ;;
+    esac
     if /usr/bin/gnome-extensions enable "$uuid" 2>/dev/null; then
         echo "enabled"
     else
@@ -122,8 +141,8 @@ if [ "$voice" = 1 ]; then
         mv "$file.part" "$file"
     fi
     if [ "$mac" = 1 ]; then
-        mkdir -p "$HOME/Library/Logs/vibekey" "$HOME/Library/LaunchAgents"
-        sed -e "s#@APP@#$app#" -e "s#@MODEL@#$file#" -e "s#@LOG@#$HOME/Library/Logs/vibekey/whisper.log#" "$here/whisper.plist" > "$agent"
+        mkdir -p "$HOME/Library/Logs/agentally" "$HOME/Library/LaunchAgents"
+        sed -e "s#@APP@#$app#" -e "s#@MODEL@#$file#" -e "s#@LOG@#$HOME/Library/Logs/agentally/whisper.log#" "$here/whisper.plist" > "$agent"
         launchctl bootout "$domain/$label" 2>/dev/null && sleep 2 || true
         launchctl bootstrap "$domain" "$agent"
     else
@@ -134,8 +153,8 @@ if [ "$voice" = 1 ]; then
         mkdir -p "$(dirname "$conf")"
         printf '[Service]\nEnvironment=MODEL=%s\nEnvironment=THREADS=%s\n' "$model" "$threads" > "$conf"
         systemctl --user daemon-reload
-        systemctl --user enable -q vibekey-whisper.service
-        systemctl --user restart vibekey-whisper.service
+        systemctl --user enable -q agentally-whisper.service
+        systemctl --user restart agentally-whisper.service
     fi
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
         curl -s -m 2 -o /dev/null http://127.0.0.1:8178/ && { echo "running on this machine only (127.0.0.1:8178)"; break; }
@@ -144,11 +163,11 @@ if [ "$voice" = 1 ]; then
     [ ! -d "$HOME/.local/src/whisper.cpp" ] || echo "no longer needed, delete if you like: ~/.local/src/whisper.cpp"
 fi
 
-if [ "$mac" = 1 ] && "$vibekey" status 2>/dev/null | grep -q "^key actions"; then
+if [ "$mac" = 1 ] && "$agentally" status 2>/dev/null | grep -q "^key actions"; then
     step "waiting for the permission"
-    echo "Turn Vibekey on under Accessibility; vibekeyd then restarts by itself."
+    echo "Turn Agentally on under Accessibility; agentallyd then restarts by itself."
     n=0
-    while ! allowed && [ "$n" -lt "${VIBEKEY_WAIT_S:-300}" ]; do
+    while ! allowed && [ "$n" -lt "${AGENTALLY_WAIT_S:-300}" ]; do
         sleep 2
         n=$((n + 2))
     done

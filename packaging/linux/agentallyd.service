@@ -1,0 +1,15 @@
+[Unit]
+Description=Ulanzi AU05 Vibe Key daemon
+Documentation=https://github.com/jacob-huang/agentally
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/agentallyd
+Restart=on-failure
+RestartSec=2
+# SIGTERM makes agentallyd hand the keys back to the firmware before exiting.
+KillSignal=SIGTERM
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target

@@ -20,7 +20,7 @@ sleep 3
 fire() { # agent event spoken-name
   python3 -c 'import json,sys,time; print(json.dumps({"wall": round(time.time(),4), "agent": sys.argv[1], "event": sys.argv[2], "state": sys.argv[3]}))' "$1" "$2" "$3" >> "$MARKS"
   say "$3" &
-  printf '{"hook_event_name":"%s","session_id":"vibekey-capture","cwd":"%s"}' "$2" "$PWD" \
+  printf '{"hook_event_name":"%s","session_id":"agentally-capture","cwd":"%s"}' "$2" "$PWD" \
     | "$HOOK" --agent "$1" --event "$2" > /dev/null 2>> "hook-$STAMP.err"
   echo "$(date +%T) $1 $2 -> $3"
   sleep "$DWELL"

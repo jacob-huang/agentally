@@ -1,12 +1,12 @@
 # Comparison with other AU05 projects
 
-As of 2026-12-12, against vibekey 0.2.7. Taken from each project's README and
+As of 2026-12-12, against agentally 0.2.7. Taken from each project's README and
 releases; none of them was installed or run here, so "claims" marks what a
 README says works but we could not check.
 
-## vibekey and HaloKey
+## agentally and HaloKey
 
-| | **vibekey** (0.2.7) | **[HaloKey](https://github.com/jiangzhuo/halokey)** (0.1.5) |
+| | **agentally** (0.2.7) | **[HaloKey](https://github.com/jiangzhuo/halokey)** (0.1.5) |
 |---|---|---|
 | Aim | Agent state and voice input for AI coding | General control centre: remap, radial menu, device settings |
 | Tested on hardware | Linux (GNOME on Wayland), macOS (Apple silicon) | Linux only; its README says the macOS and Windows backends are compile-checked but untested |
@@ -19,12 +19,12 @@ README says works but we could not check.
 | Per-application bindings | Yes, including GNOME on Wayland (Shell extension) and macOS | App switching on X11; on Wayland only for XWayland clients |
 | Radial on-screen menu | No | Yes, with nested menus |
 | Actions | Keys, macros, commands, mouse wheel | Keys, macros, mouse buttons, wheel, pointer movement; shell commands planned |
-| Device settings (noise reduction, standby and sleep delays, LED brightness and mode) | Yes, `vibekey device` (since 0.2.8); no mic switch, which the firmware ignores | Yes, mic switch included |
+| Device settings (noise reduction, standby and sleep delays, LED brightness and mode) | Yes, `agentally device` (since 0.2.8); no mic switch, which the firmware ignores | Yes, mic switch included |
 | Writes the on-device key table | Never; read-only by design | Yes (`set-key`, settings window) |
 | Idle handoff so the unit can sleep | Yes | Yes |
 | Receiver on a KVM switch | Yes: the computer that gets it takes over; the user's LED settings travel with the unit | No |
 | Restores the user's LED settings on exit | Yes | No |
-| Diagnostics | `vibekey check`, `vibekey fix-lights`, protocol notes with evidence per claim | `list`, `status`, `monitor` |
+| Diagnostics | `agentally check`, `agentally fix-lights`, protocol notes with evidence per claim | `list`, `status`, `monitor` |
 | API for other programs | JSON-lines socket with events | None |
 | Updates | Daily check, asks first; downloads through `gh` (fails over SSH on a Mac) | Signed updater every 6 h, tray item and notification |
 | Languages | English | English, Chinese, Japanese |
@@ -43,7 +43,7 @@ README says works but we could not check.
 | [vibekey-driver](https://github.com/jimmibram/vibekey-driver) | Omarchy (Hyprland) | Bar panel drawn as the keypad with a live preview of each assignment |
 | [VIBEKEY](https://github.com/noahnan-max/VIBEKEY-App) | macOS | Notarized builds, radial menu, AI-written configuration |
 
-## What vibekey adds
+## What agentally adds
 
 - **Agents and voice together.** Dictation goes to the agent that waits for
   you, and the knob moves to the next one; no other project links the two.
@@ -55,14 +55,14 @@ README says works but we could not check.
   settings restored on exit.
 - **Evidence.** Protocol notes with the test behind each claim; the stuck-lights
   investigation and `fix-lights`.
-- **Install and check.** One installer, per-user setup, and `vibekey check`
+- **Install and check.** One installer, per-user setup, and `agentally check`
   across services, keypad, key actions and voice.
 
-## What vibekey lacks, in suggested order
+## What agentally lacks, in suggested order
 
-1. ~~Device settings~~: done in `vibekey device`.
-2. **Hooks for more agents:** Codex and pi done (`vibekey hooks install
-   codex`, `vibekey hooks install pi`); Gemini CLI, Cursor and Copilot CLI
+1. ~~Device settings~~: done in `agentally device`.
+2. **Hooks for more agents:** Codex and pi done (`agentally hooks install
+   codex`, `agentally hooks install pi`); Gemini CLI, Cursor and Copilot CLI
    still only through Orca.
 3. **Layers.**
 4. **A GUI:** the GNOME top-bar indicator (state, battery, agents, click to

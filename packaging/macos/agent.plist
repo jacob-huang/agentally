@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key><string>io.github.jacob-huang.vibekey</string>
+    <key>Label</key><string>io.github.jacob-huang.agentally</string>
     <key>ProgramArguments</key>
-    <array><string>@APP@/Contents/MacOS/vibekeyd</string></array>
-    <key>AssociatedBundleIdentifiers</key><string>io.github.jacob-huang.vibekey</string>
+    <array><string>@APP@/Contents/MacOS/agentallyd</string></array>
+    <key>AssociatedBundleIdentifiers</key><string>io.github.jacob-huang.agentally</string>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key>
     <dict><key>SuccessfulExit</key><false/></dict>

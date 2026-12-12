@@ -1,0 +1,506 @@
+//! Agent session registry: one record per (source, id), reduced to the most
+//! urgent state for the lights. Pure logic; the caller supplies the clock.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use agentally_api::{AgentState, OrcaTerminal, SessionInfo};
+
+#[derive(Debug, Clone)]
+pub struct Timeouts {
+    /// `working` with no update for this long is treated as `idle` (agent
+    /// crashed or was killed without a Stop hook).
+    pub working_stale: Duration,
+    /// `done` decays to `idle` after this long even if never acknowledged.
+    pub done_decay: Duration,
+    /// Sessions with no update for this long are forgotten.
+    pub forget: Duration,
+    /// An agent picked with `next_target` stays the Orca target this long.
+    pub select: Duration,
+}
+
+/// An agent picked by `next_target`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    pub terminal: OrcaTerminal,
+    pub label: String,
+    pub state: AgentState,
+    /// Position in the list, from 1, and its length.
+    pub index: usize,
+    pub of: usize,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Timeouts {
+            working_stale: Duration::from_secs(30 * 60),
+            done_decay: Duration::from_secs(10 * 60),
+            forget: Duration::from_secs(12 * 60 * 60),
+            select: Duration::from_secs(5 * 60),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Session {
+    state: AgentState,
+    cwd: Option<String>,
+    orca: Option<OrcaTerminal>,
+    /// Last state report: ranks sessions and times decay.
+    updated: Instant,
+    /// Last sign of life (a report, or the agent still listed by Orca):
+    /// times `forget` only.
+    alive: Instant,
+}
+
+#[derive(Debug, Default)]
+pub struct Registry {
+    sessions: HashMap<(String, String), Session>,
+    timeouts: Timeouts,
+    /// Terminal handle picked with `next_target`, and when.
+    selected: Option<(String, Instant)>,
+    /// The most urgent terminal at that pick; a different one on top at the
+    /// next tap has turned up since.
+    top_at_pick: Option<String>,
+    /// Terminals already shown in this round of taps; the list reorders as
+    /// agents work, so stepping by position could skip one forever.
+    visited: Vec<String>,
+}
+
+impl Registry {
+    pub fn new(timeouts: Timeouts) -> Registry {
+        Registry {
+            sessions: HashMap::new(),
+            timeouts,
+            selected: None,
+            top_at_pick: None,
+            visited: Vec::new(),
+        }
+    }
+
+    /// Returns the previous state (`None` for a new session).
+    pub fn set_timeouts(&mut self, t: Timeouts) {
+        self.timeouts = t;
+    }
+
+    pub fn update(
+        &mut self,
+        source: &str,
+        id: &str,
+        state: AgentState,
+        cwd: Option<String>,
+        now: Instant,
+    ) -> Option<AgentState> {
+        let prev = self
+            .sessions
+            .get(&(source.to_owned(), id.to_owned()))
+            .map(|s| s.state);
+        let entry = self
+            .sessions
+            .entry((source.to_owned(), id.to_owned()))
+            .or_insert(Session {
+                state,
+                cwd: None,
+                orca: None,
+                updated: now,
+                alive: now,
+            });
+        entry.state = state;
+        entry.updated = now;
+        entry.alive = entry.alive.max(now);
+        if cwd.is_some() {
+            entry.cwd = cwd;
+        }
+        prev
+    }
+
+    /// Remember the Orca terminal a session runs in.
+    pub fn set_orca(&mut self, source: &str, id: &str, orca: OrcaTerminal) {
+        if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
+            s.orca = Some(orca);
+        }
+    }
+
+    /// Keep a session from being forgotten, without changing its state or
+    /// its rank.
+    pub fn touch(&mut self, source: &str, id: &str, now: Instant) {
+        if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
+            s.alive = now;
+        }
+    }
+
+    /// Ids of the sessions from one source.
+    pub fn ids(&self, source: &str) -> Vec<String> {
+        self.sessions
+            .keys()
+            .filter(|(s, _)| s == source)
+            .map(|(_, id)| id.clone())
+            .collect()
+    }
+
+    /// Orca terminals that a session from another source already reports
+    /// on (hooks win over polling Orca).
+    pub fn handles_except(&self, source: &str) -> HashSet<String> {
+        self.sessions
+            .iter()
+            .filter(|((s, _), _)| s != source)
+            .filter_map(|(_, v)| v.orca.as_ref().map(|o| o.handle.clone()))
+            .collect()
+    }
+
+    /// An Orca CLI path some hook reported.
+    pub fn orca_cli(&self) -> Option<String> {
+        self.sessions
+            .values()
+            .find_map(|s| s.orca.as_ref()?.cli.clone())
+    }
+
+    /// Where Orca voice delivery goes: the agent picked with `next_target`
+    /// within `select`, else among sessions in an Orca terminal one that
+    /// waits for the user (waiting, error), else the most recently updated.
+    pub fn orca_target(&self, now: Instant) -> Option<OrcaTerminal> {
+        if let Some((h, at)) = &self.selected {
+            if now.duration_since(*at) < self.timeouts.select {
+                if let Some(t) = self
+                    .sessions
+                    .values()
+                    .find_map(|s| s.orca.as_ref().filter(|o| &o.handle == h))
+                {
+                    return Some(t.clone());
+                }
+            }
+        }
+        self.sessions
+            .values()
+            .filter(|s| s.orca.is_some())
+            .min_by_key(|s| {
+                let needs_user = matches!(s.state, AgentState::Waiting | AgentState::Error);
+                (!needs_user, std::cmp::Reverse(s.updated))
+            })
+            .and_then(|s| s.orca.clone())
+    }
+
+    /// Agents in Orca terminals, most urgent first (then most recent), one
+    /// per terminal.
+    fn targets(&self) -> Vec<(&Session, String)> {
+        let mut v: Vec<(&(String, String), &Session, String)> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.orca.is_some())
+            .map(|(key, s)| {
+                let (source, id) = key;
+                let label = s
+                    .cwd
+                    .as_deref()
+                    .and_then(|c| c.trim_end_matches('/').rsplit('/').next())
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        format!("{source}/{}", id.chars().take(8).collect::<String>())
+                    });
+                (key, s, label)
+            })
+            .collect();
+        // Ties go to hook sessions (not polled from Orca), then by id, so the
+        // order is stable.
+        v.sort_by_key(|(k, s, _)| {
+            (
+                s.state,
+                std::cmp::Reverse(s.updated),
+                k.0 == "orca",
+                k.1.clone(),
+            )
+        });
+        let mut seen = HashSet::new();
+        v.retain(|(_, s, _)| seen.insert(s.orca.as_ref().unwrap().handle.clone()));
+        v.into_iter().map(|(_, s, l)| (s, l)).collect()
+    }
+
+    /// `orca_next`: the most urgent agent; while the last pick is current
+    /// (`select`), the one after it, unless a more urgent agent has turned
+    /// up since. The pick becomes the Orca dictation target.
+    pub fn next_target(&mut self, now: Instant) -> Option<Target> {
+        let list = self.targets();
+        let current = match &self.selected {
+            Some((h, at)) if now.duration_since(*at) < self.timeouts.select => list
+                .iter()
+                .position(|(s, _)| &s.orca.as_ref().unwrap().handle == h),
+            _ => None,
+        };
+        let handle = |i: usize| list[i].0.orca.as_ref().unwrap().handle.clone();
+        let new_top = list.first().map(|_| handle(0)) != self.top_at_pick;
+        let mut new_round = false;
+        let i = match current {
+            // Something new needs you more than the agent you are on.
+            Some(p) if p > 0 && new_top && list[0].0.state < list[p].0.state => {
+                new_round = true;
+                0
+            }
+            // The most urgent agent not yet shown this round; once all have
+            // been, start a new round (skipping the one in front).
+            Some(p) => match (0..list.len()).find(|&i| !self.visited.contains(&handle(i))) {
+                Some(i) => i,
+                None => {
+                    new_round = true;
+                    usize::from(p == 0 && list.len() > 1)
+                }
+            },
+            None => {
+                new_round = true;
+                0
+            }
+        };
+        let (s, label) = list.get(i)?;
+        let t = Target {
+            terminal: s.orca.clone().unwrap(),
+            label: label.clone(),
+            state: s.state,
+            index: i + 1,
+            of: list.len(),
+        };
+        let top = handle(0);
+        if new_round {
+            self.visited.clear();
+        }
+        self.top_at_pick = Some(top);
+        self.visited.push(t.terminal.handle.clone());
+        self.selected = Some((t.terminal.handle.clone(), now));
+        Some(t)
+    }
+
+    pub fn end(&mut self, source: &str, id: &str) -> bool {
+        self.sessions
+            .remove(&(source.to_owned(), id.to_owned()))
+            .is_some()
+    }
+
+    /// Apply timeouts. Returns true if anything changed.
+    pub fn expire(&mut self, now: Instant) -> bool {
+        let t = self.timeouts.clone();
+        let before = self.sessions.len();
+        self.sessions
+            .retain(|_, s| now.duration_since(s.alive) < t.forget);
+        let mut changed = self.sessions.len() != before;
+        for s in self.sessions.values_mut() {
+            let decay = match s.state {
+                // Working counts as alive while reports (or Orca's listing)
+                // keep coming; a finished turn fades from when it finished.
+                AgentState::Working => now.duration_since(s.alive) >= t.working_stale,
+                AgentState::Done => now.duration_since(s.updated) >= t.done_decay,
+                _ => false,
+            };
+            if decay {
+                s.state = AgentState::Idle;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The user touched the device: finished turns count as seen.
+    pub fn acknowledge(&mut self) -> bool {
+        let mut changed = false;
+        for s in self.sessions.values_mut() {
+            if s.state == AgentState::Done {
+                s.state = AgentState::Idle;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Most urgent state across sessions; `Idle` when there are none.
+    pub fn aggregate(&self) -> AgentState {
+        self.sessions
+            .values()
+            .map(|s| s.state)
+            .min()
+            .unwrap_or(AgentState::Idle)
+    }
+
+    pub fn len(&self) -> usize {
+        self.sessions.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sessions.is_empty()
+    }
+
+    pub fn list(&self, now: Instant) -> Vec<SessionInfo> {
+        let mut v: Vec<SessionInfo> = self
+            .sessions
+            .iter()
+            .map(|((source, id), s)| SessionInfo {
+                source: source.clone(),
+                id: id.clone(),
+                state: s.state,
+                cwd: s.cwd.clone(),
+                orca: s.orca.as_ref().map(|o| o.handle.clone()),
+                updated_ms_ago: now.duration_since(s.updated).as_millis() as u64,
+            })
+            .collect();
+        v.sort_by(|a, b| {
+            a.state
+                .cmp(&b.state)
+                .then(a.updated_ms_ago.cmp(&b.updated_ms_ago))
+        });
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use AgentState::*;
+
+    #[test]
+    fn orca_target_prefers_waiting_then_recent() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let term = |h: &str| OrcaTerminal {
+            handle: h.into(),
+            cli: None,
+        };
+        let mut r = Registry::default();
+        assert_eq!(r.orca_target(s(9)), None);
+        r.update("claude", "a", Done, None, s(1));
+        r.set_orca("claude", "a", term("ta"));
+        r.update("claude", "b", Working, None, s(2));
+        r.set_orca("claude", "b", term("tb"));
+        r.update("claude", "c", Waiting, None, s(3));
+        // Most recent without an Orca terminal is never chosen.
+        assert_eq!(r.orca_target(s(9)).unwrap().handle, "tb");
+        r.set_orca("claude", "c", term("tc"));
+        r.update("claude", "b", Working, None, s(4));
+        assert_eq!(r.orca_target(s(9)).unwrap().handle, "tc");
+        r.update("claude", "c", Working, None, s(3));
+        assert_eq!(r.orca_target(s(9)).unwrap().handle, "tb");
+    }
+
+    #[test]
+    fn next_target_cycles_most_urgent_first_and_sets_dictation() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let term = |h: &str| OrcaTerminal {
+            handle: h.into(),
+            cli: None,
+        };
+        let mut r = Registry::default();
+        assert_eq!(r.next_target(s(0)), None);
+        r.update("claude", "a", Done, Some("/p/alpha".into()), s(1));
+        r.set_orca("claude", "a", term("ta"));
+        r.update("orca", "b", Waiting, Some("/p/beta/".into()), s(2));
+        r.set_orca("orca", "b", term("tb"));
+        r.update("claude", "c", Working, None, s(3));
+        r.set_orca("claude", "c", term("tc"));
+        // Same terminal reported twice counts once.
+        r.update("orca", "dup", Done, None, s(1));
+        r.set_orca("orca", "dup", term("ta"));
+        r.update("claude", "x", Waiting, None, s(4)); // no terminal: never picked
+
+        let pick = |r: &mut Registry, n| {
+            r.next_target(s(n))
+                .map(|t| (t.terminal.handle, t.label, t.index, t.of))
+        };
+        assert_eq!(pick(&mut r, 100), Some(("tb".into(), "beta".into(), 1, 3)));
+        // Taps far apart (reading the popup in between) still step on.
+        assert_eq!(
+            pick(&mut r, 130),
+            Some(("tc".into(), "claude/c".into(), 2, 3))
+        );
+        assert_eq!(pick(&mut r, 190), Some(("ta".into(), "alpha".into(), 3, 3)));
+        // Dictation follows the pick even though b is waiting.
+        assert_eq!(r.orca_target(s(191)).unwrap().handle, "ta");
+        assert_eq!(pick(&mut r, 200), Some(("tb".into(), "beta".into(), 1, 3)));
+        assert_eq!(pick(&mut r, 210).unwrap().0, "tc");
+        // A more urgent agent turns up: the next tap goes there first.
+        r.update("claude", "a", Waiting, Some("/p/alpha".into()), s(215));
+        assert_eq!(pick(&mut r, 220).unwrap().0, "ta");
+        // Reordering between taps (an agent runs a tool) does not skip anyone.
+        r.update("claude", "c", Working, None, s(221)); // c is now the newest working agent
+        assert_eq!(pick(&mut r, 222).unwrap().0, "tb");
+        r.update("orca", "b", Waiting, Some("/p/beta/".into()), s(223)); // b moves up again
+        assert_eq!(pick(&mut r, 224).unwrap().0, "tc");
+        // After `select` without a tap, start over at the most urgent.
+        r.set_timeouts(Timeouts {
+            select: Duration::from_secs(60),
+            ..Timeouts::default()
+        });
+        assert_eq!(pick(&mut r, 300).unwrap().0, "tb"); // b waiting, newest
+        r.update("orca", "b", Done, Some("/p/beta/".into()), s(301));
+        // The pick stays the dictation target while current, even once done...
+        assert_eq!(r.orca_target(s(359)).unwrap().handle, "tb");
+        // ...and after `select` the usual rule (waiting first) applies again.
+        assert_eq!(r.orca_target(s(361)).unwrap().handle, "ta");
+    }
+
+    #[test]
+    fn keep_alive_does_not_change_rank_or_fade() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let term = |h: &str| OrcaTerminal {
+            handle: h.into(),
+            cli: None,
+        };
+        let mut r = Registry::default();
+        r.update("claude", "hook", Done, None, s(10));
+        r.set_orca("claude", "hook", term("ta"));
+        r.update("orca", "polled", Done, None, s(1));
+        r.set_orca("orca", "polled", term("tb"));
+        // Polled every few seconds afterwards: still ranks by its report.
+        r.touch("orca", "polled", s(20));
+        assert_eq!(r.orca_target(s(21)).unwrap().handle, "ta");
+        // Listed by Orca for 13 h: not forgotten.
+        for h in 1..=13 {
+            r.touch("orca", "polled", s(h * 3600));
+        }
+        r.expire(s(13 * 3600 + 1));
+        assert!(r.ids("orca").contains(&"polled".to_owned()));
+        assert!(
+            r.ids("claude").is_empty(),
+            "the silent hook session is forgotten"
+        );
+        // Done still fades from when it finished.
+        assert_eq!(r.list(s(13 * 3600 + 1))[0].state, Idle);
+        // Working stays working while listed.
+        r.update("orca", "w", Working, None, s(0));
+        r.touch("orca", "w", s(3000));
+        r.expire(s(3001));
+        assert_eq!(
+            r.list(s(3001)).iter().find(|x| x.id == "w").unwrap().state,
+            Working
+        );
+    }
+
+    #[test]
+    fn most_urgent_session_wins() {
+        let t0 = Instant::now();
+        let mut r = Registry::default();
+        assert_eq!(r.aggregate(), Idle);
+        r.update("claude", "a", Working, Some("/x".into()), t0);
+        r.update("claude", "b", Done, None, t0);
+        assert_eq!(r.aggregate(), Working);
+        r.update("claude", "b", Waiting, None, t0);
+        assert_eq!(r.aggregate(), Waiting);
+        assert!(r.end("claude", "b"));
+        assert_eq!(r.aggregate(), Working);
+        assert_eq!(r.list(t0)[0].cwd.as_deref(), Some("/x"));
+    }
+
+    #[test]
+    fn timeouts_and_acknowledge() {
+        let t0 = Instant::now();
+        let mut r = Registry::default();
+        r.update("claude", "a", Working, None, t0);
+        r.update("claude", "b", Done, None, t0);
+        r.update("claude", "c", Waiting, None, t0);
+        assert!(r.acknowledge());
+        assert_eq!(r.list(t0).iter().find(|s| s.id == "b").unwrap().state, Idle);
+        // Waiting never decays: the user may simply be away.
+        assert!(r.expire(t0 + Duration::from_secs(31 * 60)));
+        assert_eq!(r.list(t0).iter().find(|s| s.id == "a").unwrap().state, Idle);
+        assert_eq!(r.aggregate(), Waiting);
+        r.expire(t0 + Duration::from_secs(13 * 60 * 60));
+        assert!(r.is_empty());
+    }
+}

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Sign the Vibekey.app this script is in, put it in ~/Applications and start
-# it at login. Run by install.sh and `vibekey update`; safe to run again.
+# Sign the Agentally.app this script is in, put it in ~/Applications and start
+# it at login. Run by install.sh and `agentally update`; safe to run again.
 #
 # Signed with a self-signed certificate made on first use and kept in its own
 # keychain (not your login keychain). macOS ties the Accessibility and
@@ -8,15 +8,23 @@
 set -eu
 [ "$(id -u)" -ne 0 ] || { echo "run as your own user, not root" >&2; exit 1; }
 app=$(cd "$(dirname "$0")/../.." && pwd)
-id=io.github.jacob-huang.vibekey
-dest="$HOME/Applications/Vibekey.app"
+id=io.github.jacob-huang.agentally
+dest="$HOME/Applications/Agentally.app"
 [ "$app" != "$dest" ] || { echo "already installed at $dest" >&2; exit 1; }
-logs="$HOME/Library/Logs/vibekey"
+logs="$HOME/Library/Logs/agentally"
 agents="$HOME/Library/LaunchAgents"
 domain="gui/$(id -u)"
 
-sign="$HOME/Library/Application Support/vibekey/signing"
-kc="$sign/vibekey.keychain-db"
+# Before 0.3.0 this was Vibekey.app (io.github.jacob-huang.vibekey). Move its
+# directories, keeping a link at each old path, and the signing keychain.
+for d in "$HOME/Library/Application Support" "$HOME/Library/Logs" "$HOME/.config" "$HOME/.local/state" "$HOME/.local/share"; do
+    if [ -d "$d/vibekey" ] && [ ! -L "$d/vibekey" ] && [ ! -e "$d/agentally" ]; then
+        mv "$d/vibekey" "$d/agentally" && ln -s agentally "$d/vibekey"
+    fi
+done
+sign="$HOME/Library/Application Support/agentally/signing"
+kc="$sign/agentally.keychain-db"
+[ ! -f "$sign/vibekey.keychain-db" ] || [ -e "$kc" ] || mv "$sign/vibekey.keychain-db" "$kc"
 if [ ! -f "$sign/sha1" ]; then
     echo "creating a signing certificate in $sign"
     rm -rf "$sign"
@@ -27,7 +35,7 @@ if [ ! -f "$sign/sha1" ]; then
         tmp=$(mktemp -d)
         trap 'rm -rf "$tmp"' EXIT
         printf '%s\n' '[req]' 'distinguished_name=dn' 'x509_extensions=v3' 'prompt=no' '[dn]' \
-            'CN=Vibekey self-signed' '[v3]' 'basicConstraints=critical,CA:false' \
+            'CN=Agentally self-signed' '[v3]' 'basicConstraints=critical,CA:false' \
             'keyUsage=critical,digitalSignature' 'extendedKeyUsage=critical,codeSigning' > "$tmp/cnf"
         /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key" -out "$tmp/cert" -days 7300 -config "$tmp/cnf" 2>/dev/null
         /usr/bin/openssl pkcs12 -export -inkey "$tmp/key" -in "$tmp/cert" -out "$tmp/id.p12" -passout "file:$sign/password"
@@ -55,7 +63,7 @@ trap search EXIT
 trap 'exit 1' HUP INT TERM
 search "$kc"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.whisper" "$app/Contents/Helpers/whisper-server"
-codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.cli" "$app/Contents/MacOS/vibekey"
+codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.cli" "$app/Contents/MacOS/agentally"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id" "$app"
 codesign --verify --strict "$app"
 search
@@ -72,12 +80,19 @@ stop() {
 }
 stop "$id"
 stop "$id-whisper"
+old=io.github.jacob-huang.vibekey
+stop "$old"
+stop "$old-whisper"
+rm -f "$agents/$old.plist" "$agents/$old-whisper.plist"
+rm -rf "$HOME/Applications/Vibekey.app"
 mkdir -p "$HOME/Applications" "$logs" "$agents" "$HOME/.local/bin"
 rm -rf "$dest.new" && cp -R "$app" "$dest.new"
 rm -rf "$dest" && mv "$dest.new" "$dest"
-sed -e "s#@APP@#$dest#" -e "s#@LOG@#$logs/vibekeyd.log#" "$dest/Contents/Resources/agent.plist" > "$agents/$id.plist"
-ln -sfn "$dest/Contents/MacOS/vibekey" "$HOME/.local/bin/vibekey"
+sed -e "s#@APP@#$dest#" -e "s#@LOG@#$logs/agentallyd.log#" "$dest/Contents/Resources/agent.plist" > "$agents/$id.plist"
+ln -sfn "$dest/Contents/MacOS/agentally" "$HOME/.local/bin/agentally"
+# The command's name before 0.3.0, for hooks and scripts written then.
+[ ! -L "$HOME/.local/bin/vibekey" ] || ln -sfn "$dest/Contents/MacOS/agentally" "$HOME/.local/bin/vibekey"
 launchctl bootstrap "$domain" "$agents/$id.plist"
-# Set up by `vibekey setup`.
+# Set up by `agentally setup`.
 [ ! -f "$agents/$id-whisper.plist" ] || launchctl bootstrap "$domain" "$agents/$id-whisper.plist"
 echo "installed $dest"

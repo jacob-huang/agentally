@@ -1,6 +1,6 @@
 # Third-party notices
 
-`crates/vibekey-proto` and `crates/vibekey-hid` are derived from the
+`crates/agentally-proto` and `crates/agentally-hid` are derived from the
 `halokey-proto` and `halokey-hid` crates of HaloKey
 (https://github.com/jiangzhuo/halokey, commit d43275c), used under the MIT
 licence below. Changes: crates renamed, the `halokey-i18n` dependency removed

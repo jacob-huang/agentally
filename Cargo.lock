@@ -3,6 +3,60 @@
 version = 4
 
 [[package]]
+name = "agentally"
+version = "0.3.0"
+dependencies = [
+ "agentally-api",
+ "agentally-config",
+ "clap",
+ "serde_json",
+]
+
+[[package]]
+name = "agentally-api"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "agentally-config"
+version = "0.3.0"
+dependencies = [
+ "agentally-api",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "agentally-hid"
+version = "0.3.0"
+dependencies = [
+ "agentally-proto",
+ "hidapi",
+]
+
+[[package]]
+name = "agentally-proto"
+version = "0.3.0"
+
+[[package]]
+name = "agentallyd"
+version = "0.3.0"
+dependencies = [
+ "agentally-api",
+ "agentally-config",
+ "agentally-hid",
+ "agentally-proto",
+ "clap",
+ "libc",
+ "serde_json",
+ "signal-hook",
+ "ureq",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -722,60 +776,6 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
-
-[[package]]
-name = "vibekey"
-version = "0.2.11"
-dependencies = [
- "clap",
- "serde_json",
- "vibekey-api",
- "vibekey-config",
-]
-
-[[package]]
-name = "vibekey-api"
-version = "0.2.11"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "vibekey-config"
-version = "0.2.11"
-dependencies = [
- "serde",
- "toml",
- "vibekey-api",
-]
-
-[[package]]
-name = "vibekey-hid"
-version = "0.2.11"
-dependencies = [
- "hidapi",
- "vibekey-proto",
-]
-
-[[package]]
-name = "vibekey-proto"
-version = "0.2.11"
-
-[[package]]
-name = "vibekeyd"
-version = "0.2.11"
-dependencies = [
- "clap",
- "libc",
- "serde_json",
- "signal-hook",
- "ureq",
- "vibekey-api",
- "vibekey-config",
- "vibekey-hid",
- "vibekey-proto",
-]
 
 [[package]]
 name = "wasi"

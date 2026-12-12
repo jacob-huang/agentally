@@ -15,7 +15,7 @@ Ubuntu 26.04, kernel 7.0, Rust 1.93.1.
 ## Host setup done
 
 - `rustc`, `cargo`, `libudev-dev`, `pkg-config`, `evtest` from Ubuntu packages.
-- `/etc/udev/rules.d/70-vibekey.rules`: `uaccess` on the AU05 hidraw nodes, so
+- `/etc/udev/rules.d/70-agentally.rules`: `uaccess` on the AU05 hidraw nodes, so
   no root is needed. The uinput rule from halokey was left out until Phase 3.
 - `hid-tools` (`hid-recorder`) is not packaged for 26.04; `tools/au05cap.py`
   covers what Phase 0 needed.
@@ -65,7 +65,7 @@ usage-page selection, request/reply matching):
 Recommendation: **vendor** the two crates into this repo's workspace (keep the
 MIT notice), drop the `i18n` dependency in favour of plain English errors, and
 add our `fixtures/` as regression tests. Do not adopt `halokey-runtime`,
-`-input` or the Tauri app: `vibekeyd` has a different shape (socket API,
+`-input` or the Tauri app: `agentallyd` has a different shape (socket API,
 session registry, LED policy) and is simpler to write fresh than to bend.
 
 ## Still open after Phase 0
@@ -83,6 +83,6 @@ session registry, LED policy) and is simpler to write fresh than to bend.
 ## Suggested next step
 
 Phase 1, adjusted: a Rust workspace with the vendored crates and a
-`vibekeyd` that runs in vendor mode (heartbeat every 0.8 s, idle handoff with
+`agentallyd` that runs in vendor mode (heartbeat every 0.8 s, idle handoff with
 online `00`), publishes `key` / `knob` / `battery` events on a JSON-lines Unix
-socket, plus `vibekey monitor` and a systemd user unit.
+socket, plus `agentally monitor` and a systemd user unit.

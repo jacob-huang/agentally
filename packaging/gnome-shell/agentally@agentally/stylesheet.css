@@ -1,0 +1,18 @@
+/* Colours of the agent states, close to the keypad's own where it has one. */
+.agentally-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 7px; /* 10 px plus the 2 px border on each side */
+    border: 2px solid transparent;
+    margin: 0 3px;
+}
+.agentally-small { width: 8px; height: 8px; border-radius: 6px; margin: 0 6px 0 0; }
+.agentally-listening { background-color: #c061cb; }
+.agentally-waiting { background-color: #f6a00a; }
+.agentally-error { background-color: #e01b24; }
+.agentally-working { background-color: #3584e4; }
+.agentally-done { background-color: #33d17a; }
+.agentally-idle { background-color: #9a9996; }
+/* Hollow: no receiver, or no daemon. */
+.agentally-noreceiver { border-color: #9a9996; }
+.agentally-offline { border-color: #5e5c64; }

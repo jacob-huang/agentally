@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key><string>io.github.jacob-huang.vibekey-whisper</string>
+    <key>Label</key><string>io.github.jacob-huang.agentally-whisper</string>
     <key>ProgramArguments</key>
     <array>
         <string>@APP@/Contents/Helpers/whisper-server</string>
@@ -11,7 +11,7 @@
         <string>--port</string><string>8178</string>
         <string>--inference-path</string><string>/v1/audio/transcriptions</string>
     </array>
-    <key>AssociatedBundleIdentifiers</key><string>io.github.jacob-huang.vibekey</string>
+    <key>AssociatedBundleIdentifiers</key><string>io.github.jacob-huang.agentally</string>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
     <key>StandardOutPath</key><string>@LOG@</string>

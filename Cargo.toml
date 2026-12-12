@@ -1,19 +1,19 @@
 [workspace]
 resolver = "2"
-members = ["crates/vibekey-proto", "crates/vibekey-hid", "crates/vibekey-api", "crates/vibekey-config", "crates/vibekeyd", "crates/vibekey"]
+members = ["crates/agentally-proto", "crates/agentally-hid", "crates/agentally-api", "crates/agentally-config", "crates/agentallyd", "crates/agentally"]
 
 [workspace.package]
-version = "0.2.11"
+version = "0.3.0"
 edition = "2021"
 publish = false
 license = "MIT"
 rust-version = "1.88"
 
 [workspace.dependencies]
-vibekey-proto = { path = "crates/vibekey-proto" }
-vibekey-hid = { path = "crates/vibekey-hid" }
-vibekey-api = { path = "crates/vibekey-api" }
-vibekey-config = { path = "crates/vibekey-config" }
+agentally-proto = { path = "crates/agentally-proto" }
+agentally-hid = { path = "crates/agentally-hid" }
+agentally-api = { path = "crates/agentally-api" }
+agentally-config = { path = "crates/agentally-config" }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

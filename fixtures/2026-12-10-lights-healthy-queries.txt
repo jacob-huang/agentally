@@ -1,4 +1,4 @@
-# Lights working, after the power cycle of 2026-12-10 21:27; vibekeyd running. Compare with a stuck unit.
+# Lights working, after the power cycle of 2026-12-10 21:27; agentallyd running. Compare with a stuck unit.
 > 06 03 0a 01
 cmd=0x06 flags=0 grp=0x03 op=0x0a acc=0x11 06 03 0a 11 01
 > 01 04 04 01

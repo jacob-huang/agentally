@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build Vibekey.app from this checkout, not yet signed:
-#   packaging/macos/build-app.sh      -> target/macos/Vibekey.app
+# Build Agentally.app from this checkout, not yet signed:
+#   packaging/macos/build-app.sh      -> target/macos/Agentally.app
 # Its Contents/Resources/install-app.sh signs and installs it.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -8,12 +8,12 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
 whisper=$(packaging/build-whisper.sh)
 export MACOSX_DEPLOYMENT_TARGET=13.3
-cargo build --release --locked -p vibekeyd -p vibekey
+cargo build --release --locked -p agentallyd -p agentally
 
-app=target/macos/Vibekey.app
+app=target/macos/Agentally.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
-cp target/release/vibekeyd target/release/vibekey "$app/Contents/MacOS/"
+cp target/release/agentallyd target/release/agentally "$app/Contents/MacOS/"
 cp "$whisper/whisper-server" "$app/Contents/Helpers/"
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 cp LICENSE THIRD_PARTY_NOTICES.md "$whisper/LICENSE.whisper.cpp" packaging/setup.sh packaging/check.sh \

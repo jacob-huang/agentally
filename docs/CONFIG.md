@@ -2,20 +2,20 @@
 
 Everything the unit does is set in one TOML file: what each key, gesture and
 knob turn does, the LED pattern for each agent state, how agent hook events
-map to states, and the timings. vibekey works without the file: the built-in
+map to states, and the timings. agentally works without the file: the built-in
 defaults apply.
 
 | Command | What it does |
 | --- | --- |
-| `vibekey config path` | Where the file lives: `$XDG_CONFIG_HOME/vibekey/config.toml` (default `~/.config/vibekey/`) |
-| `vibekey config init` | Write the commented defaults there to start from (`--force` overwrites, keeping `config.toml.bak`) |
-| `vibekey config check` | Validate your file without touching the daemon |
-| `vibekey config show` | Print the effective config: defaults plus your file |
-| `vibekey config defaults` | Print the commented built-in defaults |
+| `agentally config path` | Where the file lives: `$XDG_CONFIG_HOME/agentally/config.toml` (default `~/.config/agentally/`) |
+| `agentally config init` | Write the commented defaults there to start from (`--force` overwrites, keeping `config.toml.bak`) |
+| `agentally config check` | Validate your file without touching the daemon |
+| `agentally config show` | Print the effective config: defaults plus your file |
+| `agentally config defaults` | Print the commented built-in defaults |
 
 The full reference is the commented default file,
-[`crates/vibekey-config/default.toml`](../crates/vibekey-config/default.toml)
-(`vibekey config defaults`). This page summarises it.
+[`crates/agentally-config/default.toml`](../crates/agentally-config/default.toml)
+(`agentally config defaults`). This page summarises it.
 
 ## How the file is applied
 
@@ -26,44 +26,44 @@ The full reference is the commented default file,
 
   changes that one binding and keeps every other default. A binding is
   replaced whole: setting `{ command = … }` drops a default `{ hold = … }`.
-  If you start from `vibekey config init`, every value is in your file, so
+  If you start from `agentally config init`, every value is in your file, so
   later changes to the built-in defaults will not reach you.
-- **Live reload.** vibekeyd checks the file every second and applies a change
+- **Live reload.** agentallyd checks the file every second and applies a change
   at once: bindings, gestures, LED patterns, hook mapping, session timeouts
   and the idle handoff. Deleting the file goes back to the defaults.
 - **Mistakes never break the device.** An invalid file is reported in
-  `vibekey status` (`config ERROR, previous config in effect: …`) and the
+  `agentally status` (`config ERROR, previous config in effect: …`) and the
   journal, with the location (`bindings.key2.tap: unknown modifier "ctlr"`),
   and the last good config stays in effect. At startup a broken file means
   built-in defaults. Unknown sections or keys are errors, so typos show up.
-- `vibekeyd --config PATH` uses another file. `--idle-handoff SECONDS` on the
+- `agentallyd --config PATH` uses another file. `--idle-handoff SECONDS` on the
   command line overrides `device.idle_handoff_s`.
 
 ## Bindings here, not on the device
 
 The unit also stores a key table of its own: one key or combination (up to
-four keys) per control, typed by the firmware whenever vibekeyd is not
+four keys) per control, typed by the firmware whenever agentallyd is not
 driving the keys. It has no taps, holds or macros; those are host-side, in
-this file (olanzi works the same way). vibekeyd identifies each control by
+this file (olanzi works the same way). agentallyd identifies each control by
 its physical position, never by what the table holds, so your bindings work
 whatever the table says. It reads the table but never writes it:
 
-    vibekey keys              # what each control types without vibekeyd
-    vibekey keys --refresh    # read it again (Ulanzi Studio may change it)
+    agentally keys              # what each control types without agentallyd
+    agentally keys --refresh    # read it again (Ulanzi Studio may change it)
 
 The table still matters in three places:
 
-- **vibekeyd not running:** the table is the fallback.
+- **agentallyd not running:** the table is the fallback.
 - **Idle handoff:** after `device.idle_handoff_s` the keys go back to the
-  firmware so the key unit can sleep. vibekeyd holds the unit's input
+  firmware so the key unit can sleep. agentallyd holds the unit's input
   devices exclusively, so the press that wakes it is not typed on the
-  desktop (on Linux this needs the udev rule; see `vibekey status`: `input devices
+  desktop (on Linux this needs the udev rule; see `agentally status`: `input devices
   held`). If the table gives that control a binding no other control
   shares, the wake press also counts as a gesture: holding the top key
   after an idle period starts dictation. Controls bound alike (the
   `ErrorRollOver` code on several controls) can only wake the unit; press
   again.
-- **Before vibekeyd connects:** a moment at plug-in.
+- **Before agentallyd connects:** a moment at plug-in.
 
 ## Controls and gestures
 
@@ -86,7 +86,7 @@ Timing (`[gestures]`): `hold_ms` (default 500), `double_tap_ms` (300),
   press then is neither a tap nor a hold.
 - Every gesture is published on the socket as
   `{"kind":"gesture","control":"key2","gesture":"tap"}`, bound or not, so other
-  programs can react to the unit (`vibekey monitor` shows them).
+  programs can react to the unit (`agentally monitor` shows them).
 
 ## Actions
 
@@ -98,7 +98,7 @@ Timing (`[gestures]`): `hold_ms` (default 500), `double_tap_ms` (300),
 | `"voice_toggle"` | On `tap` or `double`: hands-free. Record until the next press of the same key |
 | `{ voice = "hold", deliver = "orca" }` | Push-to-talk with its own delivery (`"type"`, `"orca"` or `"command"`) |
 | `{ voice = "toggle", deliver = "type" }` | Hands-free with its own delivery |
-| `"voice_deliver_toggle"` | Switch dictation between typing and Orca until vibekeyd restarts; a desktop notification says which |
+| `"voice_deliver_toggle"` | Switch dictation between typing and Orca until agentallyd restarts; a desktop notification says which |
 | `"orca_next"` | Show the most urgent agent's Orca terminal; pressed again while that pick is current (`orca.select_s`), the next one, unless a more urgent agent has turned up since. The agent shown becomes the Orca dictation target for `orca.select_s`. A notification names it (`project: waiting (1/3)`) |
 | `"voice_submit"` | Submit dictation: finish a running recording and press Return after its text, or press Return after the text still being transcribed, or Enter in the Orca terminal that got a dictation in the last 30 s; otherwise just Return |
 | `"Return"`, `"ctrl+shift+t"` | Press a key or shortcut |
@@ -106,7 +106,7 @@ Timing (`[gestures]`): `hold_ms` (default 500), `double_tap_ms` (300),
 | `{ macro = "name" }` | Run a macro from `[macros]` (below) |
 | `{ macro = ["Ctrl+L", { wait_ms = 300 }, { text = "hi" }] }` | An inline macro |
 | `{ text = "yes\n" }` | Type text (US layout, ASCII; `\n` is Enter) |
-| `{ command = "notify-send hi" }` | Run `sh -c` with `VIBEKEY_CONTROL` and `VIBEKEY_GESTURE` set; output discarded |
+| `{ command = "notify-send hi" }` | Run `sh -c` with `AGENTALLY_CONTROL` and `AGENTALLY_GESTURE` set; output discarded |
 | `{ scroll = 3 }` | Mouse wheel; positive scrolls up |
 | `{ hold = "F13" }` | On `hold` only: keep the shortcut down until the key is released |
 | `{ hold = "F13", listening = true }` | Same, and show the `listening` LEDs meanwhile (push-to-talk) |
@@ -122,7 +122,7 @@ Modifiers: `ctrl`, `shift`, `alt`, `altgr`, `super` (also `meta`, `win`,
 
 On Linux, keys, text and scrolling go to the focused window through a virtual keyboard
 on `/dev/uinput`, which works on Wayland and X11. That needs the uinput line
-of `packaging/linux/70-vibekey.rules`; without it, `vibekey status` shows
+of `packaging/linux/70-agentally.rules`; without it, `agentally status` shows
 `key actions disabled` and commands, `ack` and socket events still work.
 
 On macOS they are posted as system events, which needs the Accessibility
@@ -130,7 +130,7 @@ permission (macOS 27: Device Control and Data Access). `super` (`cmd`) is
 Command and `alt` is Option; shortcuts are not translated, so write `Cmd+C`
 where Linux has `Ctrl+C`.
 
-While vibekeyd runs, the unit's own key table is not used: the keys type
+While agentallyd runs, the unit's own key table is not used: the keys type
 nothing except what is bound here. When the daemon hands the keys back to the
 firmware (idle, or stopped), the firmware's table applies again.
 
@@ -187,14 +187,14 @@ as seen (`sessions.ack_on_any_key`).
 `done`, `idle`: `key1`, `key2`, `key3`, `knob` = `"off"`, `"solid"` or
 `"breathe"`, and `steady` = keep lit LEDs on (true) or let them dim after the
 unit's work time (false). Patterns, priorities and firmware behaviour are in
-[LIGHTS.md](LIGHTS.md). `device.drive_lights = false` stops vibekeyd from
+[LIGHTS.md](LIGHTS.md). `device.drive_lights = false` stops agentallyd from
 touching the LEDs and puts your own settings back.
 
 ## Agent hooks
 
 `[hooks.<agent>]` maps event names to a state, `"end"` (forget the session) or
 `"ignore"`. `"Event:detail"` entries match a subtype first (Claude Code's
-`notification_type`). Unlisted events are ignored. `vibekey hook <agent>`
+`notification_type`). Unlisted events are ignored. `agentally hook <agent>`
 reads the hook's JSON on stdin (`hook_event_name`, `session_id`, `cwd`,
 `notification_type`) and sends it to the daemon, which applies the table, so
 a config change takes effect without reinstalling hooks. For an agent that
@@ -208,7 +208,7 @@ Example for another agent:
     finished = "done"
     exit = "end"
 
-with its hook running `vibekey hook myagent --event finished` and so on.
+with its hook running `agentally hook myagent --event finished` and so on.
 
 ## Voice input
 
@@ -230,15 +230,15 @@ and where the text goes. Setup and troubleshooting are in
 | `voice.timeout_s` | 60 | How long to wait for the service |
 | `voice.deliver` | `"type"` | `"type"` on the virtual keyboard, `"orca"` (send to the agent's Orca terminal, see [VOICE.md](VOICE.md#orca)) or `"command"` |
 | `voice.orca_cli` | `""` | Path of the `orca` CLI for `deliver = "orca"`; empty uses the one the hook reported |
-| `voice.deliver_command` | `""` | With `deliver = "command"`: `sh -c`, text on stdin and in `VIBEKEY_TEXT` |
+| `voice.deliver_command` | `""` | With `deliver = "command"`: `sh -c`, text on stdin and in `AGENTALLY_TEXT` |
 | `voice.trailing_space` | true | Add a space after the text |
 | `voice.submit` | false | Press Return after typing |
-| `[voice.replace]` | empty | Fixes applied to every transcript: `"vibe key d" = "vibekeyd"`. Whole words or phrases, any letter case, longest first. Matches the transcript as written, so copy the wrong words from a real transcript (`journalctl --user -u vibekeyd` does not log text; check what landed) |
+| `[voice.replace]` | empty | Fixes applied to every transcript: `"vibe key d" = "agentallyd"`. Whole words or phrases, any letter case, longest first. Matches the transcript as written, so copy the wrong words from a real transcript (`journalctl --user -u agentallyd` does not log text; check what landed) |
 | `voice.stt.backend` | `"http"` | `"http"` (OpenAI-compatible) or `"command"` |
-| `voice.stt.url` | `http://127.0.0.1:8178/v1/audio/transcriptions` | Endpoint; the default is the local whisper.cpp server that `vibekey setup` starts |
+| `voice.stt.url` | `http://127.0.0.1:8178/v1/audio/transcriptions` | Endpoint; the default is the local whisper.cpp server that `agentally setup` starts |
 | `voice.stt.model` | `"whisper-1"` | Sent as the `model` field |
 | `voice.stt.api_key_env` | `""` | Environment variable holding a bearer token |
-| `voice.stt.command` | `""` | With `backend = "command"`: `sh -c`, WAV path in `VIBEKEY_WAV`, transcript on stdout |
+| `voice.stt.command` | `""` | With `backend = "command"`: `sh -c`, WAV path in `AGENTALLY_WAV`, transcript on stdout |
 
 ## Sessions and device
 
@@ -250,16 +250,16 @@ and where the text goes. Setup and troubleshooting are in
 | `sessions.ack_on_any_key` | true | Any key press marks finished turns as seen |
 | `device.idle_handoff_s` | 300 | Hand the keys back to the firmware after this long without input and with no active agent; 0 = never |
 | `device.drive_lights` | true | Drive the LEDs from agent state |
-| `device.untested_firmware` | false | Write the LEDs, and allow `vibekey device set`, even when the key unit reports firmware other than the tested 4.6.3. Off, the LEDs are left alone there (logged once; `vibekey status` marks the firmware untested); keys and voice work either way |
+| `device.untested_firmware` | false | Write the LEDs, and allow `agentally device set`, even when the key unit reports firmware other than the tested 4.6.3. Off, the LEDs are left alone there (logged once; `agentally status` marks the firmware untested); keys and voice work either way |
 
 ## Orca
 
-vibekeyd reads agent states from Orca
-with `orca agent list`, so agents that do not report through vibekey
-hooks (Codex without `vibekey hooks install codex`, Orca chats) drive the lights too. An agent whose terminal a
+agentallyd reads agent states from Orca
+with `orca agent list`, so agents that do not report through agentally
+hooks (Codex without `agentally hooks install codex`, Orca chats) drive the lights too. An agent whose terminal a
 hook session already reports on is skipped. A turn that finished before
-vibekeyd first saw it is not shown; such a terminal is still reachable
-with `orca_next`. `vibekey sessions` lists polled agents as `orca/…`.
+agentallyd first saw it is not shown; such a terminal is still reachable
+with `orca_next`. `agentally sessions` lists polled agents as `orca/…`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -267,7 +267,7 @@ with `orca_next`. `vibekey sessions` lists polled agents as `orca/…`.
 | `orca.cli` | `""` | Orca CLI path; empty = `voice.orca_cli`, else the path hooks report (`ORCA_CLI_COMMAND`), else `~/.config/orca/linux-orca-cli-shim/orca` (macOS: the one inside `Orca.app`). Never `orca` on PATH: on GNOME that is the Orca screen reader |
 | `orca.select_s` | 300 | How long an agent picked with `orca_next` stays the dictation target |
 
-When Orca is not running the poll fails; vibekeyd logs it once and tries
+When Orca is not running the poll fails; agentallyd logs it once and tries
 again every 30 s.
 
 ## Updates
@@ -275,11 +275,11 @@ again every 30 s.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `updates.check` | true | Look for a new release on GitHub and ask whether to install it |
-| `updates.every_h` | 24 | Hours between looks; the first is a minute after vibekeyd starts |
+| `updates.every_h` | 24 | Hours between looks; the first is a minute after agentallyd starts |
 
 You are asked at most once a day, and not again about a version you skip.
-Nothing is installed without your answer. `vibekey status` shows a waiting
-update, `vibekey update` installs it.
+Nothing is installed without your answer. `agentally status` shows a waiting
+update, `agentally update` installs it.
 
 ## Per-application profiles
 
@@ -303,17 +303,17 @@ A profile changes some bindings while a given application has the focus:
   and a trailing `.desktop` are ignored. Profiles are tried in name order and
   the first match wins. No match: the usual bindings.
 - **Who reports the focus.** On GNOME, the extension in
-  `packaging/gnome-shell/` (enabled by `vibekey setup`,
+  `packaging/gnome-shell/` (enabled by `agentally setup`,
   then log out and back in once). It sends the window class, application id
   and sandboxed app id of the focused window, never its title, to
-  vibekeyd's socket, and re-sends it every minute so a restarted daemon
-  catches up. On other desktops call `vibekey focus <app> [--name <other>]`
-  from a window-manager hook; `vibekey focus` alone means no application.
-  On macOS vibekeyd looks itself, once a second and only if there are
+  agentallyd's socket, and re-sends it every minute so a restarted daemon
+  catches up. On other desktops call `agentally focus <app> [--name <other>]`
+  from a window-manager hook; `agentally focus` alone means no application.
+  On macOS agentallyd looks itself, once a second and only if there are
   profiles; the names are the bundle id (`com.google.Chrome`) and the
   application's name.
-- **Finding the names.** `vibekey status` shows the focused application
-  (`bindings ... (focus: firefox)`), and `vibekey monitor` prints each change.
+- **Finding the names.** `agentally status` shows the focused application
+  (`bindings ... (focus: firefox)`), and `agentally monitor` prints each change.
   The extra names (application id and so on) are matched too; the window
   class is the one shown.
 

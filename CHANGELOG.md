@@ -1,5 +1,30 @@
 # Changes
 
+## 0.3.0
+
+- **New name: Agentally** (was vibekey), so the project no longer uses
+  Ulanzi's product name and says what it is for: your AI coding agents.
+  The commands are `agentally` and `agentallyd`, the package `agentally`,
+  the repository `jacob-huang/agentally`.
+- Updating carries everything over:
+  - The Debian package replaces `vibekey`; each user's enabled services and
+    speech-to-text settings move to `agentallyd.service` and
+    `agentally-whisper.service`.
+  - On first start the config, state and model directories move from
+    `…/vibekey` to `…/agentally`, with a link left at the old path.
+  - `vibekey` stays as a link to `agentally` for a few releases, so hooks
+    and scripts written before keep working. So do the `VIBEKEY_*`
+    variables in your commands and `$VIBEKEY_SOCKET`.
+  - Run `agentally setup` once: it rewrites the Claude Code and Codex hooks
+    in place, replaces the pi extension (`vibekey.ts` becomes
+    `agentally.ts`) and switches the GNOME extension (now
+    `agentally@agentally`; log out and back in once).
+  - Codex asks you to trust the rewritten hooks again under `/hooks`.
+  - macOS: `Agentally.app` replaces `Vibekey.app`, so macOS asks for the
+    Accessibility and Microphone permissions once more.
+- Machines on 0.2.x cannot update themselves to 0.3.0 (they look for the old
+  file names): install it once with the one-line installer.
+
 ## 0.2.11
 
 - GNOME top-bar indicator, in the extension `vibekey setup` already turns

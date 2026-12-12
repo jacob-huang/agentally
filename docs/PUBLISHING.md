@@ -10,7 +10,7 @@ git). Nothing here is legal advice.
 
 ## Already in order
 
-- **halokey attribution.** `crates/vibekey-proto` and `crates/vibekey-hid` are
+- **halokey attribution.** `crates/agentally-proto` and `crates/agentally-hid` are
   derived from halokey (MIT). `THIRD_PARTY_NOTICES.md` carries its copyright and
   licence text, the commit used and what was changed; both crates' `Cargo.toml`
   say `license = "MIT"` and credit jiangzhuo. MIT asks for nothing more. The
@@ -26,7 +26,7 @@ git). Nothing here is legal advice.
 
 The vendor protocol encrypts frames with TEA under one fixed 16-byte key taken
 from Ulanzi's host software. It is the same for every unit. It appears in
-`crates/vibekey-proto/src/tea.rs` (from halokey) and `tools/au05cap.py`, and has
+`crates/agentally-proto/src/tea.rs` (from halokey) and `tools/au05cap.py`, and has
 been in the history since the Phase 0 commit.
 
 Among the ten reference projects, seven carry it in their source: au05ctl,

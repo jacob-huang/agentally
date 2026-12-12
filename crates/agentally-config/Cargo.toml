@@ -1,0 +1,16 @@
+[package]
+name = "agentally-config"
+description = "Config file for agentallyd: bindings, gestures, LED patterns, hook mapping, timings."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+agentally-api.workspace = true
+serde.workspace = true
+toml = "0.8"
+
+[lints]
+workspace = true

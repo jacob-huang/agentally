@@ -44,14 +44,14 @@ jobs:
       # scripts run as root and must not touch root's home.
       - run: |
           sudo dpkg -i "${{ steps.build.outputs.deb }}"
-          /usr/bin/vibekey --version
-          # enabled per user by `vibekey setup`, not for every account
-          ! systemctl --global is-enabled -q vibekeyd.service
-          ! ldd /usr/lib/vibekey/whisper/whisper-server | grep 'not found'
+          /usr/bin/agentally --version
+          # enabled per user by `agentally setup`, not for every account
+          ! systemctl --global is-enabled -q agentallyd.service
+          ! ldd /usr/lib/agentally/whisper/whisper-server | grep 'not found'
           sudo test ! -e /root/.claude
-          sudo dpkg --purge vibekey
-          test ! -e /usr/bin/vibekeyd
+          sudo dpkg --purge agentally
+          test ! -e /usr/bin/agentallyd
       - uses: actions/upload-artifact@v4
         with:
-          name: vibekey-deb
+          name: agentally-deb
           path: ${{ steps.build.outputs.deb }}

@@ -121,14 +121,14 @@ and Linux sees it as Super+E. The table holds one binding per control
 (up to 4 entries); olanzi's tap/double/long gestures, macros, layers and
 profiles are host-side, the table being only the firmware's fallback.
 
-How vibekeyd uses the table (2026-12-09): read once the key unit is online
+How agentallyd uses the table (2026-12-09): read once the key unit is online
 (all six slots, retried with the presence poll), never written. Vendor
 events are routed by index, so the table does not affect bindings. After an
 idle handoff the wake press arrives on interface 2; a report whose content
 matches exactly one control's binding (a combo may take two reports) is
 emitted as that control's press, released by the native all-up report, a
 later vendor release, or after 60 s. Shared codes (four controls on
-`02 01` here) only wake. vibekeyd also EVIOCGRABs interface 2's evdev
+`02 01` here) only wake. agentallyd also EVIOCGRABs interface 2's evdev
 nodes so the desktop never sees these presses. Verified 2026-12-09: after a
 30 s handoff a top-key hold (Super/Cmd+E) was recognised ("wake press is
 Key1") and started push-to-talk, transcribed and delivered; a middle-key
@@ -224,7 +224,7 @@ writing from Linux):
 - The firmware relights an LED only on an **effect write** (mask `04`). A
   work-time write alone (mask `08`) leaves a dimmed LED dark, and after a
   key-unit power cycle every LED stays dark until its effect is written,
-  even though the record already holds it (2026-12-09). vibekeyd rewrites
+  even though the record already holds it (2026-12-09). agentallyd rewrites
   the effect after any work-time change on a lit LED, and rewrites all lit
   LEDs once whenever the key unit comes online or vendor mode resumes.
 - LED 0 (key 1) ignores effect writes from the host while the heartbeat
@@ -253,7 +253,7 @@ writing from Linux):
   four stayed solid. Repeated one step at a time with the user confirming
   each, same result. Control back in Active mode: keys 1 and 2 both set to
   solid and rewritten every 2 s lit key 2 only. Key 1 therefore cannot show a state of its own by any
-  command we know, and vibekeyd leaves it alone. Under Studio with Agent Sync
+  command we know, and agentallyd leaves it alone. Under Studio with Agent Sync
   off, key 1 stayed dark in Active mode, tapped or held, and Studio sent no
   lighting command for the press
   (`fixtures/2026-12-09-studio-key1-mac.jsonl`; frames with serial numbers
@@ -270,11 +270,11 @@ writing from Linux):
   the test plan below); power-cycling fixed it. While stuck, the record read mode 2, knob
   breathing, work time 255, brightness 7: all correct.
 - Work time 255 keeps the LED lit: keys 3 and knob at 255 kept breathing
-  while key 2 at 10 went dark. vibekeyd uses 255 on lit LEDs while an agent
+  while key 2 at 10 went dark. agentallyd uses 255 on lit LEDs while an agent
   is active and the user's own value otherwise, restoring it on exit.
 - With host-online `00` (after our idle handoff) a type write is acknowledged
   but not shown: key 2 set to breathing stayed dark, and the record's solid
-  key 2 was not shown either. Only the knob stayed lit. vibekeyd therefore
+  key 2 was not shown either. Only the knob stayed lit. agentallyd therefore
   never hands back while an agent is active.
 
 LED colour: light amber on all four lights, fixed (observed 2026-12-08; no
@@ -288,7 +288,7 @@ First hypothesis: the lights stay off after the key unit wakes from deep sleep
 by the rounds below; the cause is OPEN.
 
 1. Reproduce. Either overnight as it happened before, or faster with the sleep
-   delay set to a few minutes (restore 3600 afterwards) and vibekeyd stopped,
+   delay set to a few minutes (restore 3600 afterwards) and agentallyd stopped,
    once with the receiver powered and once without. Start with the receiver
    away: on 2026-12-09 the unit was left handed back for 2.6 hours (16:06 to
    18:42) with the receiver connected here, and the lights worked that evening.
@@ -299,10 +299,10 @@ by the rounds below; the cause is OPEN.
 3. Try one recovery at a time and look at the unit after each: lighting mode
    2 → 0 → 2; host-online 0 → 3; another sleep and wake; reboot `01 01 0c 00`
    (known from vibekey-elements, not used by us yet).
-4. vibekeyd sends whatever works by itself when the unit comes back from a
+4. agentallyd sends whatever works by itself when the unit comes back from a
    sleep. Repeat step 1 several times to confirm.
 
-Steps 2 and 3 are `vibekey fix-lights` (0.2.5): snapshot (the baseline's
+Steps 2 and 3 are `agentally fix-lights` (0.2.5): snapshot (the baseline's
 queries), rewrite (every lit LED's effect again), mode cycle (lighting mode 0
 for 1.5 s, then the record's mode and a rewrite), online cycle (host-online
 `00`, 1.5 s, `03`, rewrite), restart (`01 01 0c 00`). All were tried on a
@@ -314,9 +314,9 @@ Results so far (2026-12-10 to 2026-12-12):
 
 | Round | Cable | Receiver | Sleep delay | Outcome |
 | --- | --- | --- | --- | --- |
-| 1 | in, charging | connected, vibekeyd stopped from 21:34 to 22:11 | 180 s | never went offline (checked to 21:53, 9 minutes of it without sending anything; not in standby by `01 01 0d`); lights worked |
+| 1 | in, charging | connected, agentallyd stopped from 21:34 to 22:11 | 180 s | never went offline (checked to 21:53, 9 minutes of it without sending anything; not in standby by `01 01 0d`); lights worked |
 | 2 | out, on battery | unplugged 22:12 to 22:33 | 180 s | slept (offline until a key press, `0b 0b 01`); all lights worked after waking |
-| 3 | in, charging | moved to the Mac mini 22:51 (vibekeyd 0.2.4, handed back after 300 s idle) | 3600 s | 7 hours, watched by camera every 5 minutes: the knob never went dark; at 06:00 bottom, middle and knob lit on command; back on ser9max (vibekeyd 0.2.2) 08:28, all three lit again |
+| 3 | in, charging | moved to the Mac mini 22:51 (agentallyd 0.2.4, handed back after 300 s idle) | 3600 s | 7 hours, watched by camera every 5 minutes: the knob never went dark; at 06:00 bottom, middle and knob lit on command; back on ser9max (agentallyd 0.2.2) 08:28, all three lit again |
 
 So a deep sleep does not cause it by itself, with or without the receiver (one
 round each), and neither does a night with an idle host (round 3).
@@ -366,10 +366,10 @@ History of the 2026-12-10 case, from the ser9max log and the user's account
 (marked U):
 
 - 22:31 the evening before: the KVM switch moved the receiver to a Mac mini,
-  whose vibekeyd 0.2.1 handed control back after 300 s idle.
+  whose agentallyd 0.2.1 handed control back after 300 s idle.
 - 09:01 to 10:05: on ser9max; handed back at 09:06. Whether the lights worked
   in this hour is not known.
-- 10:05: to a MacBook Pro without vibekey; undocked about 10:15 (U), docked
+- 10:05: to a MacBook Pro without agentally; undocked about 10:15 (U), docked
   again about 15:00 (U).
 - 18:48: back on ser9max; the user noticed that all lights were off (U).
 
@@ -402,10 +402,10 @@ History of the 2026-12-10 case, from the ser9max log and the user's account
 | `0x0B` | active state, byte 2 bit 0 | OTHERS (vibekey-elements) |
 | `0xF0` | key unit power-on | OTHERS (vibekey-elements) |
 
-## 9. Settings writes (`vibekey device`, OURS 2026-12-12, fw 4.6.3)
+## 9. Settings writes (`agentally device`, OURS 2026-12-12, fw 4.6.3)
 
-Each was written through `vibekey device set`, read back, and set back.
-None of these writes is acknowledged in a way we rely on; vibekeyd checks
+Each was written through `agentally device set`, read back, and set back.
+None of these writes is acknowledged in a way we rely on; agentallyd checks
 each by reading it back.
 
 | Write | Frame | Result |
@@ -413,7 +413,7 @@ each by reading it back.
 | Sleep delay | `01 01 42 02 <u32le s>` | 3600 → 7200 → 3600 read back; 180 s made the unit sleep in the stuck-lights rounds 1 and 2 |
 | Standby delay | `01 01 2c 02 <u32le s>` | 300 → 600 → 300 read back |
 | Noise reduction | `01 01 90 04 <level> <low u16le> <high u16le>` | level 0 → 1 → 0 read back. On: Studio's parameters 1600 / 1000. Off: the parameters read before are kept. Measured on the USB mic, room noise only: RMS about 7 off, about 1 on (16 dB less), 7 again off |
-| Lighting mode | `01 0b 88 04 01 00 <mode> …` | Active → On (all four solid, key 1 included) → Off (all dark) → Active (vibekeyd relit the agent state) |
+| Lighting mode | `01 0b 88 04 01 00 <mode> …` | Active → On (all four solid, key 1 included) → Off (all dark) → Active (agentallyd relit the agent state) |
 | Brightness | `01 0b 88 04 <02, 20, 40> <led> …` | Overall brightness (mask 2) plus every LED's breathing (0x20) and solid (0x40) brightness. Camera, amber pixels: breathing knob peak 10468 at 7, 12428 at 20, 3395 at 2; solid middle key 945 at 7, 5047 at 20, 0 at 2. So the per-LED values set what Active mode shows |
 
 Not offered:

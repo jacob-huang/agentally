@@ -17,23 +17,23 @@ then presses Return. Outside dictation the middle key is a plain Return.
 While recording and transcribing the middle key, bottom key and knob are
 solid (the `listening` state, [LIGHTS.md](LIGHTS.md); it outranks every other
 state, and the top key's own LED cannot be lit by the host). A failure shows the `error`
-pattern for 4 seconds and the reason in `vibekey status`.
+pattern for 4 seconds and the reason in `agentally status`.
 
 All of this is configurable (`[voice]`, `[voice.stt]` and the `voice` /
 `voice_toggle` actions, see [CONFIG.md](CONFIG.md#voice-input)).
 
 ## Setup
 
-vibekey records and types; a speech-to-text service turns the audio into
+agentally records and types; a speech-to-text service turns the audio into
 text. The default is a local [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
 server, so audio never leaves the machine:
 
-    vibekey setup                       # or: vibekey setup --model base.en
+    agentally setup                       # or: agentally setup --model base.en
 
 The server is part of the package (on macOS it uses the GPU). Setup downloads
-the model to `~/.local/share/vibekey/models/` and starts the user service
-`vibekey-whisper` (on macOS a login agent), which listens on
-`127.0.0.1:8178`. vibekeyd itself needs
+the model to `~/.local/share/agentally/models/` and starts the user service
+`agentally-whisper` (on macOS a login agent), which listens on
+`127.0.0.1:8178`. agentallyd itself needs
 no restart; it talks to whatever answers at `voice.stt.url`.
 
 | Model | Size | 11 s clip on a Ryzen 7 255, 8 threads | Notes |
@@ -42,7 +42,7 @@ no restart; it talks to whatever answers at `voice.stt.url`.
 | `small.en` | 466 MB | 1.8 s with model load, 1.2 s from the running server | Default; about 730 MB resident |
 
 Other models (`medium.en`, `large-v3-turbo`, multilingual ones without `.en`)
-work the same way: `vibekey setup --model large-v3-turbo`, and set
+work the same way: `agentally setup --model large-v3-turbo`, and set
 `voice.language` if you do not speak English.
 
 ### Other services
@@ -55,13 +55,13 @@ elsewhere on the network, or OpenAI:
     [voice.stt]
     url = "https://api.openai.com/v1/audio/transcriptions"
     model = "whisper-1"
-    api_key_env = "OPENAI_API_KEY"      # set in vibekeyd's environment
+    api_key_env = "OPENAI_API_KEY"      # set in agentallyd's environment
 
 Or run a program per recording:
 
     [voice.stt]
     backend = "command"
-    command = "whisper-cli -m ~/.local/share/vibekey/models/ggml-base.en.bin -nt -np -f \"$VIBEKEY_WAV\""
+    command = "whisper-cli -m ~/.local/share/agentally/models/ggml-base.en.bin -nt -np -f \"$AGENTALLY_WAV\""
 
 ## Orca
 
@@ -71,10 +71,10 @@ With `deliver = "orca"` the text goes to an agent's Orca terminal through
     [voice]
     deliver = "orca"
 
-- The vibekey hook runs inside the agent's terminal and reports
-  `ORCA_TERMINAL_HANDLE` and `ORCA_CLI_COMMAND`; `vibekey sessions` shows
+- The agentally hook runs inside the agent's terminal and reports
+  `ORCA_TERMINAL_HANDLE` and `ORCA_CLI_COMMAND`; `agentally sessions` shows
   `[orca term_…]` for such sessions.
-- Agents without the vibekey hook (Codex, other Orca terminals) are found
+- Agents without the agentally hook (Codex, other Orca terminals) are found
   by polling Orca (`[orca] poll_s`, see [CONFIG.md](CONFIG.md#orca)).
 - Target: the agent you last picked with a knob tap (`orca_next`, for
   `orca.select_s`, 5 minutes), else a session that waits for you (`waiting`
@@ -96,26 +96,26 @@ Three levels, the most specific wins:
        hold = { voice = "hold", deliver = "orca" }
        double = { voice = "toggle", deliver = "type" }
 
-2. **Runtime switch** (until vibekeyd restarts): double-tap the knob
+2. **Runtime switch** (until agentallyd restarts): double-tap the knob
    (`voice_deliver_toggle`, flips between typing and Orca with a desktop
    notification), or
 
-       vibekey voice deliver orca       # type, orca, command
-       vibekey voice deliver default    # back to the config
-       vibekey voice deliver            # show the current one
+       agentally voice deliver orca       # type, orca, command
+       agentally voice deliver default    # back to the config
+       agentally voice deliver            # show the current one
 
 3. **Config:** `voice.deliver`.
 
-`vibekey status` shows the current delivery (`voice delivery orca`), and
-`vibekey monitor` prints `voice delivery → …` on each switch.
+`agentally status` shows the current delivery (`voice delivery orca`), and
+`agentally monitor` prints `voice delivery → …` on each switch.
 
 ## How it works
 
-1. **Key down.** If the key has a voice binding, vibekeyd starts
+1. **Key down.** If the key has a voice binding, agentallyd starts
    `pw-record` on the AU05 microphone straight away (found by name in
    `pw-dump`; `voice.source` overrides). The hold is only recognised after
    `gestures.hold_ms` (500 ms), and starting at key-down keeps the first
-   syllable. On macOS vibekeyd records by itself, with the Microphone
+   syllable. On macOS agentallyd records by itself, with the Microphone
    permission; without it macOS delivers silence. If the press turns out to be something else (a tap), the audio is
    thrown away.
 2. **Hold recognised** (or double-tap): the `listening` LEDs come on.
@@ -131,15 +131,15 @@ Three levels, the most specific wins:
    layout cannot type are left out (and counted in the journal).
 
 The microphone is open only while a voice key is down or a recording runs.
-Transcripts are not written to the journal (only their length); `vibekey
+Transcripts are not written to the journal (only their length); `agentally
 monitor` shows them as `voice delivered: …` events.
 
 ## Checking
 
-    vibekey monitor          # voice recording / transcribing / delivered: … / empty / error
-    vibekey status           # "voice input  last attempt failed: …" after a failure
-    journalctl --user -u vibekeyd -f
-    journalctl --user -u vibekey-whisper -f
+    agentally monitor          # voice recording / transcribing / delivered: … / empty / error
+    agentally status           # "voice input  last attempt failed: …" after a failure
+    journalctl --user -u agentallyd -f
+    journalctl --user -u agentally-whisper -f
 
 Journal lines for one dictation:
 
@@ -153,10 +153,10 @@ Test the service alone:
 
 | Symptom | Cause |
 | --- | --- |
-| `error: … Connection refused (is the speech-to-text server running?)` | `systemctl --user status vibekey-whisper` |
+| `error: … Connection refused (is the speech-to-text server running?)` | `systemctl --user status agentally-whisper` |
 | `empty: … below voice.silence_dbfs` | Speaking too far away or the capture level is very low; lower `silence_dbfs` or raise the AU05 capture volume (`wpctl set-volume <id> 1.0`) |
 | `error: no audio captured` | The AU05 source vanished (re-plugged); the next press looks it up again |
-| Nothing typed but `delivered` | Key actions are disabled: see `key actions` in `vibekey status` |
+| Nothing typed but `delivered` | Key actions are disabled: see `key actions` in `agentally status` |
 | Accented letters missing | Typing goes through a US-layout virtual keyboard; use `deliver = "command"` with a clipboard tool |
 
 ## Tested on the unit (2026-12-09, small.en)
@@ -214,4 +214,4 @@ Parakeet is faster but takes no prompt, so product names come out
 differently wrong in every take, too varied for `[voice.replace]`. For
 dictation full of tool and project names small.en with `voice.prompt`
 wins. It would be used through `[voice.stt] backend = "command"` with
-`parakeet-cli -m … -t 8 -np -f "$VIBEKEY_WAV"`.
+`parakeet-cli -m … -t 8 -np -f "$AGENTALLY_WAV"`.
