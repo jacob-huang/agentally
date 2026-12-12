@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.2
 
 - Clearer `--help`: one line per command in the list, the details under
   `agentally <command> --help`, wrapped to the terminal's width (up to
