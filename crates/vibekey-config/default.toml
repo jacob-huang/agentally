@@ -370,3 +370,18 @@ StopFailure = "error"
 # Claude Code fires SubagentStop after Stop for its own background work.
 SubagentStart = "ignore"
 SubagentStop = "ignore"
+
+# Codex CLI (`vibekey hooks install codex`). Codex sends no failed-turn or
+# notification events, so a Codex session never shows error from its hooks.
+[hooks.codex]
+SessionStart = "idle"
+SessionEnd = "end"
+UserPromptSubmit = "working"
+PreToolUse = "working"
+PostToolUse = "working"
+PreCompact = "working"
+PostCompact = "working"
+PermissionRequest = "waiting"
+Stop = "done"
+# You pressed Esc: you are already at the keyboard.
+Interrupt = "idle"

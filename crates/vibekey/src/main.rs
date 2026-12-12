@@ -7,7 +7,7 @@ mod update;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -84,7 +84,8 @@ enum Cmd {
         #[command(subcommand)]
         action: VoiceAction,
     },
-    /// Manage the Claude Code hook entries in ~/.claude/settings.json.
+    /// Manage the hook entries in Claude Code's ~/.claude/settings.json or
+    /// Codex's ~/.codex/hooks.json.
     Hooks {
         #[command(subcommand)]
         action: HooksAction,
@@ -176,11 +177,23 @@ enum VoiceAction {
 #[derive(Subcommand)]
 enum HooksAction {
     /// Print the JSON this tool would add.
-    Print,
+    Print {
+        #[arg(value_enum, default_value = "claude")]
+        agent: hooks::Agent,
+    },
     /// Add (or refresh) the entries; other hooks are kept. Backs up the file.
-    Install,
+    Install {
+        #[arg(value_enum, default_value = "claude")]
+        agent: hooks::Agent,
+    },
+    /// Whether each agent found on this computer has our entries (one line
+    /// each: `<agent> installed|missing|unreadable <file>`).
+    Status,
     /// Remove our entries. Backs up the file.
-    Uninstall,
+    Uninstall {
+        #[arg(value_enum, default_value = "claude")]
+        agent: hooks::Agent,
+    },
 }
 
 fn main() -> ExitCode {
@@ -353,23 +366,47 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         },
         Cmd::Hooks { action } => {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let settings = hooks::settings_path();
             match action {
-                HooksAction::Print => {
+                HooksAction::Print { agent } => {
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&hooks::snippet(&exe)).unwrap()
+                        serde_json::to_string_pretty(&hooks::snippet(agent, &exe)).unwrap()
                     );
                 }
-                HooksAction::Install => {
-                    let (n, backup) = hooks::edit_settings(&settings, |v| hooks::install(v, &exe))?;
+                HooksAction::Install { agent } => {
+                    let settings = agent.settings_path();
+                    let (n, backup) =
+                        hooks::edit_settings(&settings, |v| hooks::install(agent, v, &exe))?;
                     println!("installed {n} hook entries in {}", settings.display());
                     if let Some(b) = backup {
                         println!("backup: {}", b.display());
                     }
+                    if agent == hooks::Agent::Codex {
+                        println!("Codex runs new hooks only once trusted: in Codex, type /hooks and trust the vibekey ones (once).");
+                    }
                 }
-                HooksAction::Uninstall => {
-                    let (n, backup) = hooks::edit_settings(&settings, |v| Ok(hooks::uninstall(v)))?;
+                HooksAction::Status => {
+                    for agent in [hooks::Agent::Claude, hooks::Agent::Codex] {
+                        let path = agent.settings_path();
+                        // The agent's directory: present when it is installed.
+                        if !path.parent().is_some_and(Path::is_dir) {
+                            continue;
+                        }
+                        let state = match std::fs::read_to_string(&path) {
+                            Err(_) => "missing",
+                            Ok(t) => match serde_json::from_str(&t) {
+                                Ok(v) if hooks::installed(agent, &v) => "installed",
+                                Ok(_) => "missing",
+                                Err(_) => "unreadable",
+                            },
+                        };
+                        println!("{} {state} {}", agent.name(), path.display());
+                    }
+                }
+                HooksAction::Uninstall { agent } => {
+                    let settings = agent.settings_path();
+                    let (n, backup) =
+                        hooks::edit_settings(&settings, |v| Ok(hooks::uninstall(agent, v)))?;
                     println!("removed {n} hook entries from {}", settings.display());
                     if let Some(b) = backup {
                         println!("backup: {}", b.display());

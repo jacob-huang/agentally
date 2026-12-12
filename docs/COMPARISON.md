@@ -12,7 +12,7 @@ README says works but we could not check.
 | Tested on hardware | Linux (GNOME on Wayland), macOS (Apple silicon) | Linux only; its README says the macOS and Windows backends are compile-checked but untested |
 | Packages | amd64 `.deb`, Apple-silicon `.app`, one-line installer | amd64 and arm64 `.deb`, macOS `.dmg` (Apple silicon and Intel), Windows NSIS and MSI |
 | Interface | TOML file, reloaded live; CLI | Tauri tray app with a settings window and keymap editor; CLI |
-| Agent state on the LEDs | Claude Code hooks and Orca-polled agents, most urgent state across sessions | None |
+| Agent state on the LEDs | Claude Code and Codex hooks, and Orca-polled agents, most urgent state across sessions | None |
 | Voice input | Local whisper.cpp or any OpenAI-compatible endpoint; push-to-talk or hands-free; typed, pasted, or sent to the agent's Orca terminal | None |
 | Gestures | Tap, double tap, hold; knob turns with and without the knob pressed | Single, double, long press |
 | Layers | No | Yes (MO, TG, TO, OSL) |
@@ -61,8 +61,8 @@ README says works but we could not check.
 ## What vibekey lacks, in suggested order
 
 1. ~~Device settings~~: done in `vibekey device`.
-2. **Hooks for more agents:** Codex, Gemini CLI, Cursor, Copilot CLI directly,
-   not only through Orca.
+2. **Hooks for more agents:** Codex done (`vibekey hooks install codex`);
+   Gemini CLI, Cursor and Copilot CLI still only through Orca.
 3. **Layers.**
 4. **A GUI:** at least a tray or menu-bar item with state, battery and agents.
 5. **Radial menu** (less natural here: the knob already selects agents).

@@ -122,6 +122,25 @@ else
     fi
 fi
 
+echo "agent hooks"
+hs=$("$vibekey" hooks status 2>/dev/null)
+[ -n "$hs" ] || note "no Claude Code or Codex found for this user"
+# Not a pipe: fail() has to count in this shell.
+while read -r agent state file; do
+    [ -n "$agent" ] || continue
+    case "$agent:$state" in
+        *:installed) pass "$agent hooks in $file" ;;
+        # A note, not a failure: setup --no-hooks leaves them out on purpose.
+        *:missing) note "$agent hooks not installed: vibekey hooks install $agent (agents in Orca still show, up to 5 s late)" ;;
+        *) fail "$agent: cannot read $file" ;;
+    esac
+done <<HOOKS
+$hs
+HOOKS
+if echo "$hs" | grep -q '^codex installed'; then
+    note "Codex runs new hooks only once trusted: type /hooks in Codex"
+fi
+
 echo "voice"
 echo "$st" | grep -E "^voice delivery" | sed 's/^/  --    /'
 if voice_set_up; then

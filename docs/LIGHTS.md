@@ -98,6 +98,33 @@ are:
   seconds after Stop for its own background work, in the same session, which
   would undo `done` (seen 2026-12-08: Stop at 22:58:43, SubagentStop at
   22:58:46). Inside a turn the tool events already report working.
+
+### From Codex hooks
+
+`vibekey hooks install codex` adds `vibekey hook codex` to these events in
+`~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`), after any entries
+already there: Codex keys its trust to each hook's place in the list, so
+Orca's hooks stay trusted. Codex skips new hooks until they are trusted:
+type `/hooks` in Codex once and trust the vibekey entries. The daemon maps
+the events with `[hooks.codex]`:
+
+| Hook event | Session state |
+| --- | --- |
+| SessionStart | idle |
+| UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, PostCompact | working |
+| PermissionRequest | waiting |
+| Stop | done |
+| Interrupt (you pressed Esc) | idle |
+| SessionEnd | session removed |
+
+- Codex has no failed-turn or notification event, so a Codex session shows
+  error only through Orca polling, never through its hooks.
+- Subagent events carry the parent's session id and are not registered;
+  nor are the per-model-request events, which fire too often.
+- Tested 2026-12-12 with Codex 0.172 on ser9max: a prompt went idle,
+  working, done and the session ended with Codex; a permission request
+  shows waiting at once. Inside Orca the hook session replaces the polled
+  one, as for Claude Code.
 - Each session is keyed by `claude` + the hook's `session_id`; the hook's
   `cwd` is kept for `vibekey sessions`.
 
@@ -212,5 +239,5 @@ to half a second.
   bindings; a voice failure shows error for 4 seconds.
 - Brightness or breathing speed per state (both are per-LED fields the
   firmware accepts; unused so far).
-- Default hook tables for Codex and other agents (add your own
-  `[hooks.<agent>]`, see CONFIG.md).
+- Default hook tables for agents other than Claude Code and Codex (add
+  your own `[hooks.<agent>]`, see CONFIG.md).

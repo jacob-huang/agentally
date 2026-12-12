@@ -256,7 +256,7 @@ and where the text goes. Setup and troubleshooting are in
 
 vibekeyd reads agent states from Orca
 with `orca agent list`, so agents that do not report through vibekey
-hooks (Codex, Orca chats) drive the lights too. An agent whose terminal a
+hooks (Codex without `vibekey hooks install codex`, Orca chats) drive the lights too. An agent whose terminal a
 hook session already reports on is skipped. A turn that finished before
 vibekeyd first saw it is not shown; such a terminal is still reachable
 with `orca_next`. `vibekey sessions` lists polled agents as `orca/…`.

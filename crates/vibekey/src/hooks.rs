@@ -1,16 +1,25 @@
-//! Claude Code integration: installing the hook entries into
-//! `~/.claude/settings.json`. What each event means is the daemon's
-//! `[hooks.claude]` config table.
+//! Agent integration: installing our hook entries into Claude Code's
+//! `~/.claude/settings.json` and Codex's `~/.codex/hooks.json`. Both use the
+//! same layout (`hooks.<Event>` = list of groups, each with `hooks` handlers).
+//! What each event means is the daemon's `[hooks.<agent>]` config table.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-/// Hook events we register. Every name here appears in real Claude Code
-/// settings files written by other tools (Orca, Ulanzi Studio) on this
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Agent {
+    /// Claude Code: ~/.claude/settings.json.
+    Claude,
+    /// Codex CLI: $CODEX_HOME/hooks.json, default ~/.codex/hooks.json.
+    Codex,
+}
+
+/// Claude Code events we register. Every name here appears in real Claude
+/// Code settings files written by other tools (Orca, Ulanzi Studio) on this
 /// version, so the settings validator accepts them.
-pub const EVENTS: [&str; 16] = [
+pub const CLAUDE_EVENTS: [&str; 16] = [
     "SessionStart",
     "SessionEnd",
     "UserPromptSubmit",
@@ -29,90 +38,164 @@ pub const EVENTS: [&str; 16] = [
     "ElicitationResult",
 ];
 
-/// Tool events take a matcher; `*` matches every tool.
-const TOOL_EVENTS: [&str; 4] = [
+/// Codex events we register (Codex hooks documentation, 2026-12; Codex
+/// 0.172). Left out: the subagent events, which carry the parent's session
+/// id, and the per-model-request events, which fire too often to be worth a
+/// process each.
+pub const CODEX_EVENTS: [&str; 10] = [
+    "SessionStart",
+    "SessionEnd",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "PermissionRequest",
+    "PreCompact",
+    "PostCompact",
+    "Stop",
+    "Interrupt",
+];
+
+/// Claude Code tool events take a matcher; `*` matches every tool. Codex
+/// matches everything when the matcher is left out.
+const CLAUDE_TOOL_EVENTS: [&str; 4] = [
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
     "PermissionRequest",
 ];
 
-pub fn settings_path() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join(".claude").join("settings.json")
-}
+impl Agent {
+    pub fn name(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+        }
+    }
 
-fn hook_command(exe: &Path) -> String {
-    format!(
-        "'{}' hook claude",
-        exe.display().to_string().replace('\'', r"'\''")
-    )
-}
+    pub fn events(self) -> &'static [&'static str] {
+        match self {
+            Agent::Claude => &CLAUDE_EVENTS,
+            Agent::Codex => &CODEX_EVENTS,
+        }
+    }
 
-fn is_ours(entry: &Value) -> bool {
-    entry
-        .get("hooks")
-        .and_then(Value::as_array)
-        .is_some_and(|hs| {
-            hs.iter().any(|h| {
-                h.get("command")
-                    .and_then(Value::as_str)
-                    .is_some_and(|c| c.ends_with(" hook claude") && c.contains("vibekey"))
+    pub fn settings_path(self) -> PathBuf {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        match self {
+            Agent::Claude => home.join(".claude").join("settings.json"),
+            Agent::Codex => std::env::var_os("CODEX_HOME")
+                .filter(|h| !h.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".codex"))
+                .join("hooks.json"),
+        }
+    }
+
+    /// Seconds. Codex allows at most 3 for SessionEnd and Interrupt; the
+    /// hook returns within about 100 ms anyway.
+    fn timeout(self) -> u64 {
+        match self {
+            Agent::Claude => 5,
+            Agent::Codex => 3,
+        }
+    }
+
+    fn command(self, exe: &Path) -> String {
+        format!(
+            "'{}' hook {}",
+            exe.display().to_string().replace('\'', r"'\''"),
+            self.name()
+        )
+    }
+
+    fn is_ours(self, entry: &Value) -> bool {
+        let tail = format!(" hook {}", self.name());
+        entry
+            .get("hooks")
+            .and_then(Value::as_array)
+            .is_some_and(|hs| {
+                hs.iter().any(|h| {
+                    h.get("command")
+                        .and_then(Value::as_str)
+                        .is_some_and(|c| c.ends_with(&tail) && c.contains("vibekey"))
+                })
             })
-        })
+    }
+
+    fn entry(self, event: &str, exe: &Path) -> Value {
+        let mut e = Map::new();
+        if self == Agent::Claude && CLAUDE_TOOL_EVENTS.contains(&event) {
+            e.insert("matcher".into(), json!("*"));
+        }
+        e.insert(
+            "hooks".into(),
+            json!([{ "type": "command", "command": self.command(exe), "timeout": self.timeout() }]),
+        );
+        Value::Object(e)
+    }
 }
 
 /// The `hooks` object our install adds, for printing.
-pub fn snippet(exe: &Path) -> Value {
+pub fn snippet(agent: Agent, exe: &Path) -> Value {
     let mut hooks = Map::new();
-    for ev in EVENTS {
-        hooks.insert(ev.into(), json!([entry(ev, exe)]));
+    for ev in agent.events() {
+        hooks.insert((*ev).into(), json!([agent.entry(ev, exe)]));
     }
     json!({ "hooks": hooks })
 }
 
-fn entry(event: &str, exe: &Path) -> Value {
-    let mut e = Map::new();
-    if TOOL_EVENTS.contains(&event) {
-        e.insert("matcher".into(), json!("*"));
-    }
-    e.insert(
-        "hooks".into(),
-        json!([{ "type": "command", "command": hook_command(exe), "timeout": 5 }]),
-    );
-    Value::Object(e)
-}
-
-/// Add our entry to every event, replacing an older one of ours. Other
-/// entries are kept in place.
-pub fn install(settings: &mut Value, exe: &Path) -> Result<usize, String> {
+/// Add our entry to every event. An entry of ours already there is replaced
+/// where it stands, so the others keep their places: Codex keys its trust
+/// to each hook's position in the list.
+pub fn install(agent: Agent, settings: &mut Value, exe: &Path) -> Result<usize, String> {
     let root = settings
         .as_object_mut()
-        .ok_or("settings.json is not a JSON object")?;
+        .ok_or("the settings file is not a JSON object")?;
     let hooks = root
         .entry("hooks")
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or("\"hooks\" is not an object")?;
     let mut added = 0;
-    for ev in EVENTS {
+    for ev in agent.events() {
         let list = hooks
-            .entry(ev)
+            .entry(*ev)
             .or_insert_with(|| json!([]))
             .as_array_mut()
             .ok_or_else(|| format!("hooks.{ev} is not an array"))?;
-        list.retain(|e| !is_ours(e));
-        list.push(entry(ev, exe));
+        let new = agent.entry(ev, exe);
+        match list.iter().position(|e| agent.is_ours(e)) {
+            Some(i) => {
+                list[i] = new;
+                let mut seen = false;
+                list.retain(|e| {
+                    if !agent.is_ours(e) {
+                        return true;
+                    }
+                    !std::mem::replace(&mut seen, true)
+                });
+            }
+            None => list.push(new),
+        }
         added += 1;
     }
     Ok(added)
 }
 
+/// Whether every event has our entry (for `vibekey check`).
+pub fn installed(agent: Agent, settings: &Value) -> bool {
+    agent.events().iter().all(|ev| {
+        settings["hooks"][*ev]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|e| agent.is_ours(e)))
+    })
+}
+
 /// Remove our entries; drop event lists and the `hooks` object if that
 /// leaves them empty.
-pub fn uninstall(settings: &mut Value) -> usize {
+pub fn uninstall(agent: Agent, settings: &mut Value) -> usize {
     let Some(root) = settings.as_object_mut() else {
         return 0;
     };
@@ -123,7 +206,7 @@ pub fn uninstall(settings: &mut Value) -> usize {
     hooks.retain(|_, list| {
         if let Some(arr) = list.as_array_mut() {
             let before = arr.len();
-            arr.retain(|e| !is_ours(e));
+            arr.retain(|e| !agent.is_ours(e));
             removed += before - arr.len();
             !(arr.is_empty() && before > 0)
         } else {
@@ -190,14 +273,14 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(&path, r#"{"model":"x"}"#).unwrap();
         let exe = Path::new("/usr/bin/vibekey");
-        let first = edit_settings(&path, |v| install(v, exe)).unwrap();
+        let first = edit_settings(&path, |v| install(Agent::Claude, v, exe)).unwrap();
         assert_eq!(
             fs::read_to_string(first.1.unwrap()).unwrap(),
             r#"{"model":"x"}"#
         );
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(
-            edit_settings(&path, |v| install(v, exe)).unwrap(),
+            edit_settings(&path, |v| install(Agent::Claude, v, exe)).unwrap(),
             (first.0, None)
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
@@ -214,9 +297,9 @@ mod tests {
             }
         });
         let mut s = original.clone();
-        install(&mut s, exe).unwrap();
+        install(Agent::Claude, &mut s, exe).unwrap();
         // Idempotent: a second install replaces, not duplicates.
-        install(&mut s, exe).unwrap();
+        install(Agent::Claude, &mut s, exe).unwrap();
         let stop = s["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2);
         assert_eq!(stop[0]["hooks"][0]["command"], "orca-hook");
@@ -225,7 +308,40 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with(" hook claude"));
-        assert_eq!(uninstall(&mut s), EVENTS.len());
+        assert_eq!(uninstall(Agent::Claude, &mut s), CLAUDE_EVENTS.len());
         assert_eq!(s, original);
+    }
+
+    #[test]
+    fn codex_entries_go_after_orca_and_keep_their_place() {
+        let exe = Path::new("/usr/bin/vibekey");
+        let orca = json!({ "hooks": [{ "type": "command", "command": "orca-hook" }] });
+        let mut s = json!({ "hooks": { "Stop": [orca.clone()] } });
+        install(Agent::Codex, &mut s, exe).unwrap();
+        let stop = s["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop[0], orca);
+        assert_eq!(
+            stop[1]["hooks"][0]["command"],
+            "'/usr/bin/vibekey' hook codex"
+        );
+        assert_eq!(stop[1]["hooks"][0]["timeout"], 3);
+        assert!(stop[1].get("matcher").is_none());
+        assert!(installed(Agent::Codex, &s));
+        assert!(!installed(Agent::Claude, &s));
+        // Another tool appends after ours; a reinstall keeps ours in place.
+        let later = json!({ "hooks": [{ "type": "command", "command": "later" }] });
+        s["hooks"]["Stop"]
+            .as_array_mut()
+            .unwrap()
+            .push(later.clone());
+        let before = s.clone();
+        install(Agent::Codex, &mut s, exe).unwrap();
+        assert_eq!(s, before);
+        assert_eq!(s["hooks"]["Stop"][2], later);
+        // Claude's entries are not Codex's.
+        install(Agent::Claude, &mut s, exe).unwrap();
+        assert_eq!(uninstall(Agent::Codex, &mut s), CODEX_EVENTS.len());
+        assert!(installed(Agent::Claude, &s));
+        assert_eq!(s["hooks"]["Stop"][0], orca);
     }
 }

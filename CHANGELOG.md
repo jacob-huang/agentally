@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- Codex hooks: `vibekey hooks install codex` (run by `vibekey setup` when
+  `~/.codex` exists) reports Codex's state to the keypad directly, as
+  Claude Code's hooks do: no 5 s polling delay, and a permission request
+  shows waiting at once. Codex asks you to trust the new hooks once
+  (`/hooks` in Codex). `vibekey hooks status` and `vibekey check` show
+  whether each agent's hooks are installed.
+
 ## 0.2.8
 
 - `vibekey device` shows the settings stored on the keypad, and

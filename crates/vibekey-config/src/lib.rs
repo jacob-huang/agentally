@@ -1115,7 +1115,16 @@ mod tests {
         );
         assert_eq!(c.hook("claude", "SessionEnd", None), HookOutcome::End);
         assert_eq!(c.hook("claude", "SubagentStop", None), HookOutcome::Ignore);
-        assert_eq!(c.hook("codex", "Stop", None), HookOutcome::Ignore);
+        assert_eq!(
+            c.hook("codex", "Stop", None),
+            HookOutcome::State(AgentState::Done)
+        );
+        assert_eq!(
+            c.hook("codex", "PermissionRequest", None),
+            HookOutcome::State(AgentState::Waiting)
+        );
+        assert_eq!(c.hook("codex", "SubagentStop", None), HookOutcome::Ignore);
+        assert_eq!(c.hook("gemini", "Stop", None), HookOutcome::Ignore);
         assert_eq!(c.device.idle_handoff, Some(Duration::from_secs(300)));
     }
 

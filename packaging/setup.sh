@@ -5,7 +5,7 @@
 #
 # 1. start the daemon (and remove copies left by the old script installs); on a
 #    Mac, wait until the user has allowed Vibekey under Accessibility
-# 2. Claude Code hooks (agent state -> LEDs), if ~/.claude exists
+# 2. Claude Code and Codex hooks (agent state -> LEDs), if ~/.claude or ~/.codex exists
 # 3. GNOME Shell focus extension (per-application profiles), on GNOME
 # 4. local speech-to-text: downloads a whisper model (small.en, ~490 MB)
 # 5. checks
@@ -77,7 +77,12 @@ fi
 
 if [ "$hooks" = 1 ] && [ -d "$HOME/.claude" ]; then
     step "Claude Code hooks"
-    "$vibekey" hooks install
+    "$vibekey" hooks install claude
+fi
+
+if [ "$hooks" = 1 ] && [ -d "${CODEX_HOME:-$HOME/.codex}" ]; then
+    step "Codex hooks"
+    "$vibekey" hooks install codex
 fi
 
 if [ "$mac" = 0 ] && [ "$gnome" = 1 ] && command -v gnome-shell >/dev/null; then
