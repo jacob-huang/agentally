@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 const REPO: &str = "jacob-huang/agentally";
 const ONE_LINER: &str =
-    "gh api repos/jacob-huang/agentally/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh";
+    "curl -fsSL https://raw.githubusercontent.com/jacob-huang/agentally/main/install.sh | sh";
 
 /// `1.2.3`. Nothing else counts as a release, so the text is safe to show
 /// and to put in file names.

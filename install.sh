@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install or update agentally on Ubuntu/Debian (x86-64) or macOS (Apple silicon):
 #
-#   gh api repos/jacob-huang/agentally/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+#   curl -fsSL https://raw.githubusercontent.com/jacob-huang/agentally/main/install.sh | sh
 #
 # or from a checkout: ./install.sh [--build]
 #
@@ -11,8 +11,7 @@
 # --model NAME.
 #
 # Linux: installs the .deb with apt (asks for your password). macOS: puts
-# Agentally.app in ~/Applications, no password. While the repository is private,
-# downloading needs the GitHub CLI, logged in (`gh auth login`).
+# Agentally.app in ~/Applications, no password.
 set -eu
 repo=jacob-huang/agentally
 

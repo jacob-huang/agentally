@@ -69,17 +69,13 @@ Any key press also marks finished turns as seen.
 On Ubuntu/Debian (x86-64) or macOS (Apple silicon), in a terminal on the
 machine's own desktop:
 
-    gh api repos/jacob-huang/agentally/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+    curl -fsSL https://raw.githubusercontent.com/jacob-huang/agentally/main/install.sh | sh
 
 This installs the latest release with everything in it (nothing is compiled),
 starts it at login, adds the Claude Code and Codex hooks, the pi extension and the GNOME extension where
 they apply, downloads a speech model (about 490 MB) and runs the checks.
 Running it again is safe.
 
-- **GitHub CLI.** The repository is private, so downloads use `gh`
-  (`sudo apt install gh`, or `brew install gh`), logged in once with
-  `gh auth login`. On a Mac use a terminal on its own desktop: over SSH, `gh`
-  cannot read its login.
 - **Options** go after `sh -s --`: `--no-voice`, `--no-hooks`, `--no-gnome`,
   `--model base.en`, `--version 0.2.0`.
 - **Ulanzi Studio** and agentally want the same receiver: quit Studio first.
