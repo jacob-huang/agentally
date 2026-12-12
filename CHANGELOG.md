@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- pi coding agent: `vibekey hooks install pi` (run by `vibekey setup` when
+  `~/.pi/agent` exists) writes a small pi extension that reports pi's
+  state to the keypad: working, waiting when an extension asks you
+  something, done, error, and idle after Esc.
+
 ## 0.2.9
 
 - Codex hooks: `vibekey hooks install codex` (run by `vibekey setup` when

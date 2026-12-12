@@ -1,7 +1,9 @@
 //! Agent integration: installing our hook entries into Claude Code's
-//! `~/.claude/settings.json` and Codex's `~/.codex/hooks.json`. Both use the
-//! same layout (`hooks.<Event>` = list of groups, each with `hooks` handlers).
-//! What each event means is the daemon's `[hooks.<agent>]` config table.
+//! `~/.claude/settings.json` and Codex's `~/.codex/hooks.json` (both use the
+//! same layout: `hooks.<Event>` = list of groups, each with `hooks`
+//! handlers), and for pi, which has extensions instead of hooks, a small
+//! extension in `~/.pi/agent/extensions/vibekey.ts`. What each event means is
+//! the daemon's `[hooks.<agent>]` config table.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,6 +16,9 @@ pub enum Agent {
     Claude,
     /// Codex CLI: $CODEX_HOME/hooks.json, default ~/.codex/hooks.json.
     Codex,
+    /// pi coding agent: an extension in $PI_CODING_AGENT_DIR/extensions,
+    /// default ~/.pi/agent/extensions/vibekey.ts.
+    Pi,
 }
 
 /// Claude Code events we register. Every name here appears in real Claude
@@ -55,6 +60,22 @@ pub const CODEX_EVENTS: [&str; 10] = [
     "Interrupt",
 ];
 
+/// pi events the extension passes on (pi 1.10 extension API). `agent_settled`
+/// is pi's "nothing more will run" event; the extension adds `aborted`,
+/// `error` or `completed` as the detail.
+pub const PI_EVENTS: [&str; 7] = [
+    "session_start",
+    "agent_start",
+    "tool_execution_start",
+    "ui_prompt_start",
+    "ui_prompt_end",
+    "agent_settled",
+    "session_shutdown",
+];
+
+/// First line of the pi extension we write; marks the file as ours.
+const PI_MARKER: &str = "// vibekey: written by `vibekey hooks install pi`";
+
 /// Claude Code tool events take a matcher; `*` matches every tool. Codex
 /// matches everything when the matcher is left out.
 const CLAUDE_TOOL_EVENTS: [&str; 4] = [
@@ -69,6 +90,7 @@ impl Agent {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
+            Agent::Pi => "pi",
         }
     }
 
@@ -76,20 +98,34 @@ impl Agent {
         match self {
             Agent::Claude => &CLAUDE_EVENTS,
             Agent::Codex => &CODEX_EVENTS,
+            Agent::Pi => &PI_EVENTS,
         }
     }
 
-    pub fn settings_path(self) -> PathBuf {
+    /// The agent's own directory: present when it is installed for this user.
+    pub fn home_dir(self) -> PathBuf {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_default();
+        let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
         match self {
-            Agent::Claude => home.join(".claude").join("settings.json"),
-            Agent::Codex => std::env::var_os("CODEX_HOME")
-                .filter(|h| !h.is_empty())
+            Agent::Claude => home.join(".claude"),
+            Agent::Codex => var("CODEX_HOME")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| home.join(".codex"))
-                .join("hooks.json"),
+                .unwrap_or_else(|| home.join(".codex")),
+            Agent::Pi => var("PI_CODING_AGENT_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".pi").join("agent")),
+        }
+    }
+
+    /// The file our install writes to.
+    pub fn settings_path(self) -> PathBuf {
+        let dir = self.home_dir();
+        match self {
+            Agent::Claude => dir.join("settings.json"),
+            Agent::Codex => dir.join("hooks.json"),
+            Agent::Pi => dir.join("extensions").join("vibekey.ts"),
         }
     }
 
@@ -97,8 +133,8 @@ impl Agent {
     /// hook returns within about 100 ms anyway.
     fn timeout(self) -> u64 {
         match self {
-            Agent::Claude => 5,
             Agent::Codex => 3,
+            Agent::Claude | Agent::Pi => 5,
         }
     }
 
@@ -217,6 +253,102 @@ pub fn uninstall(agent: Agent, settings: &mut Value) -> usize {
         root.remove("hooks");
     }
     removed
+}
+
+/// The pi extension: passes pi's events to `vibekey hook pi`, one short
+/// process each, never waiting for it except at shutdown.
+pub fn pi_extension(exe: &Path) -> String {
+    let exe = serde_json::to_string(&exe.display().to_string()).unwrap_or_default();
+    format!(
+        r#"{PI_MARKER}; `vibekey hooks uninstall pi` removes it.
+// Reports this pi session's state to vibekeyd for the Vibe Key keypad's LEDs.
+// Rewritten by every install: edit the daemon's [hooks.pi] table instead.
+import {{ spawn }} from "node:child_process";
+
+const VIBEKEY = {exe};
+
+export default function (pi: any) {{
+  let lastStop: string | undefined;
+  // Resolves when vibekey has the event, or after 500 ms.
+  const send = (ctx: any, event: string, detail?: string): Promise<void> =>
+    new Promise((done) => {{
+      try {{
+        const id = ctx?.sessionManager?.getSessionId?.();
+        const payload = JSON.stringify({{
+          hook_event_name: event,
+          session_id: typeof id === "string" && id ? id : `pi-${{process.pid}}`,
+          cwd: ctx?.cwd ?? process.cwd(),
+          detail,
+        }});
+        const child = spawn(VIBEKEY, ["hook", "pi"], {{ stdio: ["pipe", "ignore", "ignore"] }});
+        const timer = setTimeout(done, 500);
+        child.on("error", () => {{ clearTimeout(timer); done(); }});
+        child.on("close", () => {{ clearTimeout(timer); done(); }});
+        child.stdin.on("error", () => {{}});
+        child.stdin.end(payload);
+        child.unref();
+      }} catch {{
+        done();
+      }}
+    }});
+  for (const name of ["session_start", "agent_start", "tool_execution_start", "ui_prompt_start", "ui_prompt_end"]) {{
+    pi.on(name, (_event: any, ctx: any) => {{
+      void send(ctx, name);
+    }});
+  }}
+  pi.on("agent_end", (event: any) => {{
+    const last = [...(event?.messages ?? [])].reverse().find((m: any) => m?.role === "assistant");
+    lastStop = last?.stopReason;
+  }});
+  pi.on("agent_settled", (event: any, ctx: any) => {{
+    const outcome = event?.aborted ? "aborted" : lastStop === "error" ? "error" : "completed";
+    lastStop = undefined;
+    void send(ctx, "agent_settled", outcome);
+  }});
+  pi.on("session_shutdown", (_event: any, ctx: any) => send(ctx, "session_shutdown"));
+}}
+"#
+    )
+}
+
+/// Write the pi extension; `false` if it was already the same.
+pub fn install_pi(path: &Path, exe: &Path) -> Result<bool, String> {
+    let text = pi_extension(exe);
+    match fs::read_to_string(path) {
+        Ok(old) if old == text => return Ok(false),
+        Ok(old) if !old.starts_with(PI_MARKER) => {
+            return Err(format!(
+                "{} exists and is not vibekey's; move it away first",
+                path.display()
+            ))
+        }
+        _ => {}
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    // Rename into place: pi may be loading extensions right now.
+    let tmp = path.with_extension("ts.vibekey-tmp");
+    fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(true)
+}
+
+/// Remove the pi extension if it is ours; `false` if there was none.
+pub fn uninstall_pi(path: &Path) -> Result<bool, String> {
+    match fs::read_to_string(path) {
+        Ok(t) if t.starts_with(PI_MARKER) => {
+            fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok(true)
+        }
+        Ok(_) => Err(format!("{} is not vibekey's; left alone", path.display())),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Whether the pi extension is ours (for `vibekey check`).
+pub fn pi_installed(path: &Path) -> bool {
+    fs::read_to_string(path).is_ok_and(|t| t.starts_with(PI_MARKER))
 }
 
 /// Read, edit and write the settings file, keeping a timestamped backup.
@@ -343,5 +475,30 @@ mod tests {
         assert_eq!(uninstall(Agent::Codex, &mut s), CODEX_EVENTS.len());
         assert!(installed(Agent::Claude, &s));
         assert_eq!(s["hooks"]["Stop"][0], orca);
+    }
+
+    #[test]
+    fn pi_extension_is_ours_and_quotes_the_path() {
+        let dir = std::env::temp_dir().join(format!("vibekey-pi-test-{}", std::process::id()));
+        let path = dir.join("extensions").join("vibekey.ts");
+        let exe = Path::new("/opt/it's \"odd\"/vibekey");
+        assert!(install_pi(&path, exe).unwrap());
+        assert!(
+            !install_pi(&path, exe).unwrap(),
+            "same text: not written again"
+        );
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#"const VIBEKEY = "/opt/it's \"odd\"/vibekey";"#));
+        for ev in PI_EVENTS {
+            assert!(text.contains(&format!("\"{ev}\"")), "{ev}");
+        }
+        assert!(pi_installed(&path));
+        assert!(uninstall_pi(&path).unwrap());
+        assert!(!pi_installed(&path));
+        // Someone else's file of that name is left alone.
+        fs::write(&path, "export default function () {}").unwrap();
+        assert!(install_pi(&path, exe).is_err());
+        assert!(uninstall_pi(&path).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

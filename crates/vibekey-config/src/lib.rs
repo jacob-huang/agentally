@@ -1125,6 +1125,15 @@ mod tests {
         );
         assert_eq!(c.hook("codex", "SubagentStop", None), HookOutcome::Ignore);
         assert_eq!(c.hook("gemini", "Stop", None), HookOutcome::Ignore);
+        assert_eq!(
+            c.hook("pi", "agent_settled", Some("completed")),
+            HookOutcome::State(AgentState::Done)
+        );
+        assert_eq!(
+            c.hook("pi", "agent_settled", Some("aborted")),
+            HookOutcome::State(AgentState::Idle)
+        );
+        assert_eq!(c.hook("pi", "session_shutdown", None), HookOutcome::End);
         assert_eq!(c.device.idle_handoff, Some(Duration::from_secs(300)));
     }
 

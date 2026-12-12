@@ -7,7 +7,7 @@ mod update;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -84,8 +84,9 @@ enum Cmd {
         #[command(subcommand)]
         action: VoiceAction,
     },
-    /// Manage the hook entries in Claude Code's ~/.claude/settings.json or
-    /// Codex's ~/.codex/hooks.json.
+    /// Manage what reports agent state to vibekeyd: hook entries in Claude
+    /// Code's ~/.claude/settings.json and Codex's ~/.codex/hooks.json, and an
+    /// extension in pi's ~/.pi/agent/extensions.
     Hooks {
         #[command(subcommand)]
         action: HooksAction,
@@ -252,7 +253,8 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
         event,
         session_id: field("session_id").unwrap_or_else(|| "default".into()),
         cwd: field("cwd"),
-        detail: field("notification_type"),
+        // Claude Code's notification_type; the pi extension's detail.
+        detail: field("notification_type").or_else(|| field("detail")),
         orca: std::env::var("ORCA_TERMINAL_HANDLE")
             .ok()
             .filter(|h| !h.is_empty())
@@ -367,11 +369,34 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         Cmd::Hooks { action } => {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             match action {
+                HooksAction::Print {
+                    agent: hooks::Agent::Pi,
+                } => {
+                    print!("{}", hooks::pi_extension(&exe));
+                }
                 HooksAction::Print { agent } => {
                     println!(
                         "{}",
                         serde_json::to_string_pretty(&hooks::snippet(agent, &exe)).unwrap()
                     );
+                }
+                HooksAction::Install {
+                    agent: hooks::Agent::Pi,
+                } => {
+                    let path = hooks::Agent::Pi.settings_path();
+                    let wrote = hooks::install_pi(&path, &exe)?;
+                    println!(
+                        "{} {}",
+                        if wrote {
+                            "wrote"
+                        } else {
+                            "already up to date:"
+                        },
+                        path.display()
+                    );
+                    if wrote {
+                        println!("pi loads it at its next start, or type /reload in a running pi.");
+                    }
                 }
                 HooksAction::Install { agent } => {
                     let settings = agent.settings_path();
@@ -386,13 +411,19 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                     }
                 }
                 HooksAction::Status => {
-                    for agent in [hooks::Agent::Claude, hooks::Agent::Codex] {
+                    for agent in [hooks::Agent::Claude, hooks::Agent::Codex, hooks::Agent::Pi] {
                         let path = agent.settings_path();
-                        // The agent's directory: present when it is installed.
-                        if !path.parent().is_some_and(Path::is_dir) {
+                        if !agent.home_dir().is_dir() {
                             continue;
                         }
                         let state = match std::fs::read_to_string(&path) {
+                            _ if agent == hooks::Agent::Pi => {
+                                if hooks::pi_installed(&path) {
+                                    "installed"
+                                } else {
+                                    "missing"
+                                }
+                            }
                             Err(_) => "missing",
                             Ok(t) => match serde_json::from_str(&t) {
                                 Ok(v) if hooks::installed(agent, &v) => "installed",
@@ -401,6 +432,16 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                             },
                         };
                         println!("{} {state} {}", agent.name(), path.display());
+                    }
+                }
+                HooksAction::Uninstall {
+                    agent: hooks::Agent::Pi,
+                } => {
+                    let path = hooks::Agent::Pi.settings_path();
+                    if hooks::uninstall_pi(&path)? {
+                        println!("removed {}", path.display());
+                    } else {
+                        println!("no vibekey extension at {}", path.display());
                     }
                 }
                 HooksAction::Uninstall { agent } => {

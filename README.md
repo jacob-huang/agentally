@@ -11,7 +11,7 @@ an M1 Mac mini with macOS 27). Unaffiliated with Ulanzi; see [Licence and notice
 
 ## What it does
 
-- **Agent state on the LEDs.** Claude Code and Codex hooks (and any agent running in
+- **Agent state on the LEDs.** Claude Code and Codex hooks, a pi extension (and any agent running in
   [Orca](https://www.greptile.com/grepository/stablyai/orca/docs/agent-integrations-and-hooks),
   polled through its CLI) report working, waiting, done and error; the LEDs
   show the most urgent state across all sessions ([docs/LIGHTS.md](docs/LIGHTS.md)).
@@ -53,7 +53,7 @@ machine's own desktop:
     gh api repos/jacob-huang/vibekey/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
 
 This installs the latest release with everything in it (nothing is compiled),
-starts it at login, adds the Claude Code and Codex hooks and the GNOME extension where
+starts it at login, adds the Claude Code and Codex hooks, the pi extension and the GNOME extension where
 they apply, downloads a speech model (about 490 MB) and runs the checks.
 Running it again is safe.
 
@@ -87,7 +87,7 @@ vibekey starts, vibekey asks you to quit it and carries on once it has closed.
 Download `vibekey_<version>_amd64.deb` from the releases, then:
 
     sudo apt install ./vibekey_*.deb
-    vibekey setup          # voice input, Claude Code and Codex hooks, GNOME extension, checks
+    vibekey setup          # voice input, agent hooks (Claude Code, Codex, pi), GNOME extension, checks
 
 The daemon runs right after the first command; the second is optional and takes
 the same options as above.
@@ -105,6 +105,7 @@ off, set `check = false` under `[updates]` in the config.
 
     vibekey hooks uninstall      # first, on both systems
     vibekey hooks uninstall codex
+    vibekey hooks uninstall pi
     sudo apt purge vibekey       # Linux
     launchctl bootout gui/$(id -u)/io.github.jacob-huang.vibekey            # macOS
     launchctl bootout gui/$(id -u)/io.github.jacob-huang.vibekey-whisper

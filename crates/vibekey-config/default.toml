@@ -385,3 +385,19 @@ PermissionRequest = "waiting"
 Stop = "done"
 # You pressed Esc: you are already at the keyboard.
 Interrupt = "idle"
+
+# pi coding agent (`vibekey hooks install pi` writes an extension that sends
+# these). pi asks no permission of its own; ui_prompt_start is any extension
+# stopping to ask you something. agent_settled comes once pi will not
+# continue by itself, with how the run ended.
+[hooks.pi]
+session_start = "idle"
+agent_start = "working"
+tool_execution_start = "working"
+ui_prompt_start = "waiting"
+ui_prompt_end = "working"
+"agent_settled:completed" = "done"
+"agent_settled:error" = "error"
+# You pressed Esc: you are already at the keyboard.
+"agent_settled:aborted" = "idle"
+session_shutdown = "end"

@@ -124,7 +124,7 @@ fi
 
 echo "agent hooks"
 hs=$("$vibekey" hooks status 2>/dev/null)
-[ -n "$hs" ] || note "no Claude Code or Codex found for this user"
+[ -n "$hs" ] || note "no Claude Code, Codex or pi found for this user"
 # Not a pipe: fail() has to count in this shell.
 while read -r agent state file; do
     [ -n "$agent" ] || continue

@@ -125,6 +125,37 @@ the events with `[hooks.codex]`:
   working, done and the session ended with Codex; a permission request
   shows waiting at once. Inside Orca the hook session replaces the polled
   one, as for Claude Code.
+
+### From pi
+
+pi has no shell hooks; it loads TypeScript extensions. `vibekey hooks
+install pi` writes `~/.pi/agent/extensions/vibekey.ts` (or under
+`$PI_CODING_AGENT_DIR`), which passes these pi events to
+`vibekey hook pi`, one short process each, and waits for it only when the
+session shuts down. pi loads it at its next start (`/reload` in a running
+pi). `vibekey hooks uninstall pi` removes it, and only if it is ours. The
+daemon maps the events with `[hooks.pi]`:
+
+| pi event | Session state |
+| --- | --- |
+| session_start | idle |
+| agent_start, tool_execution_start | working |
+| ui_prompt_start (an extension asks you something) | waiting |
+| ui_prompt_end | working |
+| agent_settled, run completed | done |
+| agent_settled, last reply was an error | error |
+| agent_settled, aborted (Esc) | idle |
+| session_shutdown | session removed |
+
+- `agent_settled` is pi's "nothing more will run by itself" event; the
+  earlier `agent_end` can be followed by an automatic retry, compaction or
+  queued message, so it would show done too early.
+- pi asks no permissions of its own; waiting comes only from extensions
+  that prompt (`ctx.ui.confirm` and the like).
+- Tested 2026-12-12 with pi 1.10.0 on ser9max (`pi -p`): a prompt and a
+  bash tool run each went idle, working, done, and the session ended with
+  pi. Waiting, error and aborted were checked by feeding the events to
+  `vibekey hook pi`.
 - Each session is keyed by `claude` + the hook's `session_id`; the hook's
   `cwd` is kept for `vibekey sessions`.
 
@@ -239,5 +270,5 @@ to half a second.
   bindings; a voice failure shows error for 4 seconds.
 - Brightness or breathing speed per state (both are per-LED fields the
   firmware accepts; unused so far).
-- Default hook tables for agents other than Claude Code and Codex (add
-  your own `[hooks.<agent>]`, see CONFIG.md).
+- Default hook tables for agents other than Claude Code, Codex and pi
+  (add your own `[hooks.<agent>]`, see CONFIG.md).
