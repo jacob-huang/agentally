@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.2.10
 
 - pi coding agent: `vibekey hooks install pi` (run by `vibekey setup` when
   `~/.pi/agent` exists) writes a small pi extension that reports pi's

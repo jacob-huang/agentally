@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/vibekey-proto", "crates/vibekey-hid", "crates/vibekey-api", "crates/vibekey-config", "crates/vibekeyd", "crates/vibekey"]
 
 [workspace.package]
-version = "0.2.9"
+version = "0.2.10"
 edition = "2021"
 publish = false
 license = "MIT"
