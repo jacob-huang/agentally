@@ -14,11 +14,21 @@ use std::time::{Duration, Instant};
 use agentally_api::{AgentState, Event, Message, Mode, Request, Status, TESTED_FIRMWARE};
 use clap::{Parser, Subcommand};
 
+/// Agentally: your AI coding agents on a keypad.
+///
+/// Talks to agentallyd, the daemon that drives the Ulanzi AU05 keypad: agent
+/// state on its LEDs, the knob to the agent that needs you, voice dictation.
+/// `agentally <command> --help` explains each command.
 #[derive(Parser)]
-#[command(version, about = "Client for the agentallyd Vibe Key daemon")]
+#[command(version)]
 struct Args {
     /// Socket path (default: $XDG_RUNTIME_DIR/agentally/agentallyd.sock).
-    #[arg(long, global = true)]
+    #[arg(
+        long,
+        global = true,
+        value_name = "PATH",
+        help_heading = "Global options"
+    )]
     socket: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
@@ -40,8 +50,10 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Hook entry point: reads the hook's JSON from stdin and reports the
-    /// session state. Prints nothing and always exits 0 within ~100 ms.
+    /// Report an agent hook event (called by the agents' hooks).
+    ///
+    /// Reads the hook's JSON from stdin and reports the session state to
+    /// agentallyd. Prints nothing and always exits 0 within about 100 ms.
     Hook {
         /// Agent name; selects the `[hooks.<agent>]` table in the config.
         agent: String,
@@ -49,29 +61,34 @@ enum Cmd {
         #[arg(long)]
         event: Option<String>,
     },
-    /// Set a session's state by hand (testing).
+    /// Set a session's state by hand, for testing the lights.
     Session {
         /// waiting, error, listening, working, done or idle; or `end`.
         state: String,
+        /// Who reports it, as shown by `agentally sessions`.
         #[arg(long, default_value = "manual")]
         source: String,
+        /// Session id; the same id updates the same session.
         #[arg(long, default_value = "manual")]
         id: String,
     },
     /// List agent sessions.
     Sessions,
-    /// Show the key table stored on the device: what each control types when
-    /// agentallyd is not driving the keys. Read-only; agentallyd never writes it.
+    /// Show the key table stored on the keypad.
+    ///
+    /// What each control types when agentallyd is not driving the keys.
+    /// Read-only; agentallyd never writes it.
     Keys {
         /// Read it from the device again first (e.g. after Ulanzi Studio
         /// changed it on another computer).
         #[arg(long)]
         refresh: bool,
     },
-    /// Tell the daemon which application has the focus, for `[profiles]`.
-    /// The GNOME Shell extension does this by itself; use this on other
-    /// desktops (from a window-manager hook) or to try a profile.
-    /// No argument: no application (base bindings).
+    /// Tell agentallyd which application has the focus, for `[profiles]`.
+    ///
+    /// The GNOME Shell extension and macOS do this by themselves; use this on
+    /// other desktops (from a window-manager hook) or to try a profile. No
+    /// argument: no application (the base bindings).
     Focus {
         /// Application id or window class, e.g. `firefox`.
         app: Option<String>,
@@ -79,45 +96,68 @@ enum Cmd {
         #[arg(long = "name")]
         names: Vec<String>,
     },
-    /// Voice input settings at runtime.
+    /// Change voice input settings until agentallyd restarts.
     Voice {
         #[command(subcommand)]
         action: VoiceAction,
     },
-    /// Manage what reports agent state to agentallyd: hook entries in Claude
-    /// Code's ~/.claude/settings.json and Codex's ~/.codex/hooks.json, and an
+    /// Add, check or remove the agent hooks (Claude Code, Codex, pi).
+    ///
+    /// They report agent state to agentallyd: entries in Claude Code's
+    /// ~/.claude/settings.json and Codex's ~/.codex/hooks.json, and an
     /// extension in pi's ~/.pi/agent/extensions.
     Hooks {
         #[command(subcommand)]
         action: HooksAction,
     },
-    /// Set agentally up for your user: speech-to-text, Claude Code hooks, the
-    /// GNOME extension. Safe to run again.
+    /// Set agentally up for your user; safe to run again.
+    ///
+    /// Starts the daemon at login, adds the agent hooks (Claude Code, Codex,
+    /// pi) where those agents are installed, turns on the GNOME extension,
+    /// downloads a speech model and starts local speech-to-text, then runs
+    /// the checks.
     Setup {
-        /// Skip parts with --no-voice, --no-hooks or --no-gnome; pick another
-        /// whisper model with --model NAME (default small.en).
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
+        /// Skip local speech-to-text.
+        #[arg(long)]
+        no_voice: bool,
+        /// Skip the agent hooks.
+        #[arg(long)]
+        no_hooks: bool,
+        /// Skip the GNOME extension.
+        #[arg(long)]
+        no_gnome: bool,
+        /// Whisper model to download and use, e.g. base.en or large-v3-turbo
+        /// [default: the one set up before, else small.en].
+        #[arg(long, value_name = "NAME")]
+        model: Option<String>,
     },
-    /// Check an installed agentally: services, keypad, key actions, voice.
+    /// Check an installed agentally: services, keypad, hooks, voice.
     Check,
-    /// Remove agentally: agent hooks, GNOME extension, services, the app or
-    /// package. Keeps settings and speech models unless --all; asks first
-    /// unless --yes.
+    /// Remove agentally from this computer.
+    ///
+    /// Removes its hooks from Claude Code, Codex and pi (other hooks stay,
+    /// each file backed up), the GNOME extension, the services, on macOS the
+    /// app with its login agents, signing keychain and permissions, and on
+    /// Linux the package (asks for your password).
     Uninstall {
-        /// --all also deletes settings, logs and speech models; --yes does
-        /// not ask.
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
+        /// Also delete your settings, logs and speech models.
+        #[arg(long)]
+        all: bool,
+        /// Do not ask first.
+        #[arg(long, short)]
+        yes: bool,
     },
-    /// The keypad's lights stay dark although it works otherwise: try the
-    /// known software fixes one at a time, asking after each whether the
-    /// lights are back, and save what the keypad reported. Run this before
+    /// Lights stay dark although the keypad works: try the known fixes.
+    ///
+    /// Tries the software fixes one at a time, asking after each whether the
+    /// lights are back, and saves what the keypad reported. Run this before
     /// turning the keypad off and on.
     FixLights,
-    /// The keypad's own settings: noise reduction, standby and sleep delays,
-    /// lights mode and brightness. They are stored on the keypad, so they go
-    /// with it to other computers. No arguments: show them.
+    /// Show or change the settings stored on the keypad.
+    ///
+    /// Noise reduction, standby and sleep delays, lights mode and brightness.
+    /// They are stored on the keypad, so they go with it to other computers.
+    /// No arguments: show them.
     Device {
         /// Print the raw JSON reply.
         #[arg(long)]
@@ -140,7 +180,10 @@ enum Cmd {
         #[arg(long, hide = true)]
         notify: bool,
     },
-    /// Config file: bindings, gestures, LED patterns, hook mapping, timings.
+    /// Show, create or check the config file.
+    ///
+    /// The file holds the bindings, gestures, LED patterns, hook mapping and
+    /// timings; agentallyd reloads it within a second of saving.
     Config {
         #[command(subcommand)]
         action: ConfigAction,
@@ -149,11 +192,14 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum DeviceAction {
-    /// Change one setting on the keypad, then read it back. A value it
-    /// already has is not written again.
+    /// Change one setting on the keypad, then read it back.
+    ///
+    /// A value it already has is not written again.
     Set {
         #[arg(value_enum)]
         setting: device::Setting,
+        /// on or off; a duration such as 300, 5m, 2h or never; active, on or
+        /// off; or 0 to 20, matching the setting.
         value: String,
     },
 }
@@ -178,29 +224,42 @@ enum ConfigAction {
 
 #[derive(Subcommand)]
 enum VoiceAction {
-    /// Show or switch where dictation goes until agentallyd restarts: type,
-    /// orca, command, or default (back to voice.deliver in the config).
-    /// Bindings with their own `deliver` are not affected.
-    Deliver { mode: Option<String> },
+    /// Show or switch where dictation goes.
+    ///
+    /// Lasts until agentallyd restarts. Bindings with their own `deliver`
+    /// are not affected.
+    Deliver {
+        /// type, orca, command, or default (back to voice.deliver in the
+        /// config). No value: show the current one.
+        mode: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
 enum HooksAction {
-    /// Print the JSON this tool would add.
+    /// Print the hook entries an install would add.
     Print {
+        /// Which agent's hooks.
         #[arg(value_enum, default_value = "claude")]
         agent: hooks::Agent,
     },
-    /// Add (or refresh) the entries; other hooks are kept. Backs up the file.
+    /// Add or refresh our hooks; other hooks stay.
+    ///
+    /// The agent's settings file is backed up first.
     Install {
+        /// Which agent's hooks.
         #[arg(value_enum, default_value = "claude")]
         agent: hooks::Agent,
     },
-    /// Whether each agent found on this computer has our entries (one line
-    /// each: `<agent> installed|missing|unreadable <file>`).
+    /// Whether each agent on this computer has our hooks.
+    ///
+    /// One line per agent found: `<agent> installed|missing|unreadable <file>`.
     Status,
-    /// Remove our entries. Backs up the file.
+    /// Remove our hooks; other hooks stay.
+    ///
+    /// The agent's settings file is backed up first.
     Uninstall {
+        /// Which agent's hooks.
         #[arg(value_enum, default_value = "claude")]
         agent: hooks::Agent,
     },
@@ -467,9 +526,36 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 }
             }
         }
-        Cmd::Setup { args } => return update::script("setup.sh", &args),
+        Cmd::Setup {
+            no_voice,
+            no_hooks,
+            no_gnome,
+            model,
+        } => {
+            let mut args: Vec<String> = model
+                .into_iter()
+                .flat_map(|m| ["--model".into(), m])
+                .collect();
+            for (on, flag) in [
+                (no_voice, "--no-voice"),
+                (no_hooks, "--no-hooks"),
+                (no_gnome, "--no-gnome"),
+            ] {
+                if on {
+                    args.push(flag.into());
+                }
+            }
+            return update::script("setup.sh", &args);
+        }
         Cmd::Check => return update::script("check.sh", &[]),
-        Cmd::Uninstall { args } => return update::script("uninstall.sh", &args),
+        Cmd::Uninstall { all, yes } => {
+            let args: Vec<String> = [(all, "--all"), (yes, "--yes")]
+                .into_iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, flag)| flag.into())
+                .collect();
+            return update::script("uninstall.sh", &args);
+        }
         Cmd::FixLights => return fix_lights::run(path),
         Cmd::Device { json, action } => {
             let set = action.map(|DeviceAction::Set { setting, value }| (setting, value));

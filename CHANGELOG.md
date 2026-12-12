@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- Clearer `--help`: one line per command in the list, the details under
+  `agentally <command> --help`, wrapped to the terminal's width (up to
+  100 columns) and aligned. `setup` and `uninstall` list their options
+  (`--no-voice`, `--model NAME`, `--all`, `--yes`); `--socket` is shown
+  under "Global options".
+
 ## 0.3.1
 
 - `agentally uninstall` removes agentally cleanly: its hooks in Claude

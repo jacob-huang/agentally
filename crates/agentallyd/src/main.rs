@@ -9,24 +9,28 @@ use agentally_config::Config as UserConfig;
 use agentallyd::{device, engine::Config, hub::Hub, log, server};
 use clap::Parser;
 
-/// Daemon for the Ulanzi AU05 Vibe Key: holds the receiver in vendor mode and
-/// publishes key, knob, battery and device events on a local socket.
+/// The agentally daemon: drives the Ulanzi AU05 keypad for your AI agents.
+///
+/// Holds the receiver in vendor mode, shows the agents' state on the LEDs,
+/// turns key presses into actions, records dictation, and publishes key,
+/// knob, battery and device events on a local socket. Runs as a user service
+/// (`agentally setup` enables it); `agentally` is its command-line client.
 #[derive(Parser)]
 #[command(version)]
 struct Args {
-    /// Hand control back to the firmware after this many seconds without
-    /// input (saves the key unit's battery). 0 = never. Overrides
+    /// Hand the keys back to the firmware after this many seconds without
+    /// input, so the key unit can sleep. 0 = never. Overrides
     /// `device.idle_handoff_s` in the config.
-    #[arg(long)]
+    #[arg(long, value_name = "SECONDS")]
     idle_handoff: Option<u64>,
     /// Config file (default: $XDG_CONFIG_HOME/agentally/config.toml).
-    #[arg(long)]
+    #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
     /// Heartbeat interval in milliseconds.
-    #[arg(long, default_value_t = 800)]
+    #[arg(long, value_name = "MS", default_value_t = 800)]
     heartbeat_ms: u64,
     /// Socket path (default: $XDG_RUNTIME_DIR/agentally/agentallyd.sock).
-    #[arg(long)]
+    #[arg(long, value_name = "PATH")]
     socket: Option<PathBuf>,
     /// Exit with 0 if macOS allows this program to post key events.
     #[cfg(target_os = "macos")]
