@@ -344,7 +344,8 @@ not every time. Left: the same on battery (the 2026-12-09 case).
 
 Round 5 (2026-12-11 to 2026-12-12): receiver and charging cable unplugged
 14:53 to 09:44 (18 h 51 min), the key unit on battery, sleep delay 3600 s.
-Dark within 90 s. On return the unit was offline; 15 s later a native report
+Dark within 90 s. The receiver went back in first, the cable after it (U). On
+return the unit was offline; 15 s later a native report
 arrived (cause not recorded: a touch, or the cable going back in) and it came
 online. The knob lit at once; `listening` lit
 bottom, middle and knob (pictures, checked by eye and by warm-pixel counts at
