@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/agentally-proto", "crates/agentally-hid", "crates/agentally-api", "crates/agentally-config", "crates/agentallyd", "crates/agentally"]
+members = ["crates/agentally-proto", "crates/agentally-hid", "crates/agentally-api", "crates/agentally-config", "crates/agentallyd", "crates/agentally", "crates/agentally-menubar"]
 
 [workspace.package]
 version = "0.3.6"

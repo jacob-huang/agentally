@@ -381,6 +381,30 @@ impl Registry {
         self.sessions.is_empty()
     }
 
+    /// Changes whenever what [`Registry::list`] shows changes, apart from
+    /// the times: for a `sessions` event.
+    pub fn signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut v: Vec<_> = self
+            .sessions
+            .iter()
+            .map(|(k, s)| {
+                (
+                    k,
+                    s.n,
+                    &s.agent,
+                    s.state.name(),
+                    &s.cwd,
+                    s.orca.as_ref().map(|o| &o.handle),
+                )
+            })
+            .collect();
+        v.sort();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        v.hash(&mut h);
+        h.finish()
+    }
+
     pub fn list(&self, now: Instant) -> Vec<SessionInfo> {
         let mut v: Vec<SessionInfo> = self
             .sessions
@@ -421,6 +445,33 @@ mod tests {
             .collect();
         v.sort();
         v
+    }
+
+    #[test]
+    fn signature_follows_what_the_list_shows() {
+        let t = Instant::now();
+        let mut r = Registry::default();
+        let empty = r.signature();
+        r.update("claude", "a", Working, Some("/p".into()), t);
+        let one = r.signature();
+        assert_ne!(empty, one);
+        // A repeated report changes only the time.
+        r.update(
+            "claude",
+            "a",
+            Working,
+            Some("/p".into()),
+            t + Duration::from_secs(1),
+        );
+        assert_eq!(r.signature(), one);
+        r.update(
+            "claude",
+            "a",
+            Done,
+            Some("/p".into()),
+            t + Duration::from_secs(2),
+        );
+        assert_ne!(r.signature(), one);
     }
 
     #[test]

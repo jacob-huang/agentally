@@ -64,6 +64,7 @@ trap 'exit 1' HUP INT TERM
 search "$kc"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.whisper" "$app/Contents/Helpers/whisper-server"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.cli" "$app/Contents/MacOS/agentally"
+codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.menubar" "$app/Contents/MacOS/agentally-menubar"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id" "$app"
 codesign --verify --strict "$app"
 search
@@ -79,6 +80,7 @@ stop() {
     done
 }
 stop "$id"
+stop "$id-menubar"
 stop "$id-whisper"
 old=io.github.jacob-huang.vibekey
 stop "$old"
@@ -93,6 +95,9 @@ ln -sfn "$dest/Contents/MacOS/agentally" "$HOME/.local/bin/agentally"
 # The command's name before 0.3.0, for hooks and scripts written then.
 [ ! -L "$HOME/.local/bin/vibekey" ] || ln -sfn "$dest/Contents/MacOS/agentally" "$HOME/.local/bin/vibekey"
 launchctl bootstrap "$domain" "$agents/$id.plist"
+# The menu bar indicator: a mark per agent.
+sed -e "s#@APP@#$dest#" -e "s#@LOG@#$logs/menubar.log#" "$dest/Contents/Resources/menubar.plist" > "$agents/$id-menubar.plist"
+launchctl bootstrap "$domain" "$agents/$id-menubar.plist"
 # Set up by `agentally setup`.
 [ ! -f "$agents/$id-whisper.plist" ] || launchctl bootstrap "$domain" "$agents/$id-whisper.plist"
 echo "installed $dest"

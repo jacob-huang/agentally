@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+- macOS menu bar indicator: the same marks as the GNOME top bar (shape =
+  which agent, colour = its state, ID inside) and the same menu (keypad
+  battery, every agent, click to bring an Orca terminal to the front).
+  `agentally-menubar` in Agentally.app, started at login; "Hide until next
+  login" in its menu removes it until then. `agentally check` reports it.
+- A `sessions` event whenever an agent session appears, ends or changes
+  state, kind, folder or terminal, so both indicators update at once
+  instead of within 30 seconds when the most urgent state stays the same.
+
 ## 0.3.6
 
 - Top bar: each agent's ID sits inside its mark, so the marks take less

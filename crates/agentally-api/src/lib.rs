@@ -553,6 +553,9 @@ pub enum Event {
         state: VoiceState,
         detail: Option<String>,
     },
+    /// A session appeared, ended, or changed state, kind, folder or
+    /// terminal: read `sessions` again. `count`: how many there are now.
+    Sessions { count: usize },
     /// Connection, key-unit presence or mode changed.
     Device {
         connected: bool,

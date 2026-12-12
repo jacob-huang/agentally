@@ -1,0 +1,350 @@
+//! What the menu bar shows for a snapshot of agentallyd: the same marks and
+//! menu as the GNOME top-bar extension (`packaging/gnome-shell`). No AppKit
+//! here, so it is tested on any platform.
+
+use agentally_api::{session_mark, AgentState, SessionInfo, Status};
+
+/// More sessions than this show as "+N" after the last mark.
+pub const MAX_MARKS: usize = 6;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Circle,
+    /// No daemon, or no receiver.
+    Ring,
+    Square,
+    Triangle,
+    Diamond,
+}
+
+/// The shape for a kind of agent: circle Claude Code, square Codex,
+/// triangle pi, diamond anything else.
+pub fn shape_of(agent: &str) -> Shape {
+    match agent {
+        "claude" => Shape::Circle,
+        "codex" => Shape::Square,
+        "pi" => Shape::Triangle,
+        _ => Shape::Diamond,
+    }
+}
+
+/// sRGB colour of a state, as in the extension's stylesheet; `noreceiver`
+/// and `offline` for the ring.
+pub fn color(state: &str) -> (u8, u8, u8) {
+    match state {
+        "listening" => (0xc0, 0x61, 0xcb),
+        "waiting" => (0xf6, 0xa0, 0x0a),
+        "error" => (0xe0, 0x1b, 0x24),
+        "working" => (0x35, 0x84, 0xe4),
+        "done" => (0x33, 0xd1, 0x7a),
+        "offline" => (0x5e, 0x5c, 0x64),
+        _ => (0x9a, 0x99, 0x96), // idle, noreceiver
+    }
+}
+
+/// How a state reads in the menu.
+pub fn words(state: AgentState) -> &'static str {
+    match state {
+        AgentState::Listening => "listening",
+        AgentState::Waiting => "waiting for you",
+        AgentState::Error => "error",
+        AgentState::Working => "working",
+        AgentState::Done => "done",
+        AgentState::Idle => "idle",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    pub shape: Shape,
+    pub color: (u8, u8, u8),
+    /// The session's one-character ID, cut out of the shape; empty for the
+    /// overall mark.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub mark: Mark,
+    pub title: String,
+    /// Orca terminal handle: clicking brings it to the front.
+    pub orca: Option<String>,
+}
+
+/// agentallyd as last read.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    /// The daemon answered.
+    pub running: bool,
+    pub status: Option<Status>,
+    pub sessions: Vec<SessionInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    pub marks: Vec<Mark>,
+    /// Sessions beyond [`MAX_MARKS`].
+    pub more: usize,
+    pub header: String,
+    /// `None` while the daemon is not running.
+    pub summary: Option<String>,
+    pub items: Vec<Item>,
+    pub legend: bool,
+    /// For VoiceOver and the tooltip.
+    pub accessible: String,
+}
+
+fn mark_text(s: &SessionInfo) -> String {
+    if !s.mark.is_empty() {
+        return s.mark.clone();
+    }
+    session_mark(s.n).map(String::from).unwrap_or_default()
+}
+
+fn agent(s: &SessionInfo) -> &str {
+    if s.agent.is_empty() {
+        &s.source
+    } else {
+        &s.agent
+    }
+}
+
+/// The last part of a path, or the start of the session id.
+fn place(s: &SessionInfo) -> String {
+    s.cwd
+        .as_deref()
+        .map(|c| c.trim_end_matches('/'))
+        .and_then(|c| c.rsplit('/').next())
+        .filter(|c| !c.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| s.id.chars().take(8).collect())
+}
+
+fn header(snap: &Snapshot) -> String {
+    let Some(st) = snap.status.as_ref().filter(|_| snap.running) else {
+        return "agentallyd is not running".into();
+    };
+    if !st.connected {
+        return match &st.conflict {
+            Some(c) => format!("Keypad: {c}"),
+            None => "Keypad: receiver not connected".into(),
+        };
+    }
+    if st.key_unit_online == Some(false) {
+        return "Keypad: off or asleep".into();
+    }
+    match st
+        .battery
+        .as_ref()
+        .and_then(|b| b.percent.map(|p| (p, b.charging)))
+    {
+        Some((p, Some(true))) => format!("Keypad: battery {p}%, charging"),
+        Some((p, _)) => format!("Keypad: battery {p}%"),
+        None => "Keypad: connected".into(),
+    }
+}
+
+pub fn view(snap: &Snapshot) -> View {
+    let connected = snap.running && snap.status.as_ref().is_some_and(|s| s.connected);
+    let state = if !snap.running {
+        "offline"
+    } else if !connected {
+        "noreceiver"
+    } else {
+        snap.status
+            .as_ref()
+            .and_then(|s| s.agent_state)
+            .unwrap_or(AgentState::Idle)
+            .name()
+    };
+    // By ID, as they were numbered; agentally's own (no ID) last.
+    let mut list: Vec<&SessionInfo> = if snap.running {
+        snap.sessions.iter().collect()
+    } else {
+        vec![]
+    };
+    list.sort_by(|a, b| (a.n == 0, a.n, &a.id).cmp(&(b.n == 0, b.n, &b.id)));
+
+    let shown: &[&SessionInfo] = if connected { &list } else { &[] };
+    let marks = if shown.is_empty() {
+        let hollow = state == "offline" || state == "noreceiver";
+        vec![Mark {
+            shape: if hollow { Shape::Ring } else { Shape::Circle },
+            color: color(state),
+            text: String::new(),
+        }]
+    } else {
+        shown
+            .iter()
+            .take(MAX_MARKS)
+            .map(|s| Mark {
+                shape: shape_of(agent(s)),
+                color: color(s.state.name()),
+                text: mark_text(s),
+            })
+            .collect()
+    };
+    let urgent = list.iter().map(|s| s.state).min();
+    let urgent_words = urgent.map(words).unwrap_or(match state {
+        "offline" => "agentallyd is not running",
+        "noreceiver" => "no receiver",
+        _ => "idle",
+    });
+    View {
+        more: shown.len().saturating_sub(MAX_MARKS),
+        marks,
+        header: header(snap),
+        summary: snap.running.then(|| {
+            if list.is_empty() {
+                "No agent sessions".into()
+            } else {
+                let s = snap.status.as_ref().and_then(|s| s.agent_state);
+                format!("Agents: {}", words(s.unwrap_or(AgentState::Idle)))
+            }
+        }),
+        items: list
+            .iter()
+            .map(|s| Item {
+                mark: Mark {
+                    shape: shape_of(agent(s)),
+                    color: color(s.state.name()),
+                    text: mark_text(s),
+                },
+                title: format!("{}   {}   {}", agent(s), place(s), words(s.state)),
+                orca: s.orca.clone(),
+            })
+            .collect(),
+        legend: !list.is_empty(),
+        accessible: format!("Agentally: {} agents, {urgent_words}", list.len()),
+    }
+}
+
+/// Example sessions for `--render … demo` (README picture): nothing from
+/// this machine.
+pub fn demo() -> Snapshot {
+    let s = |n: u32, agent: &str, state, cwd: &str, orca: bool| SessionInfo {
+        n,
+        mark: String::new(),
+        agent: agent.into(),
+        source: agent.into(),
+        id: format!("demo-{n}"),
+        state,
+        cwd: Some(cwd.into()),
+        orca: orca.then(|| format!("term-{n}")),
+        updated_ms_ago: 0,
+    };
+    Snapshot {
+        running: true,
+        status: Some(Status {
+            connected: true,
+            key_unit_online: Some(true),
+            agent_state: Some(AgentState::Waiting),
+            ..Status::default()
+        }),
+        sessions: vec![
+            s(1, "claude", AgentState::Waiting, "/p/web-shop", true),
+            s(2, "codex", AgentState::Working, "/p/api-server", true),
+            s(3, "claude", AgentState::Done, "/p/docs-site", false),
+            s(4, "pi", AgentState::Working, "/p/data-pipeline", true),
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(n: u32, agent: &str, state: AgentState) -> SessionInfo {
+        SessionInfo {
+            n,
+            mark: String::new(),
+            agent: agent.into(),
+            source: agent.into(),
+            id: format!("id-{n}"),
+            state,
+            cwd: Some(format!("/home/u/proj{n}/")),
+            orca: None,
+            updated_ms_ago: 0,
+        }
+    }
+
+    fn online(sessions: Vec<SessionInfo>) -> Snapshot {
+        Snapshot {
+            running: true,
+            status: Some(Status {
+                connected: true,
+                agent_state: sessions.iter().map(|s| s.state).min(),
+                ..Status::default()
+            }),
+            sessions,
+        }
+    }
+
+    #[test]
+    fn a_mark_per_session_by_id_with_the_id_inside() {
+        let v = view(&online(vec![
+            session(2, "codex", AgentState::Working),
+            session(11, "gemini", AgentState::Done),
+            session(1, "claude", AgentState::Waiting),
+            session(0, "agentally", AgentState::Listening),
+        ]));
+        let got: Vec<_> = v.marks.iter().map(|m| (m.shape, m.text.as_str())).collect();
+        assert_eq!(
+            got,
+            vec![
+                (Shape::Circle, "1"),
+                (Shape::Square, "2"),
+                (Shape::Diamond, "B"),
+                (Shape::Diamond, ""),
+            ]
+        );
+        assert_eq!(v.marks[0].color, color("waiting"));
+        assert_eq!(v.items[0].title, "claude   proj1   waiting for you");
+        assert_eq!(v.summary.as_deref(), Some("Agents: listening"));
+        assert_eq!(v.accessible, "Agentally: 4 agents, listening");
+        assert!(v.legend);
+    }
+
+    #[test]
+    fn more_than_six_shows_the_rest_as_a_count() {
+        let v = view(&online(
+            (1..=8)
+                .map(|n| session(n, "claude", AgentState::Idle))
+                .collect(),
+        ));
+        assert_eq!((v.marks.len(), v.more, v.items.len()), (6, 2, 8));
+    }
+
+    #[test]
+    fn one_overall_mark_without_sessions_receiver_or_daemon() {
+        let none = view(&online(vec![]));
+        assert_eq!(none.marks.len(), 1);
+        assert_eq!(none.marks[0].shape, Shape::Circle);
+        assert_eq!(none.summary.as_deref(), Some("No agent sessions"));
+        assert!(!none.legend);
+
+        let mut away = online(vec![session(1, "claude", AgentState::Working)]);
+        away.status.as_mut().unwrap().connected = false;
+        let v = view(&away);
+        assert_eq!(v.marks[0].shape, Shape::Ring);
+        assert_eq!(v.header, "Keypad: receiver not connected");
+        assert_eq!(v.items.len(), 1, "the menu still lists the agents");
+
+        let off = view(&Snapshot::default());
+        assert_eq!(off.marks[0].shape, Shape::Ring);
+        assert_eq!(off.marks[0].color, color("offline"));
+        assert_eq!(off.header, "agentallyd is not running");
+        assert_eq!(off.summary, None);
+    }
+
+    #[test]
+    fn header_shows_the_battery() {
+        let mut s = online(vec![]);
+        s.status.as_mut().unwrap().battery = Some(agentally_api::Battery {
+            millivolts: 4100,
+            percent: Some(80),
+            charging: Some(true),
+        });
+        assert_eq!(view(&s).header, "Keypad: battery 80%, charging");
+    }
+}

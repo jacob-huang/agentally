@@ -198,7 +198,7 @@ class AgentallyIndicator extends PanelMenu.Button {
 
     _onMessage(m) {
         if (m.type === 'subscribed' ||
-            (m.type === 'event' && ['agent', 'device', 'battery'].includes(m.event?.kind)))
+            (m.type === 'event' && ['agent', 'sessions', 'device', 'battery'].includes(m.event?.kind)))
             this._refresh();
     }
 

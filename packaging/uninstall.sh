@@ -98,7 +98,7 @@ fi
 step "services"
 if [ "$mac" = 1 ]; then
     domain="gui/$(id -u)"
-    for label in "$id" "$id-whisper" "$old" "$old-whisper"; do
+    for label in "$id" "$id-menubar" "$id-whisper" "$old" "$old-whisper"; do
         launchctl bootout "$domain/$label" 2>/dev/null && echo "stopped $label" || true
         rm -f "$HOME/Library/LaunchAgents/$label.plist"
     done

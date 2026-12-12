@@ -1,0 +1,405 @@
+//! The status item: marks drawn with AppKit, the menu, and the main loop.
+
+use std::cell::RefCell;
+use std::sync::mpsc;
+
+use agentally_api::Request;
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol};
+use objc2::{
+    define_class, msg_send, sel, AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
+};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSBezierPath, NSBitmapImageFileType,
+    NSBitmapImageRep, NSColor, NSCompositingOperation, NSDeviceRGBColorSpace, NSFont,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSMenu,
+    NSMenuItem, NSStatusBar, NSStatusItem, NSStringDrawing, NSVariableStatusItemLength,
+};
+use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString, NSTimer};
+
+use crate::client;
+use crate::view::{self, Mark, Shape, View};
+
+/// Mark size and the gap between marks in the bar, in points.
+const MARK: f64 = 15.0;
+const GAP: f64 = 3.0;
+/// Image height in the bar; the bar centres it.
+const HEIGHT: f64 = 18.0;
+/// Mark size in the menu.
+const MENU_MARK: f64 = 14.0;
+
+struct Ivars {
+    /// Orca terminal per menu item, by tag.
+    handles: RefCell<Vec<Option<String>>>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements; Target has no Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AgentallyMenuTarget"]
+    #[ivars = Ivars]
+    struct Target;
+
+    impl Target {
+        /// A session's menu item: bring its Orca terminal to the front.
+        #[unsafe(method(show:))]
+        fn show(&self, sender: &NSMenuItem) {
+            let handle = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|i| self.ivars().handles.borrow().get(i).cloned().flatten());
+            if let Some(handle) = handle {
+                std::thread::spawn(move || {
+                    let _ = client::request(&Request::OrcaShow { handle });
+                });
+            }
+        }
+
+        /// Quit until the next login.
+        #[unsafe(method(quit:))]
+        fn quit(&self, _sender: &NSMenuItem) {
+            std::process::exit(0);
+        }
+    }
+
+    unsafe impl NSObjectProtocol for Target {}
+);
+
+impl Target {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(Ivars {
+            handles: RefCell::new(vec![]),
+        });
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+fn srgb((r, g, b): (u8, u8, u8)) -> Retained<NSColor> {
+    let c = |v: u8| f64::from(v) / 255.0;
+    NSColor::colorWithSRGBRed_green_blue_alpha(c(r), c(g), c(b), 1.0)
+}
+
+/// Where the ID sits inside each shape (fractions of the size, from the
+/// top, as in the GNOME extension) and the font size.
+fn text_box(shape: Shape) -> (f64, f64) {
+    match shape {
+        Shape::Triangle => (0.66, 0.56),
+        Shape::Diamond => (0.5, 0.56),
+        Shape::Square => (0.5, 0.7),
+        Shape::Circle | Shape::Ring => (0.5, 0.68),
+    }
+}
+
+fn path(shape: Shape, r: NSRect) -> Retained<NSBezierPath> {
+    let (x, y, m) = (r.origin.x, r.origin.y, r.size.width);
+    let p = |px: f64, py: f64| NSPoint::new(x + px * m, y + py * m);
+    match shape {
+        Shape::Circle => NSBezierPath::bezierPathWithOvalInRect(r),
+        Shape::Ring => NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
+            p(0.06, 0.06),
+            NSSize::new(m * 0.88, m * 0.88),
+        )),
+        Shape::Square => NSBezierPath::bezierPathWithRect(NSRect::new(
+            p(0.08, 0.08),
+            NSSize::new(m * 0.84, m * 0.84),
+        )),
+        Shape::Triangle => {
+            let b = NSBezierPath::new();
+            b.moveToPoint(p(0.5, 1.0));
+            b.lineToPoint(p(1.0, 0.08));
+            b.lineToPoint(p(0.0, 0.08));
+            b.closePath();
+            b
+        }
+        Shape::Diamond => {
+            let b = NSBezierPath::new();
+            b.moveToPoint(p(0.5, 1.0));
+            b.lineToPoint(p(1.0, 0.5));
+            b.lineToPoint(p(0.5, 0.0));
+            b.lineToPoint(p(0.0, 0.5));
+            b.closePath();
+            b
+        }
+    }
+}
+
+/// Draw one mark into the current context: the shape in its colour, the ID
+/// cut out of it so the bar shows through.
+fn draw_mark(mark: &Mark, r: NSRect) {
+    let color = srgb(mark.color);
+    let shape = path(mark.shape, r);
+    if mark.shape == Shape::Ring {
+        color.setStroke();
+        shape.setLineWidth(r.size.width * 0.12);
+        shape.stroke();
+        return;
+    }
+    color.setFill();
+    shape.fill();
+    if mark.text.is_empty() {
+        return;
+    }
+    let (from_top, size) = text_box(mark.shape);
+    let m = r.size.width;
+    let font = NSFont::boldSystemFontOfSize((m * size).round());
+    let text = NSString::from_str(&mark.text);
+    let black = NSColor::blackColor();
+    let attrs = unsafe {
+        NSDictionary::<_, AnyObject>::from_slices(
+            &[NSFontAttributeName, NSForegroundColorAttributeName],
+            &[font.as_ref(), black.as_ref()],
+        )
+    };
+    let width = unsafe { text.sizeWithAttributes(Some(&attrs)) }.width;
+    // drawAtPoint puts the line's bottom (descender) at y; centre the
+    // capitals on the point.
+    let cx = r.origin.x + m * 0.5;
+    let cy = r.origin.y + m * (1.0 - from_top);
+    let at = NSPoint::new(
+        cx - width / 2.0,
+        cy - font.capHeight() / 2.0 + font.descender(),
+    );
+    let Some(ctx) = NSGraphicsContext::currentContext() else {
+        return;
+    };
+    ctx.saveGraphicsState();
+    ctx.setCompositingOperation(NSCompositingOperation::DestinationOut);
+    unsafe { text.drawAtPoint_withAttributes(at, Some(&attrs)) };
+    ctx.restoreGraphicsState();
+}
+
+/// The bar image: the marks, then "+N" for the rest. Drawn when shown, so
+/// it is sharp at any scale.
+fn bar_image(marks: &[Mark], more: usize) -> Retained<NSImage> {
+    let more = (more > 0).then(|| format!("+{more}"));
+    let font = NSFont::boldSystemFontOfSize(11.0);
+    let more_width = more.as_ref().map_or(0.0, |t| {
+        let attrs = unsafe {
+            NSDictionary::<_, AnyObject>::from_slices(&[NSFontAttributeName], &[font.as_ref()])
+        };
+        unsafe { NSString::from_str(t).sizeWithAttributes(Some(&attrs)) }.width + GAP
+    });
+    let n = marks.len() as f64;
+    let size = NSSize::new(n * MARK + (n - 1.0).max(0.0) * GAP + more_width, HEIGHT);
+    let marks = marks.to_vec();
+    let draw = RcBlock::new(move |_r: NSRect| -> Bool {
+        let y = ((HEIGHT - MARK) / 2.0).round();
+        let mut x = 0.0;
+        for m in &marks {
+            draw_mark(m, NSRect::new(NSPoint::new(x, y), NSSize::new(MARK, MARK)));
+            x += MARK + GAP;
+        }
+        if let Some(t) = &more {
+            let font = NSFont::boldSystemFontOfSize(11.0);
+            let label = NSColor::labelColor();
+            let attrs = unsafe {
+                NSDictionary::<_, AnyObject>::from_slices(
+                    &[NSFontAttributeName, NSForegroundColorAttributeName],
+                    &[font.as_ref(), label.as_ref()],
+                )
+            };
+            let at = NSPoint::new(x, HEIGHT / 2.0 - font.capHeight() / 2.0 + font.descender());
+            unsafe { NSString::from_str(t).drawAtPoint_withAttributes(at, Some(&attrs)) };
+        }
+        Bool::YES
+    });
+    let image = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
+    image.setTemplate(false);
+    image
+}
+
+/// One mark at menu size.
+fn mark_image(mark: &Mark) -> Retained<NSImage> {
+    let mark = mark.clone();
+    let draw = RcBlock::new(move |r: NSRect| -> Bool {
+        draw_mark(&mark, r);
+        Bool::YES
+    });
+    let image = NSImage::imageWithSize_flipped_drawingHandler(
+        NSSize::new(MENU_MARK, MENU_MARK),
+        false,
+        &draw,
+    );
+    image.setTemplate(false);
+    image
+}
+
+fn text_item(mtm: MainThreadMarker, title: &str) -> Retained<NSMenuItem> {
+    let item = NSMenuItem::new(mtm);
+    item.setTitle(&NSString::from_str(title));
+    item.setEnabled(false);
+    item
+}
+
+/// Show a view in the status item and rebuild the menu.
+fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: MainThreadMarker) {
+    let accessible = NSString::from_str(&v.accessible);
+    if let Some(button) = item.button(mtm) {
+        let image = bar_image(&v.marks, v.more);
+        image.setAccessibilityDescription(Some(&accessible));
+        button.setImage(Some(&image));
+        button.setToolTip(Some(&accessible));
+    }
+
+    menu.removeAllItems();
+    menu.addItem(&text_item(mtm, &v.header));
+    if let Some(s) = &v.summary {
+        menu.addItem(&text_item(mtm, s));
+    }
+    if !v.items.is_empty() {
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+    }
+    let mut handles = vec![];
+    for (i, it) in v.items.iter().enumerate() {
+        let m = NSMenuItem::new(mtm);
+        m.setTitle(&NSString::from_str(&it.title));
+        m.setImage(Some(&mark_image(&it.mark)));
+        m.setTag(i as isize);
+        if it.orca.is_some() {
+            unsafe {
+                m.setTarget(Some(target));
+                m.setAction(Some(sel!(show:)));
+            }
+            m.setToolTip(Some(&NSString::from_str("Show this agent's Orca terminal")));
+        } else {
+            // Not in Orca: nothing to switch to.
+            m.setEnabled(false);
+        }
+        menu.addItem(&m);
+        handles.push(it.orca.clone());
+    }
+    *target.ivars().handles.borrow_mut() = handles;
+    if v.legend {
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&text_item(
+            mtm,
+            "●  Claude Code     ■  Codex     ▲  pi     ◆  other",
+        ));
+    }
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    let quit = NSMenuItem::new(mtm);
+    quit.setTitle(&NSString::from_str("Hide until next login"));
+    unsafe {
+        quit.setTarget(Some(target));
+        quit.setAction(Some(sel!(quit:)));
+    }
+    menu.addItem(&quit);
+}
+
+/// `--render FILE.png [demo]`: the bar image at 4x as a PNG with a
+/// transparent background (for checks and the README), from the running
+/// daemon or from example sessions.
+fn render(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        eprintln!("usage: agentally-menubar --render FILE.png [demo]");
+        return 2;
+    };
+    let snap = if args.get(1).map(String::as_str) == Some("demo") {
+        view::demo()
+    } else {
+        client::snapshot()
+    };
+    let v = view::view(&snap);
+    let image = bar_image(&v.marks, v.more);
+    let size = image.size();
+    let scale = 4.0;
+    let Some(rep) = (unsafe {
+        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(),
+            std::ptr::null_mut(),
+            (size.width * scale) as isize,
+            (size.height * scale) as isize,
+            8,
+            4,
+            true,
+            false,
+            NSDeviceRGBColorSpace,
+            0,
+            0,
+        )
+    }) else {
+        eprintln!("cannot make a bitmap");
+        return 1;
+    };
+    rep.setSize(size);
+    let Some(ctx) = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep) else {
+        eprintln!("cannot draw into the bitmap");
+        return 1;
+    };
+    NSGraphicsContext::saveGraphicsState_class();
+    NSGraphicsContext::setCurrentContext(Some(&ctx));
+    image.drawInRect(NSRect::new(NSPoint::new(0.0, 0.0), size));
+    ctx.flushGraphics();
+    NSGraphicsContext::restoreGraphicsState_class();
+    let data = unsafe {
+        rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    };
+    match data.map(|d| std::fs::write(path, d.to_vec())) {
+        Some(Ok(())) => {
+            println!("{path}: {}", v.accessible);
+            0
+        }
+        _ => {
+            eprintln!("cannot write {path}");
+            1
+        }
+    }
+}
+
+pub fn main() -> i32 {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(mtm) = MainThreadMarker::new() else {
+        eprintln!("agentally-menubar must run on the main thread");
+        return 1;
+    };
+    match args.first().map(String::as_str) {
+        Some("--render") => return render(&args[1..]),
+        Some("-h" | "--help") => {
+            println!(
+                "agentally-menubar: the Agentally menu bar indicator (macOS). A mark per agent:\n\
+                 shape = which agent, colour = its state, ID inside. Started at login by\n\
+                 Agentally.app; `--render FILE.png [demo]` writes the bar as a picture."
+            );
+            return 0;
+        }
+        Some("-V" | "--version") => {
+            println!("agentally-menubar {}", env!("CARGO_PKG_VERSION"));
+            return 0;
+        }
+        _ => {}
+    }
+
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+    let menu = NSMenu::new(mtm);
+    menu.setAutoenablesItems(false);
+    item.setMenu(Some(&menu));
+    let target = Target::new(mtm);
+    apply(
+        &item,
+        &menu,
+        &target,
+        &view::view(&view::Snapshot::default()),
+        mtm,
+    );
+
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || client::watch(tx));
+    let last: RefCell<Option<View>> = RefCell::new(None);
+    let tick = RcBlock::new(move |_t| {
+        let Some(snap) = rx.try_iter().last() else {
+            return;
+        };
+        let v = view::view(&snap);
+        if last.borrow().as_ref() != Some(&v) {
+            apply(&item, &menu, &target, &v, mtm);
+            *last.borrow_mut() = Some(v);
+        }
+    });
+    let _timer =
+        unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.25, true, &tick) };
+    app.run();
+    0
+}

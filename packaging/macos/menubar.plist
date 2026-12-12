@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>io.github.jacob-huang.agentally-menubar</string>
+    <key>ProgramArguments</key>
+    <array><string>@APP@/Contents/MacOS/agentally-menubar</string></array>
+    <key>AssociatedBundleIdentifiers</key><string>io.github.jacob-huang.agentally</string>
+    <key>RunAtLoad</key><true/>
+    <!-- "Hide until next login" exits 0: not restarted until then. -->
+    <key>KeepAlive</key>
+    <dict><key>SuccessfulExit</key><false/></dict>
+    <key>ThrottleInterval</key><integer>5</integer>
+    <key>ProcessType</key><string>Interactive</string>
+    <key>LimitLoadToSessionType</key><string>Aqua</string>
+    <key>StandardOutPath</key><string>@LOG@</string>
+    <key>StandardErrorPath</key><string>@LOG@</string>
+</dict>
+</plist>

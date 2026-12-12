@@ -561,6 +561,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
     controls.config_stamp = controls.stamp();
     controls.apply(&hub, &mut engine);
     let mut last_agent: Option<AgentState> = None;
+    let mut last_sessions: Option<u64> = None;
     let mut api: Option<HidApi> = None;
     let mut waiting_logged = false;
     #[cfg(target_os = "macos")]
@@ -672,11 +673,17 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             controls.reload_if_changed(&hub, &mut engine, now);
             controls.tick(&hub, now);
             let cfg = hub.config();
-            let agent = {
+            let (agent, sessions, count) = {
                 let mut r = hub.registry.lock().unwrap();
                 r.expire(now);
-                r.aggregate()
+                (r.aggregate(), r.signature(), r.len())
             };
+            if last_sessions != Some(sessions) {
+                if last_sessions.is_some() {
+                    hub.publish(Event::Sessions { count });
+                }
+                last_sessions = Some(sessions);
+            }
             let lights = cfg.lights(agent);
             if last_agent != Some(agent) {
                 log!("agent state {} → LEDs {:?}", agent.name(), lights.pattern);

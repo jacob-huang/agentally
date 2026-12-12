@@ -27,6 +27,19 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  # The macOS-only code (transport, key actions, the menu bar indicator)
+  # does not build on Linux.
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
   deb:
     runs-on: ubuntu-latest
     steps:

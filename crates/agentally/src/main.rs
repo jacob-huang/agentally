@@ -643,6 +643,7 @@ fn describe(e: &Event) -> String {
                 None => ", charging unknown",
             }
         ),
+        Event::Sessions { count } => format!("sessions changed ({count})"),
         Event::Device {
             connected,
             key_unit_online,

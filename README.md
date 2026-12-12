@@ -2,7 +2,8 @@
 
 Agentally keeps an eye on your AI coding agents (Claude Code, Codex, pi and
 anything running in Orca) and puts their state where you can see and act on
-it: on the LEDs of a small keypad and in the GNOME top bar. The knob takes
+it: on the LEDs of a small keypad and in the top bar (GNOME) or menu bar
+(macOS). The knob takes
 you to the agent that needs you, a key dictates to it, another submits.
 
 It drives the [Ulanzi AU05](https://www.ulanzi.com/products/au05-vibe-key-ai-voice-input-keypad-i018)
@@ -38,13 +39,13 @@ the keypad's battery](docs/topbar.png)
   the focus, e.g. the knob switches browser tabs in Firefox and scrolls
   elsewhere. macOS needs nothing extra; on GNOME a small Shell extension
   reports the focused app.
-- **Top-bar indicator on GNOME.** One mark per agent, in fixed order by
-  its ID: the shape says which agent (circle Claude Code, square Codex,
+- **Agents in the top bar (GNOME) and menu bar (macOS).** One mark per
+  agent, in fixed order by its ID: the shape says which agent (circle Claude Code, square Codex,
   triangle pi, diamond other), the colour its state (amber waiting, red
   error, blue working, green done, grey idle), and the ID (1–9, then A–Z,
   then a–z) sits inside it. The menu shows the keypad's
   battery and every agent; a click brings an agent's Orca terminal to the
-  front.
+  front. On macOS, "Hide until next login" in the menu removes it for now.
 - **Moves between computers.** Put the receiver on a KVM switch and run
   agentally on each machine: the one that gets it takes over by itself.
 - **Keypad settings.** Noise reduction, standby and sleep delays, lights
@@ -170,6 +171,7 @@ the keys back to the firmware (after 5 idle minutes).
 | `crates/agentally-config` | Config file: built-in defaults (`default.toml`), parsing and validation |
 | `crates/agentallyd` | Daemon: owns the receiver, vendor mode, idle handoff, gestures, key actions, voice input, agent sessions, LEDs, socket server |
 | `crates/agentally` | CLI client: `status`, `monitor`, `sessions`, `keys`, `voice`, `hooks`, `config` and more (`agentally --help`) |
+| `crates/agentally-menubar` | macOS menu bar indicator (AppKit); `packaging/gnome-shell` is the GNOME one |
 | `tools/` | Python capture and test tools used for protocol discovery |
 | `fixtures/` | Decrypted captures from our unit, replayed by the tests |
 | `install.sh` | The one-line installer |
@@ -194,6 +196,7 @@ Events after `subscribe` (preceded by the current device and battery state):
     {"type":"event","t_ms":…,"event":{"kind":"battery","battery":{"millivolts":4105,"percent":100,"charging":true}}}
     {"type":"event","t_ms":…,"event":{"kind":"device","connected":true,"key_unit_online":true,"mode":"vendor"}}
     {"type":"event","t_ms":…,"event":{"kind":"agent","state":"done"}}
+    {"type":"event","t_ms":…,"event":{"kind":"sessions","count":3}}
     {"type":"event","t_ms":…,"event":{"kind":"gesture","control":"key2","gesture":"tap"}}
     {"type":"event","t_ms":…,"event":{"kind":"voice","state":"delivered","detail":"run the tests"}}
     {"type":"event","t_ms":…,"event":{"kind":"voice_deliver","mode":"orca"}}

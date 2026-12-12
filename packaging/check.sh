@@ -29,6 +29,11 @@ else
     fail "speech-to-text server not running"
 fi
 if [ "$mac" = 1 ]; then
+    if running agentally-menubar; then
+        pass "menu bar indicator running"
+    else
+        note "menu bar indicator not running (hidden until the next login, or: agentally update)"
+    fi
     if codesign --verify --strict "$app" 2>/dev/null; then pass "Agentally.app signature"; else fail "the signature of $app is broken; install agentally again"; fi
 else
     # A rule in /etc overrides the packaged one with the same name.
