@@ -8,6 +8,7 @@ pub mod actions;
 #[cfg(target_os = "macos")]
 pub mod audioqueue;
 pub mod device;
+pub mod devsettings;
 pub mod engine;
 #[cfg(target_os = "macos")]
 pub mod focus_macos;

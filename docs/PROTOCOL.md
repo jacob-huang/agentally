@@ -402,13 +402,28 @@ History of the 2026-12-10 case, from the ser9max log and the user's account
 | `0x0B` | active state, byte 2 bit 0 | OTHERS (vibekey-elements) |
 | `0xF0` | key unit power-on | OTHERS (vibekey-elements) |
 
-## 9. Writes known but not yet exercised by us
+## 9. Settings writes (`vibekey device`, OURS 2026-12-12, fw 4.6.3)
+
+Each was written through `vibekey device set`, read back, and set back.
+None of these writes is acknowledged in a way we rely on; vibekeyd checks
+each by reading it back.
+
+| Write | Frame | Result |
+| --- | --- | --- |
+| Sleep delay | `01 01 42 02 <u32le s>` | 3600 → 7200 → 3600 read back; 180 s made the unit sleep in the stuck-lights rounds 1 and 2 |
+| Standby delay | `01 01 2c 02 <u32le s>` | 300 → 600 → 300 read back |
+| Noise reduction | `01 01 90 04 <level> <low u16le> <high u16le>` | level 0 → 1 → 0 read back. On: Studio's parameters 1600 / 1000. Off: the parameters read before are kept. Measured on the USB mic, room noise only: RMS about 7 off, about 1 on (16 dB less), 7 again off |
+| Lighting mode | `01 0b 88 04 01 00 <mode> …` | Active → On (all four solid, key 1 included) → Off (all dark) → Active (vibekeyd relit the agent state) |
+| Brightness | `01 0b 88 04 <02, 20, 40> <led> …` | Overall brightness (mask 2) plus every LED's breathing (0x20) and solid (0x40) brightness. Camera, amber pixels: breathing knob peak 10468 at 7, 12428 at 20, 3395 at 2; solid middle key 945 at 7, 5047 at 20, 0 at 2. So the per-LED values set what Active mode shows |
+
+Not offered:
+- **Mic switch** `01 01 2a`: acknowledged but has no effect (section 6, and halokey on 4.4.2).
+- **Firmware, image, key table writes**: see below.
+
+### Writes known but not yet exercised by us
 
 | Write | Frame | Notes |
 | --- | --- | --- |
-| Noise reduction | `01 01 90 04 <level> 40 06 e8 03` | halokey read-back verified |
-| Standby delay | `01 01 2c 02 <u32le>` | vibekey-elements |
-| Sleep delay | `01 01 42 02 <u32le>` | vibekey-elements |
 | Hooks mode | `01 0b 89 04 <0/1>` | exercised 2026-12-09: acked `81 0b 89 10 <v>`, no visible effect on key 1; restored to 0 |
 | Reboot | `01 01 0c 00` | vibekey-elements |
 | Firmware (`0x1E`/`0x1F`), image (`0x15`) | - | never send |

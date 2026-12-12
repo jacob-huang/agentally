@@ -28,6 +28,8 @@ an M1 Mac mini with macOS 27). Unaffiliated with Ulanzi; see [Licence and notice
   reports the focused app.
 - **Moves between computers.** Put the receiver on a KVM switch and run
   vibekey on each machine: the one that gets it takes over by itself.
+- **Keypad settings.** Noise reduction, standby and sleep delays, lights
+  mode and brightness, from `vibekey device`.
 - **Plays nice with the firmware.** After 5 idle minutes the keys go back to
   the firmware so the key unit can sleep; the next press wakes vibekey and
   still counts. Stopping the daemon restores your own LED settings.
@@ -110,9 +112,26 @@ Speech models stay in `~/.local/share/vibekey`, settings in `~/.config/vibekey`.
 ## Everyday use
 
 Everyday commands: `vibekey status`, `vibekey check`, `vibekey monitor` (live events),
-`vibekey sessions`, `vibekey keys`, `vibekey voice deliver [type|orca]`.
+`vibekey sessions`, `vibekey keys`, `vibekey device`, `vibekey voice deliver [type|orca]`.
 If the keypad's lights stay dark while it works otherwise, run
 `vibekey fix-lights` before turning it off and on.
+
+### Keypad settings
+
+`vibekey device` shows the settings stored on the keypad itself;
+`vibekey device set <setting> <value>` changes one and reads it back:
+
+| Setting | Values | On our unit |
+| --- | --- | --- |
+| `noise-reduction` | `on`, `off` (on cuts room noise about 16 dB) | off |
+| `standby` | 10 s to 1 h, e.g. `300`, `5m` | 5 min |
+| `sleep` | `never`, or 1 min to 24 h, e.g. `1h` (asleep: offline until a key press) | 1 h |
+| `lights` | `active` (agent states), `on` (all solid), `off` | active |
+| `brightness` | 0 to 20, every LED | 7 |
+
+They live on the keypad, so they go with it to other computers and stay
+after vibekey stops. Standby and sleep only start once vibekey has handed
+the keys back to the firmware (after 5 idle minutes).
 
 ## Documentation
 
@@ -121,6 +140,7 @@ If the keypad's lights stay dark while it works otherwise, run
 - [docs/VOICE.md](docs/VOICE.md): dictation, delivery choices, speech models measured
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): the vendor protocol, with the evidence for each claim
 - [docs/PLAN.md](docs/PLAN.md): design and phased plan, with status
+- [docs/COMPARISON.md](docs/COMPARISON.md): vibekey next to HaloKey and the other AU05 projects
 - [docs/PUBLISHING.md](docs/PUBLISHING.md), [docs/phase0-report.md](docs/phase0-report.md)
 
 ## Layout

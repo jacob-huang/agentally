@@ -89,6 +89,41 @@ fn repair(hub: &Hub, step: vibekey_api::RepairStep) -> Message {
     }
 }
 
+/// Hand a `vibekey device` request to the device thread and wait for the
+/// settings it read.
+fn device_settings(hub: &Hub, change: Option<vibekey_api::DeviceChange>) -> Message {
+    if let Some(Err(message)) = change.map(|c| c.check()) {
+        return Message::Error { message };
+    }
+    let st = hub.status();
+    if !st.connected || st.key_unit_online != Some(true) {
+        return Message::Error {
+            message: "the key unit is not reachable (receiver not connected, or key unit off or asleep: press a key to wake it)"
+                .into(),
+        };
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut slot = hub.device_settings.lock().unwrap();
+        if slot.is_some() {
+            return Message::Error {
+                message: "another settings request is running".into(),
+            };
+        }
+        *slot = Some((change, tx));
+    }
+    match rx.recv_timeout(std::time::Duration::from_secs(40)) {
+        Ok(Ok((settings, changed))) => Message::DeviceSettings { settings, changed },
+        Ok(Err(message)) => Message::Error { message },
+        Err(_) => {
+            hub.device_settings.lock().unwrap().take();
+            Message::Error {
+                message: "the device thread did not run the request".into(),
+            }
+        }
+    }
+}
+
 fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
     let mut out = stream.try_clone()?;
     for line in BufReader::new(stream).lines() {
@@ -177,6 +212,7 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 Message::Ok
             }
             Ok(Request::LightsRepair { step }) => repair(hub, step),
+            Ok(Request::DeviceSettings { set }) => device_settings(hub, set),
             Ok(Request::Sessions) => Message::Sessions {
                 sessions: hub.registry.lock().unwrap().list(Instant::now()),
             },

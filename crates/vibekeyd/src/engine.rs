@@ -874,6 +874,36 @@ impl Engine {
         self.next_light_write = now;
     }
 
+    /// Whether settings may be written: tested firmware, or
+    /// `device.untested_firmware`.
+    pub fn writes_allowed(&self) -> bool {
+        self.leds_allowed()
+    }
+
+    /// Change the lighting record's mode or brightness (`vibekey device
+    /// set`): the writes for it, sent at once. The record here is updated so
+    /// the effect writes that follow carry the change; leaving the mode
+    /// Active stops them, returning to Active writes the effects again.
+    pub fn change_lighting(
+        &mut self,
+        change: impl FnOnce(&mut Lighting),
+        now: Instant,
+    ) -> Result<Vec<Vec<u8>>, String> {
+        let cur = self
+            .lighting
+            .clone()
+            .ok_or("the lighting record has not been read yet")?;
+        let mut next = cur.clone();
+        change(&mut next);
+        let writes = settings::lighting_writes(&next, &cur)
+            .map_err(|e| format!("lighting write refused: {e}"))?;
+        if next.mode == 2 && cur.mode != 2 {
+            self.relight_now(now);
+        }
+        self.lighting = Some(next);
+        Ok(writes)
+    }
+
     pub fn lighting_mode(&self) -> Option<u8> {
         self.lighting.as_ref().map(|l| l.mode)
     }

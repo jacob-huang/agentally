@@ -628,6 +628,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             &mut controls,
         );
         let mut repair: Option<crate::repair::Run> = None;
+        let mut dev_job: Option<crate::devsettings::Job> = None;
         let mut last_status = Instant::now() - STATUS_EVERY;
         let mut last_mode = engine.mode();
         while ok {
@@ -641,6 +642,9 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 Ok(Some(frame)) => {
                     if let Some(r) = repair.as_mut() {
                         r.record(&frame, now);
+                    }
+                    if let Some(j) = dev_job.as_mut() {
+                        j.record(&frame);
                     }
                     ok = execute(
                         engine.on_frame(&frame, now),
@@ -683,7 +687,32 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 engine.clear_pattern();
             }
             engine.set_agent_active(agent != AgentState::Idle);
-            if repair.is_none() {
+            // One job at a time: a settings job and a repair step both
+            // write to the device and read its replies.
+            if repair.is_none() && dev_job.is_none() {
+                if let Some((change, tx)) = hub.device_settings.lock().unwrap().take() {
+                    match crate::devsettings::Job::start(change, &engine, now, tx) {
+                        Ok(j) => dev_job = Some(j),
+                        Err((e, tx)) => {
+                            let _ = tx.send(Err(e));
+                        }
+                    }
+                }
+            }
+            if let Some(j) = dev_job.as_mut() {
+                let (actions, done) = j.poll(&mut engine, now);
+                ok &= execute(actions, &mut transport, &hub, &mut controls);
+                if let Some(r) = done {
+                    let j = dev_job.take().unwrap();
+                    match (&r, j.change()) {
+                        (Ok((_, true)), Some(c)) => log!("device setting changed: {c:?}"),
+                        (Err(e), Some(c)) => log!("device setting {c:?} failed: {e}"),
+                        _ => {}
+                    }
+                    j.finish(r);
+                }
+            }
+            if repair.is_none() && dev_job.is_none() {
                 if let Some((step, tx)) = hub.repair.lock().unwrap().take() {
                     match crate::repair::Run::start(step, &engine, now, tx) {
                         Ok(r) => {
@@ -786,6 +815,9 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         }
         if let Some(r) = repair.take() {
             r.abort("the receiver went away during the step");
+        }
+        if let Some(j) = dev_job.take() {
+            j.finish(Err("the receiver went away".into()));
         }
         drop(grab);
         controls.grabbed = false;

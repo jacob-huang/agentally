@@ -84,6 +84,14 @@ pub struct Hub {
             std::sync::mpsc::Sender<crate::repair::Reply>,
         )>,
     >,
+    /// A `vibekey device` request for the device thread, with where to send
+    /// the settings.
+    pub device_settings: Mutex<
+        Option<(
+            Option<vibekey_api::DeviceChange>,
+            std::sync::mpsc::Sender<crate::devsettings::Reply>,
+        )>,
+    >,
 }
 
 impl Hub {
@@ -97,6 +105,7 @@ impl Hub {
             keys_refresh: Default::default(),
             update: Mutex::default(),
             repair: Mutex::default(),
+            device_settings: Mutex::default(),
         }
     }
 

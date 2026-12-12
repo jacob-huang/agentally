@@ -1,5 +1,6 @@
 //! `vibekey`: command-line client for `vibekeyd`.
 
+mod device;
 mod fix_lights;
 mod hooks;
 mod update;
@@ -103,6 +104,16 @@ enum Cmd {
     /// lights are back, and save what the keypad reported. Run this before
     /// turning the keypad off and on.
     FixLights,
+    /// The keypad's own settings: noise reduction, standby and sleep delays,
+    /// lights mode and brightness. They are stored on the keypad, so they go
+    /// with it to other computers. No arguments: show them.
+    Device {
+        /// Print the raw JSON reply.
+        #[arg(long)]
+        json: bool,
+        #[command(subcommand)]
+        action: Option<DeviceAction>,
+    },
     /// Install the latest release, after asking.
     Update {
         /// Only say whether there is a newer release.
@@ -122,6 +133,17 @@ enum Cmd {
     Config {
         #[command(subcommand)]
         action: ConfigAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum DeviceAction {
+    /// Change one setting on the keypad, then read it back. A value it
+    /// already has is not written again.
+    Set {
+        #[arg(value_enum)]
+        setting: device::Setting,
+        value: String,
     },
 }
 
@@ -358,6 +380,10 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         Cmd::Setup { args } => return update::script("setup.sh", &args),
         Cmd::Check => return update::script("check.sh", &[]),
         Cmd::FixLights => return fix_lights::run(path),
+        Cmd::Device { json, action } => {
+            let set = action.map(|DeviceAction::Set { setting, value }| (setting, value));
+            return device::run(path, set, json);
+        }
         Cmd::Update {
             check: true, json, ..
         } => return update::check(json),

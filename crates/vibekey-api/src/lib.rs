@@ -144,6 +144,137 @@ pub enum Request {
     LightsRepair {
         step: RepairStep,
     },
+    /// The settings stored on the keypad, read from it; with `set`, after
+    /// making that one change and reading it back. Answered with
+    /// [`Message::DeviceSettings`].
+    #[serde(rename = "device.settings")]
+    DeviceSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set: Option<DeviceChange>,
+    },
+}
+
+/// One change to the keypad's own settings. Each is a fixed command; a client
+/// cannot send frames of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum DeviceChange {
+    /// Microphone noise reduction on or off (Ulanzi Studio's switch).
+    NoiseReduction(bool),
+    /// Seconds without the host until the key unit goes into standby.
+    StandbyDelay(u32),
+    /// Seconds until the key unit sleeps (offline until a key press); 0 never.
+    SleepDelay(u32),
+    /// Lighting mode.
+    LightsMode(LightsMode),
+    /// Brightness 0 to 20 of every LED, solid and breathing, in every mode.
+    Brightness(u8),
+}
+
+/// Limits of [`DeviceChange`] values.
+pub const BRIGHTNESS_MAX: u8 = 20;
+pub const STANDBY_DELAY_RANGE: std::ops::RangeInclusive<u32> = 10..=3600;
+pub const SLEEP_DELAY_RANGE: std::ops::RangeInclusive<u32> = 60..=86_400;
+
+impl DeviceChange {
+    /// `Err` with the reason if the value is out of range.
+    pub fn check(self) -> Result<(), String> {
+        let ok = match self {
+            DeviceChange::NoiseReduction(_) | DeviceChange::LightsMode(_) => true,
+            DeviceChange::StandbyDelay(s) => STANDBY_DELAY_RANGE.contains(&s),
+            DeviceChange::SleepDelay(s) => s == 0 || SLEEP_DELAY_RANGE.contains(&s),
+            DeviceChange::Brightness(b) => b <= BRIGHTNESS_MAX,
+        };
+        if ok {
+            return Ok(());
+        }
+        Err(match self {
+            DeviceChange::StandbyDelay(_) => format!(
+                "standby delay must be {} s to {} s",
+                STANDBY_DELAY_RANGE.start(),
+                STANDBY_DELAY_RANGE.end()
+            ),
+            DeviceChange::SleepDelay(_) => format!(
+                "sleep delay must be never (0), or {} s to {} s",
+                SLEEP_DELAY_RANGE.start(),
+                SLEEP_DELAY_RANGE.end()
+            ),
+            _ => format!("brightness must be 0 to {BRIGHTNESS_MAX}"),
+        })
+    }
+}
+
+/// The firmware's lighting mode. vibekeyd shows agent states only in Active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LightsMode {
+    /// Every LED off.
+    Off,
+    /// Every LED on, solid (Studio's "Always On"); per-LED effects ignored.
+    On,
+    /// Each LED shows its own effect (Studio's "Active" or work mode).
+    Active,
+}
+
+impl LightsMode {
+    pub fn from_byte(b: u8) -> Option<LightsMode> {
+        match b {
+            0 => Some(LightsMode::Off),
+            1 => Some(LightsMode::On),
+            2 => Some(LightsMode::Active),
+            _ => None,
+        }
+    }
+
+    pub fn byte(self) -> u8 {
+        match self {
+            LightsMode::Off => 0,
+            LightsMode::On => 1,
+            LightsMode::Active => 2,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            LightsMode::Off => "off",
+            LightsMode::On => "on",
+            LightsMode::Active => "active",
+        }
+    }
+}
+
+/// The keypad's settings as read back. `None`: no reply in time.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceSettings {
+    pub noise_reduction: Option<bool>,
+    pub standby_delay: Option<u32>,
+    pub sleep_delay: Option<u32>,
+    /// Raw mode byte; see [`LightsMode::from_byte`].
+    pub lights_mode: Option<u8>,
+    /// Brightness of Always On (the record's overall brightness).
+    pub brightness: Option<u8>,
+    /// Solid brightness of key 1, key 2, key 3 and the knob.
+    pub solid_brightness: Option<[u8; 4]>,
+    /// Breathing brightness of key 1, key 2, key 3 and the knob.
+    pub breathing_brightness: Option<[u8; 4]>,
+}
+
+impl DeviceSettings {
+    /// Whether the read-back shows `change` in effect; `None` if the setting
+    /// was not read back.
+    pub fn shows(&self, change: DeviceChange) -> Option<bool> {
+        Some(match change {
+            DeviceChange::NoiseReduction(on) => self.noise_reduction? == on,
+            DeviceChange::StandbyDelay(s) => self.standby_delay? == s,
+            DeviceChange::SleepDelay(s) => self.sleep_delay? == s,
+            DeviceChange::LightsMode(m) => self.lights_mode? == m.byte(),
+            DeviceChange::Brightness(b) => {
+                self.brightness? == b
+                    && self.solid_brightness? == [b; 4]
+                    && self.breathing_brightness? == [b; 4]
+            }
+        })
+    }
 }
 
 /// The fixed steps of `vibekey fix-lights`, for a key unit whose lights stay
@@ -240,6 +371,12 @@ pub enum Message {
     /// `+<ms>` since the step began. Heartbeats and their echoes are left out.
     Frames {
         frames: Vec<String>,
+    },
+    /// Reply to `device.settings`. `changed`: a write was sent (false when
+    /// the keypad already had the value, or nothing was asked to change).
+    DeviceSettings {
+        settings: DeviceSettings,
+        changed: bool,
     },
     Error {
         message: String,

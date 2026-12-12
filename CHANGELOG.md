@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- `vibekey device` shows the settings stored on the keypad, and
+  `vibekey device set` changes one: microphone noise reduction, standby and
+  sleep delays, lights mode (active, on, off) and brightness. Each change is
+  read back from the keypad; a value it already has is not written again.
+
 ## 0.2.7
 
 - Linux: the package no longer starts vibekeyd for every account on the
