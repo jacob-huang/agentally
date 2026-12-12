@@ -411,7 +411,11 @@ mod tests {
     use AgentState::*;
 
     fn numbers(r: &Registry, t: Instant) -> Vec<(String, u32, String)> {
-        let mut v: Vec<_> = r.list(t).into_iter().map(|s| (s.id, s.n, s.agent)).collect();
+        let mut v: Vec<_> = r
+            .list(t)
+            .into_iter()
+            .map(|s| (s.id, s.n, s.agent))
+            .collect();
         v.sort();
         v
     }
