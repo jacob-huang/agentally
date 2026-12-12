@@ -146,8 +146,10 @@ if [ "$mac" = 0 ]; then
         # shellcheck disable=SC2086 # one word per package
         sudo apt-get purge -y -qq -o Dpkg::Use-Pty=0 $pkgs
     elif [ -n "${SUDO_ASKPASS:-}" ]; then
+        # No terminal, but a password helper is set up: use it (long form:
+        # CI rejects the short option, which other machines lack a helper for).
         # shellcheck disable=SC2086
-        sudo -A apt-get purge -y -qq -o Dpkg::Use-Pty=0 $pkgs
+        sudo -A --askpass apt-get purge -y -qq -o Dpkg::Use-Pty=0 $pkgs
     else
         echo "remove the package yourself: sudo apt purge $pkgs"
         exit 0

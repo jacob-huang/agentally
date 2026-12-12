@@ -120,6 +120,9 @@ press_right = "PageDown"
 # LEDs: key1, key2, key3, knob. Effects: "off", "solid", "breathe".
 # steady = true keeps lit LEDs on (work time 255); false uses the unit's own
 # work time, so they show for a few seconds after a change and then go dark.
+# brightness = 0..20 (optional) for that state, e.g. 3 while working and 20
+# while waiting; without it the keypad's own (`agentally device set
+# brightness`).
 # With several sessions the most urgent state wins:
 # listening > waiting > error > working > done > idle.
 # See docs/LIGHTS.md.

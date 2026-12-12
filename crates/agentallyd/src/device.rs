@@ -686,6 +686,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             if cfg.device.drive_lights {
                 engine.set_pattern(lights.pattern);
                 engine.set_steady(lights.steady);
+                engine.set_brightness(lights.brightness, cfg.brightness_managed());
             } else {
                 engine.clear_pattern();
             }

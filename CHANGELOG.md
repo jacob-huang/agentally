@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.5
+
+- Per-state LED brightness: `brightness = 0..20` in `[lights.<state>]`, e.g.
+  a dim knob while working and full brightness while an agent waits. States
+  without one use the keypad's own brightness (`agentally device set
+  brightness`), which also comes back when agentallyd stops or the setting
+  is removed. Only the per-LED values change, so the keypad's own setting
+  stays on it for every computer.
+
 ## 0.3.4
 
 - Top bar: one mark per agent instead of one dot for all. The shape says

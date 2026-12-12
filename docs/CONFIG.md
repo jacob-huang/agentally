@@ -186,7 +186,17 @@ as seen (`sessions.ack_on_any_key`).
 `[lights.<state>]` for each of `waiting`, `error`, `listening`, `working`,
 `done`, `idle`: `key1`, `key2`, `key3`, `knob` = `"off"`, `"solid"` or
 `"breathe"`, and `steady` = keep lit LEDs on (true) or let them dim after the
-unit's work time (false). Patterns, priorities and firmware behaviour are in
+unit's work time (false). Optional `brightness` = 0 to 20 for that state,
+e.g. a dim knob while working and full brightness while an agent waits:
+
+    [lights.working]
+    brightness = 3
+    [lights.waiting]
+    brightness = 20
+
+States without one use the keypad's own brightness (`agentally device set
+brightness`), which agentallyd also puts back when it stops. With no
+`brightness` anywhere it leaves brightness alone. Patterns, priorities and firmware behaviour are in
 [LIGHTS.md](LIGHTS.md). `device.drive_lights = false` stops agentallyd from
 touching the LEDs and puts your own settings back.
 

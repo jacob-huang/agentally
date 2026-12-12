@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agentally_api::{AgentState, Button, Gesture};
+use agentally_api::{AgentState, Button, Gesture, BRIGHTNESS_MAX};
 use serde::Deserialize;
 use toml::{Table, Value};
 
@@ -135,6 +135,9 @@ pub struct StateLights {
     /// Effect per LED `[key1, key2, key3, knob]`: 0 off, 1 solid, 2 breathe.
     pub pattern: [u8; 4],
     pub steady: bool,
+    /// LED brightness 0–20 in this state; `None`: the keypad's own (`agentally
+    /// device set brightness`).
+    pub brightness: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -381,6 +384,12 @@ impl Config {
         self.lights[&state]
     }
 
+    /// Whether any state sets its own brightness: then agentallyd also
+    /// writes the keypad's own brightness back in states that do not.
+    pub fn brightness_managed(&self) -> bool {
+        self.lights.values().any(|l| l.brightness.is_some())
+    }
+
     /// Map an agent hook event. `detail` (e.g. a notification type) is tried
     /// as `"Event:detail"` first. Unknown agents and events are ignored.
     pub fn hook(&self, agent: &str, event: &str, detail: Option<&str>) -> HookOutcome {
@@ -538,6 +547,7 @@ struct RawLights {
     knob: Option<String>,
     #[serde(default = "yes")]
     steady: bool,
+    brightness: Option<u8>,
 }
 
 fn yes() -> bool {
@@ -654,6 +664,14 @@ fn validate(t: Table) -> Result<Config, String> {
                     effect("knob", &l.knob)?,
                 ],
                 steady: l.steady,
+                brightness: match l.brightness {
+                    Some(b) if b > BRIGHTNESS_MAX => {
+                        return Err(format!(
+                            "lights.{name}.brightness = {b} (0 to {BRIGHTNESS_MAX})"
+                        ))
+                    }
+                    b => b,
+                },
             },
         );
     }
@@ -1039,6 +1057,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn state_brightness_is_optional_and_checked() {
+        let c = Config::parse(Some("[lights.working]\nbrightness = 3\n")).unwrap();
+        assert_eq!(c.lights(AgentState::Working).brightness, Some(3));
+        assert_eq!(c.lights(AgentState::Working).pattern, [0, 0, 0, 2]);
+        assert_eq!(c.lights(AgentState::Waiting).brightness, None);
+        assert!(c.brightness_managed());
+        let e = Config::parse(Some("[lights.idle]\nbrightness = 21\n")).unwrap_err();
+        assert!(e.contains("lights.idle.brightness = 21"), "{e}");
+    }
+
+    #[test]
     fn old_directories_move_once_and_leave_a_link() {
         let base = std::env::temp_dir().join(format!("agentally-migrate-{}", std::process::id()));
         fs_reset(&base);
@@ -1165,14 +1194,17 @@ mod tests {
             c.lights(AgentState::Waiting),
             StateLights {
                 pattern: [0, 2, 2, 2],
-                steady: true
+                steady: true,
+                brightness: None,
             }
         );
+        assert!(!c.brightness_managed());
         assert_eq!(
             c.lights(AgentState::Idle),
             StateLights {
                 pattern: [0, 0, 0, 1],
-                steady: false
+                steady: false,
+                brightness: None,
             }
         );
         assert_eq!(

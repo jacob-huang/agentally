@@ -20,9 +20,24 @@ Four single-colour LEDs, all light amber (the colour is fixed):
 | key 3 | bottom key | cancel |
 | knob | knob ring | general activity |
 
-Each can be off, solid or breathing. Brightness is the unit's own setting
-(7 of 20 on ours); `agentallyd` changes only the effect and, while an agent is
-active, the work time (see [Firmware behaviour](#firmware-behaviour)).
+Each can be off, solid or breathing. `agentallyd` changes the effect and,
+while an agent is active, the work time (see [Firmware
+behaviour](#firmware-behaviour)). Brightness is the unit's own setting (7 of
+20 on ours, `agentally device set brightness`) unless a state sets its own
+with `brightness = 0..20` in `[lights.<state>]`.
+
+How per-state brightness works: the lighting record has an overall
+brightness and one per LED (solid and breathing), and only the per-LED
+values show in Active mode. `agentally device set brightness` writes both;
+a state's own brightness goes to the per-LED values only, so the overall
+value keeps the keypad's own and any computer running agentally can put it
+back. Tested 2026-12-12 with the camera on the waiting pattern (peak amber
+pixels): brightness 2 knob 2917, keys too dim to count; 20 knob 11675,
+bottom key 4783, middle 1814; back to the keypad's own 7, knob 9972, bottom
+434. A change shows within a second of saving the config. A computer with
+vibekey 0.2.x leaves the per-LED values as it finds them, so after the
+receiver moves to one the LEDs keep the last state's brightness until
+agentally drives them again.
 
 ## States
 

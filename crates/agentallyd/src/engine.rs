@@ -94,6 +94,14 @@ pub struct Engine {
     original: Option<Original>,
     desired: Option<Pattern>,
     steady: bool,
+    /// Brightness of the desired state, if it has its own.
+    brightness: Option<u8>,
+    /// Some state has its own brightness: write the keypad's own (the
+    /// record's overall brightness) to the LEDs in the others.
+    manage_brightness: bool,
+    /// Brightness is no longer managed: write the keypad's own once more,
+    /// then stop.
+    unmanage_pending: bool,
     agent_active: bool,
     stopped: bool,
     next_light_write: Instant,
@@ -153,6 +161,9 @@ impl Engine {
             original: saved_original,
             desired: None,
             steady: false,
+            brightness: None,
+            manage_brightness: false,
+            unmanage_pending: false,
             agent_active: false,
             stopped: false,
             next_light_write: now,
@@ -209,10 +220,37 @@ impl Engine {
         self.steady = steady;
     }
 
+    /// LED brightness of the desired state (`None`: the keypad's own), and
+    /// whether brightness is managed at all (some state sets one).
+    pub fn set_brightness(&mut self, brightness: Option<u8>, managed: bool) {
+        self.brightness = brightness;
+        if managed {
+            self.manage_brightness = true;
+            self.unmanage_pending = false;
+        } else if self.manage_brightness {
+            self.unmanage_pending = true;
+        }
+    }
+
     /// Stop driving the LEDs: go back to the user's original effects.
     pub fn clear_pattern(&mut self) {
         self.desired = None;
         self.steady = false;
+        self.brightness = None;
+    }
+
+    /// Per-LED brightness to write: the state's own while a pattern is
+    /// shown, else the keypad's own. The record's overall brightness holds
+    /// the keypad's own (`agentally device set brightness` writes both), and
+    /// only the per-LED values show in Active mode, so it survives our
+    /// writes and any computer can restore it. `None`: leave them alone.
+    fn led_brightness(&self, cur: &Lighting) -> Option<u8> {
+        self.manage_brightness.then(|| {
+            self.desired
+                .and(self.brightness)
+                .unwrap_or(cur.brightness)
+                .min(agentally_api::BRIGHTNESS_MAX)
+        })
     }
 
     pub fn set_untested_firmware(&mut self, allow: bool) {
@@ -297,6 +335,11 @@ impl Engine {
                 l.kind = orig.kinds[i];
                 if let Some(w) = orig.work_times {
                     l.work_time = w[i];
+                }
+                // Back to the keypad's own brightness.
+                if self.manage_brightness {
+                    l.always_on_brightness = cur.brightness.min(agentally_api::BRIGHTNESS_MAX);
+                    l.breathe_brightness = l.always_on_brightness;
                 }
             }
             if want != cur {
@@ -755,6 +798,16 @@ impl Engine {
         if let Some(m) = marker {
             next.lights[0].work_time = m;
         }
+        if let Some(b) = self.led_brightness(&cur) {
+            for l in &mut next.lights {
+                l.always_on_brightness = b;
+                l.breathe_brightness = b;
+            }
+        }
+        if std::mem::take(&mut self.unmanage_pending) {
+            // This write puts the keypad's own brightness back.
+            self.manage_brightness = false;
+        }
         let relight = std::mem::take(&mut self.relight) && self.desired.is_some();
         if next == cur && !relight {
             return vec![];
@@ -769,7 +822,11 @@ impl Engine {
                 // (idle's dimmed knob becoming steady) needs its effect
                 // written again, after the work time, or it stays dark.
                 for (i, (n, c)) in next.lights.iter().zip(cur.lights.iter()).enumerate() {
-                    if n.kind != OFF && n.kind == c.kind && (relight || n.work_time != c.work_time)
+                    let dimmed = n.always_on_brightness != c.always_on_brightness
+                        || n.breathe_brightness != c.breathe_brightness;
+                    if n.kind != OFF
+                        && n.kind == c.kind
+                        && (relight || n.work_time != c.work_time || dimmed)
                     {
                         writes.push(settings::lighting_write_frame(&next, 0x04, i as u8));
                     }
@@ -1181,6 +1238,64 @@ mod tests {
             sends(&a).last().unwrap(),
             &status::software_online(false).to_vec()
         );
+    }
+
+    #[test]
+    fn state_brightness_goes_to_the_leds_and_the_keypads_own_comes_back() {
+        let (mut e, t0, _) = online_with_lighting(&LIGHTING);
+        let own = e.lighting.clone().unwrap().brightness;
+        let leds = |e: &Engine| -> Vec<(u8, u8)> {
+            let l = e.lighting.clone().unwrap();
+            l.lights
+                .iter()
+                .map(|x| (x.always_on_brightness, x.breathe_brightness))
+                .collect()
+        };
+        let before = leds(&e);
+        // Not managed: brightness is left alone.
+        e.set_pattern([0, 2, 2, 2]);
+        e.set_brightness(None, false);
+        e.tick(t0 + Duration::from_millis(1));
+        assert_eq!(leds(&e), before);
+        // A state with its own brightness.
+        e.set_pattern([0, 0, 0, 1]);
+        e.set_brightness(Some(3), true);
+        let w = sends(&e.tick(t0 + Duration::from_secs(1)));
+        assert_eq!(leds(&e), vec![(3, 3); 4]);
+        // The lit knob gets its effect written again after the change.
+        assert!(w
+            .iter()
+            .any(|f| f.len() > 5 && f[..5] == [0x01, 0x0B, 0x88, 0x04, 0x04] && f[5] == 3));
+        assert_eq!(e.lighting.clone().unwrap().brightness, own, "overall stays");
+        // A state without: the keypad's own.
+        e.set_pattern([0, 2, 2, 2]);
+        e.set_brightness(None, true);
+        e.tick(t0 + Duration::from_secs(2));
+        assert_eq!(leds(&e), vec![(own, own); 4]);
+        // Shutdown in a dimmed state restores the keypad's own.
+        e.set_brightness(Some(15), true);
+        e.tick(t0 + Duration::from_secs(3));
+        assert_eq!(leds(&e), vec![(15, 15); 4]);
+        let r: Vec<_> = sends(&e.on_shutdown())
+            .into_iter()
+            .filter(|f| f[..4] == [0x01, 0x0B, 0x88, 0x04] && (f[4] == 0x20 || f[4] == 0x40))
+            .collect();
+        assert_eq!(r.len(), 8, "solid and breathing for each LED");
+    }
+
+    #[test]
+    fn dropping_brightness_from_the_config_restores_once() {
+        let (mut e, t0, _) = online_with_lighting(&LIGHTING);
+        let own = e.lighting.clone().unwrap().brightness;
+        e.set_pattern([0, 0, 0, 1]);
+        e.set_brightness(Some(2), true);
+        e.tick(t0 + Duration::from_millis(1));
+        e.set_brightness(None, false);
+        e.tick(t0 + Duration::from_secs(1));
+        let l = e.lighting.clone().unwrap();
+        assert!(l.lights.iter().all(|x| x.always_on_brightness == own));
+        // From now on left alone.
+        assert!(!e.manage_brightness);
     }
 
     #[test]
