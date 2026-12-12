@@ -1,5 +1,11 @@
 # Changes
 
+## 0.3.3
+
+- `agentally -h` shows each command's full description again, now
+  wrapped to the terminal's width and aligned, instead of only its first
+  sentence.
+
 ## 0.3.2
 
 - Clearer `--help`: one line per command in the list, the details under
