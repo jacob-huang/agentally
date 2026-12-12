@@ -10,9 +10,12 @@
 // Updates come from agentallyd's event stream (agent, device and battery
 // events), with a full refresh when the menu opens and every 30 s.
 
+import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
+import PangoCairo from 'gi://PangoCairo';
 import St from 'gi://St';
 
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
@@ -71,8 +74,33 @@ function tracePath(cr, shape, w, h) {
     }
 }
 
-/// A shape drawn in the foreground colour its style classes give it.
-function shapeWidget(shape, classes) {
+/// Where a character sits inside each shape: centre (fractions of the size)
+/// and text height. A triangle's room is low and narrow.
+const TEXT_BOX = {
+    circle: [0.5, 0.5, 0.68],
+    square: [0.5, 0.5, 0.7],
+    triangle: [0.5, 0.68, 0.66],
+    diamond: [0.5, 0.5, 0.6],
+};
+
+/// Cut `text` out of what is drawn so far, centred on its ink.
+function cutText(cr, node, shape, text, w, h) {
+    const [fx, fy, size] = TEXT_BOX[shape] ?? TEXT_BOX.circle;
+    const font = node.get_font().copy();
+    font.set_weight(Pango.Weight.BOLD);
+    font.set_absolute_size(Math.min(w, h) * size * Pango.SCALE);
+    const layout = PangoCairo.create_layout(cr);
+    layout.set_font_description(font);
+    layout.set_text(text, -1);
+    const [ink] = layout.get_pixel_extents();
+    cr.setOperator(Cairo.Operator.CLEAR);
+    cr.moveTo(Math.round(w * fx - ink.x - ink.width / 2), Math.round(h * fy - ink.y - ink.height / 2));
+    PangoCairo.show_layout(cr, layout);
+}
+
+/// A shape drawn in the foreground colour its style classes give it, with
+/// `text` (one character) cut out of it.
+function shapeWidget(shape, classes, text = '') {
     const area = new St.DrawingArea({
         style_class: `agentally-shape ${classes}`,
         y_align: Clutter.ActorAlign.CENTER,
@@ -88,10 +116,21 @@ function shapeWidget(shape, classes) {
             cr.stroke();
         } else {
             cr.fill();
+            if (text)
+                cutText(cr, a.get_theme_node(), shape, text, w, h);
         }
         cr.$dispose();
     });
     return area;
+}
+
+/// The character inside a session's mark (older daemons send only `n`).
+function markOf(s) {
+    if (s.mark)
+        return s.mark;
+    const n = s.n || 0;
+    const chars = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    return n ? chars[n - 1] ?? '*' : '';
 }
 
 /// Sessions by number; agentally's own (no number) last.
@@ -209,7 +248,8 @@ class AgentallyIndicator extends PanelMenu.Button {
         return `Keypad: battery ${b.percent}%${b.charging ? ', charging' : ''}`;
     }
 
-    /// The top bar: a shape and number per session, or one overall mark.
+    /// The top bar: a mark per session (shape, state colour, ID inside), or
+    /// one overall mark.
     _renderBar(state, list) {
         this._bar.destroy_all_children();
         const shown = this._running && this._status?.connected ? list : [];
@@ -219,14 +259,7 @@ class AgentallyIndicator extends PanelMenu.Button {
             return;
         }
         for (const s of shown.slice(0, MAX_SHAPES)) {
-            this._bar.add_child(shapeWidget(shapeOf(s.agent || s.source), `agentally-${s.state}`));
-            if (s.n) {
-                this._bar.add_child(new St.Label({
-                    text: String(s.n),
-                    style_class: 'agentally-num',
-                    y_align: Clutter.ActorAlign.CENTER,
-                }));
-            }
+            this._bar.add_child(shapeWidget(shapeOf(s.agent || s.source), `agentally-${s.state}`, markOf(s)));
         }
         if (shown.length > MAX_SHAPES) {
             this._bar.add_child(new St.Label({
@@ -255,12 +288,7 @@ class AgentallyIndicator extends PanelMenu.Button {
             const where = dirName(s.cwd) || s.id.slice(0, 8);
             const agent = s.agent || s.source;
             const item = new PopupMenu.PopupMenuItem(`${agent}   ${where}   ${WORDS[s.state] ?? s.state}`);
-            item.insert_child_at_index(new St.Label({
-                text: s.n ? String(s.n) : '',
-                style_class: 'agentally-menu-num',
-                y_align: Clutter.ActorAlign.CENTER,
-            }), 1);
-            item.insert_child_at_index(shapeWidget(shapeOf(agent), `agentally-small agentally-${s.state}`), 2);
+            item.insert_child_at_index(shapeWidget(shapeOf(agent), `agentally-menu-mark agentally-${s.state}`, markOf(s)), 1);
             if (s.orca) {
                 item.connect('activate', () => {
                     request({cmd: 'orca.show', handle: s.orca}).catch(() => {});

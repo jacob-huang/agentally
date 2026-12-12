@@ -411,7 +411,13 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 // By number, as in the top bar; agentally's own (0) last.
                 sessions.sort_by_key(|s| (s.n == 0, s.n));
                 for s in sessions {
-                    let n = if s.n > 0 { s.n.to_string() } else { "-".into() };
+                    // The one character shown in the top bar, as reported
+                    // or worked out for an older daemon.
+                    let n = match (s.mark.is_empty(), agentally_api::session_mark(s.n)) {
+                        (false, _) => s.mark.clone(),
+                        (true, Some(c)) => c.to_string(),
+                        (true, None) => "-".into(),
+                    };
                     // The kind, and the source when they differ (Orca's view).
                     let who = if s.agent.is_empty() || s.agent == s.source {
                         s.source.clone()
@@ -419,7 +425,7 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                         format!("{}/{}", s.agent, s.source)
                     };
                     println!(
-                        "{n:>2}  {:<9} {:<11} {:<38} {:>6.0}s ago  {}{}",
+                        "{n:>1}  {:<9} {:<11} {:<38} {:>6.0}s ago  {}{}",
                         s.state.name(),
                         who,
                         s.id,

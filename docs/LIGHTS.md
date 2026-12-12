@@ -179,7 +179,7 @@ daemon maps the events with `[hooks.pi]`:
     agentally session waiting            # also: error, listening, working, done, idle
     agentally session end                # remove the session
     agentally session working --id foo   # a second session; default id is "manual"
-    agentally sessions                   # list sessions by number, as in the top bar
+    agentally sessions                   # list sessions by ID, as in the top bar
 
 Other tools can send the same requests on the socket (see the README).
 

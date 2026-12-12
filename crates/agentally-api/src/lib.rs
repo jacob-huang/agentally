@@ -332,6 +332,10 @@ pub struct SessionInfo {
     /// (voice input).
     #[serde(default)]
     pub n: u32,
+    /// `n` as one character, shown inside the agent's mark in the top bar:
+    /// [`session_mark`]. Empty for agentally's own sessions.
+    #[serde(default)]
+    pub mark: String,
     /// What kind of agent: claude, codex, pi…; for agents seen only through
     /// Orca, the kind Orca reports. Picks the shape in the top bar.
     #[serde(default)]
@@ -345,6 +349,19 @@ pub struct SessionInfo {
     pub orca: Option<String>,
     /// Milliseconds since the last update.
     pub updated_ms_ago: u64,
+}
+
+/// A session number as one character: 1–9, then A–Z (10–35), then a–z
+/// (36–61); `*` past that. `None` for 0 (agentally's own sessions).
+pub fn session_mark(n: u32) -> Option<char> {
+    let c = match n {
+        0 => return None,
+        1..=9 => b'0' + n as u8,
+        10..=35 => b'A' + (n - 10) as u8,
+        36..=61 => b'a' + (n - 36) as u8,
+        _ => b'*',
+    };
+    Some(c as char)
 }
 
 /// An Orca-managed terminal, as seen from inside it
@@ -652,6 +669,18 @@ impl VoiceState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_marks_are_one_character() {
+        let m = |n| session_mark(n).map(String::from).unwrap_or_default();
+        let all: String = (1..=61).map(m).collect();
+        assert_eq!(
+            all,
+            "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        );
+        assert_eq!(m(0), "");
+        assert_eq!(m(62), "*");
+    }
 
     #[test]
     fn focus_request_from_the_gnome_extension_parses() {

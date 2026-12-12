@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agentally"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "agentally-api",
  "agentally-config",
@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "agentally-api"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "agentally-config"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "agentally-api",
  "serde",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "agentally-hid"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "agentally-proto",
  "hidapi",
@@ -39,11 +39,11 @@ dependencies = [
 
 [[package]]
 name = "agentally-proto"
-version = "0.3.5"
+version = "0.3.6"
 
 [[package]]
 name = "agentallyd"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "agentally-api",
  "agentally-config",

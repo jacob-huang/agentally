@@ -387,6 +387,9 @@ impl Registry {
             .iter()
             .map(|((source, id), s)| SessionInfo {
                 n: s.n,
+                mark: agentally_api::session_mark(s.n)
+                    .map(String::from)
+                    .unwrap_or_default(),
                 agent: s.agent.clone().unwrap_or_else(|| source.clone()),
                 source: source.clone(),
                 id: id.clone(),

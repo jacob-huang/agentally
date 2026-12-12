@@ -1,5 +1,12 @@
 # Changes
 
+## 0.3.6
+
+- Top bar: each agent's ID sits inside its mark, so the marks take less
+  room. IDs are one character: 1–9, then A–Z, then a–z. The menu uses the
+  same marks, and `agentally sessions` the same IDs; sessions carry it as
+  `mark` in the socket API.
+
 ## 0.3.5
 
 - Per-state LED brightness: `brightness = 0..20` in `[lights.<state>]`, e.g.

@@ -1,12 +1,12 @@
-/* The top bar: a shape per agent (circle Claude Code, square Codex, triangle
-   pi, diamond other) in the colour of its state, then its number. Shapes
-   are drawn in the foreground colour set below. */
+/* The top bar: a mark per agent, its shape the kind (circle Claude Code,
+   square Codex, triangle pi, diamond other), its colour the state, its ID
+   cut out inside. Shapes are drawn in the foreground colour set below. */
 .agentally-bar { spacing: 0; }
-.agentally-shape { width: 12px; height: 12px; margin: 0 2px 0 4px; }
+.agentally-shape { width: 16px; height: 16px; margin: 0 2px; }
 .agentally-small { width: 10px; height: 10px; margin: 0 8px 0 0; }
+.agentally-menu-mark { width: 16px; height: 16px; margin: 0 10px 0 0; }
 .agentally-num { font-size: 9pt; font-weight: bold; margin-right: 2px; }
-.agentally-more { margin-left: 6px; }
-.agentally-menu-num { min-width: 1.2em; text-align: right; margin-right: 6px; font-weight: bold; }
+.agentally-more { margin-left: 4px; }
 .agentally-legend { spacing: 0; }
 .agentally-legend-name { font-size: 9pt; margin-right: 14px; color: #9a9996; }
 
