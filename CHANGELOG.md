@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.2.9
 
 - Codex hooks: `vibekey hooks install codex` (run by `vibekey setup` when
   `~/.codex` exists) reports Codex's state to the keypad directly, as
