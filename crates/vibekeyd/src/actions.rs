@@ -66,14 +66,14 @@ impl Worker {
             self.last_attempt = Some(Instant::now());
             match Keyboard::open(&keys::all_codes()) {
                 Ok(k) => {
-                    eprintln!("virtual keyboard ready");
+                    log!("virtual keyboard ready");
                     *self.error.lock().unwrap() = None;
                     self.kb = Some(k);
                 }
                 Err(e) => {
                     let msg = format!("key actions disabled: {OPEN_HINT} ({e}); {PERMISSION_HINT}");
                     if self.error.lock().unwrap().as_deref() != Some(&msg) {
-                        eprintln!("{msg}");
+                        log!("{msg}");
                     }
                     *self.error.lock().unwrap() = Some(msg);
                 }
@@ -85,7 +85,7 @@ impl Worker {
     fn with_kb(&mut self, f: impl FnOnce(&mut Keyboard) -> std::io::Result<()>) {
         if let Some(kb) = self.keyboard() {
             if let Err(e) = f(kb) {
-                eprintln!("virtual keyboard write failed: {e}; recreating");
+                log!("virtual keyboard write failed: {e}; recreating");
                 self.kb = None;
                 self.last_attempt = None;
             }
@@ -163,7 +163,7 @@ fn spawn_command(cmd: &str, control: Button, gesture: Gesture) {
                 let _ = child.wait();
             });
         }
-        Err(e) => eprintln!("command {cmd:?} failed to start: {e}"),
+        Err(e) => log!("command {cmd:?} failed to start: {e}"),
     }
 }
 
@@ -228,7 +228,7 @@ fn run(rx: Receiver<Job>, error: Arc<Mutex<Option<String>>>) {
             Job::Type(text) => {
                 let (text, dropped) = typeable(&text);
                 if dropped > 0 {
-                    eprintln!("voice: {dropped} characters have no key on the US layout and were left out");
+                    log!("voice: {dropped} characters have no key on the US layout and were left out");
                 }
                 w.with_kb(|kb| {
                     for ch in text.chars() {

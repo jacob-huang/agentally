@@ -54,10 +54,10 @@ impl Guard {
     pub fn update(&mut self, conflict: bool) {
         if conflict && !self.asked {
             self.asked = true;
-            eprintln!("{CONFLICT}");
+            log!("{CONFLICT}");
             self.dialog = (self.show)();
         } else if !conflict && self.asked {
-            eprintln!("Ulanzi Studio no longer in the way");
+            log!("Ulanzi Studio no longer in the way");
             self.close();
             self.asked = false;
         } else if let Some(d) = self.dialog.as_mut() {
@@ -91,7 +91,7 @@ fn dialog() -> Option<Child> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| eprintln!("cannot show the Ulanzi Studio dialog: {e}"))
+        .map_err(|e| log!("cannot show the Ulanzi Studio dialog: {e}"))
         .ok()
 }
 

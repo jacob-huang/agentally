@@ -65,7 +65,7 @@ impl State {
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| std::fs::write(&p, text));
         if let Err(e) = r {
-            eprintln!("updates: cannot save {}: {e}", p.display());
+            log!("updates: cannot save {}: {e}", p.display());
         }
     }
 
@@ -105,12 +105,12 @@ pub fn spawn(hub: Arc<Hub>) {
                 match look(&cli) {
                     Ok(v) => {
                         if last_error.take().is_some() {
-                            eprintln!("updates: checking again");
+                            log!("updates: checking again");
                         }
                         let state = State::load();
                         if hub.set_update(v.clone()) {
                             if let Some(v) = &v {
-                                eprintln!("updates: vibekey {v} is available");
+                                log!("updates: vibekey {v} is available");
                             }
                         }
                         if let Some(v) = v.filter(|v| state.should_ask(v, now_ms())) {
@@ -119,7 +119,7 @@ pub fn spawn(hub: Arc<Hub>) {
                     }
                     Err(e) => {
                         if last_error.as_deref() != Some(&e) {
-                            eprintln!("updates: {e}");
+                            log!("updates: {e}");
                             last_error = Some(e);
                         }
                     }
@@ -169,12 +169,12 @@ fn ask_and_install(cli: &PathBuf, version: &str, mut state: State) {
         state.save();
         return;
     };
-    eprintln!("updates: vibekey {version}: {answer:?}");
+    log!("updates: vibekey {version}: {answer:?}");
     state.answered(answer, version, now_ms());
     state.save();
     if answer == Answer::Install {
         if let Err(e) = start_update(cli) {
-            eprintln!("updates: cannot start the update: {e}");
+            log!("updates: cannot start the update: {e}");
         }
     }
 }

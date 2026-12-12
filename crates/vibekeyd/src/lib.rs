@@ -1,5 +1,9 @@
 //! `vibekeyd`: owns the AU05 receiver and serves events to local clients.
 
+// First, so `log!` is in scope in every module below.
+#[macro_use]
+pub mod logline;
+
 pub mod actions;
 #[cfg(target_os = "macos")]
 pub mod audioqueue;

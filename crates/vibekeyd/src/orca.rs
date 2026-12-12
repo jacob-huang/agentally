@@ -279,7 +279,7 @@ pub fn spawn(hub: Arc<Hub>) {
             let Some(cli) = cli(&hub) else {
                 let e = "no Orca CLI known: set orca.cli, or wait for a Claude Code hook in Orca to report it".to_owned();
                 if last_error.as_deref() != Some(&e) {
-                    eprintln!("orca: {e}");
+                    log!("orca: {e}");
                     last_error = Some(e);
                 }
                 thread::sleep(poll);
@@ -295,13 +295,13 @@ pub fn spawn(hub: Arc<Hub>) {
             match step {
                 Ok(()) => {
                     if last_error.take().is_some() {
-                        eprintln!("orca: polling agent states again");
+                        log!("orca: polling agent states again");
                     }
                     thread::sleep(poll);
                 }
                 Err(e) => {
                     if last_error.as_deref() != Some(&e) {
-                        eprintln!(
+                        log!(
                             "orca: cannot read agent states ({e}); retrying every {} s",
                             BACKOFF.as_secs()
                         );
@@ -341,7 +341,7 @@ fn poll_once(
     {
         match run(cli, &["terminal", "list", "--json"]).and_then(|j| parse_terminals(&j)) {
             Ok(t) => *terminals = t,
-            Err(e) => eprintln!("orca: cannot list terminals ({e})"),
+            Err(e) => log!("orca: cannot list terminals ({e})"),
         }
     }
     let lines = sync(
@@ -355,7 +355,7 @@ fn poll_once(
         Instant::now(),
     );
     for l in lines {
-        eprintln!("{l}");
+        log!("{l}");
     }
     Ok(())
 }
@@ -369,10 +369,10 @@ pub fn switch(cli: String, handle: String) {
         ) {
             Ok(out) => {
                 if let Err(e) = result(&out) {
-                    eprintln!("orca: terminal switch to {handle} failed: {e}");
+                    log!("orca: terminal switch to {handle} failed: {e}");
                 }
             }
-            Err(e) => eprintln!("orca: terminal switch to {handle} failed: {e}"),
+            Err(e) => log!("orca: terminal switch to {handle} failed: {e}"),
         }
     });
 }

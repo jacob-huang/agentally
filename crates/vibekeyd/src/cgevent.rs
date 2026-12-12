@@ -178,7 +178,7 @@ impl Keyboard {
             // macOS 26 also refused the receiver's keyboard interface to a
             // process that was running before the permission was given.
             if !RESTART.swap(true, Ordering::Relaxed) {
-                eprintln!("Accessibility allowed; restarting to use it");
+                log!("Accessibility allowed; restarting to use it");
                 let _ = signal_hook::low_level::raise(signal_hook::consts::SIGTERM);
             }
             return denied();
@@ -201,7 +201,7 @@ impl Keyboard {
     fn post(&mut self, code: u16, down: bool) -> io::Result<()> {
         let Some(key) = mac_key(code) else {
             if down {
-                eprintln!("key code {code} has no macOS equivalent; skipped");
+                log!("key code {code} has no macOS equivalent; skipped");
             }
             return Ok(());
         };

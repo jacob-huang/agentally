@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use clap::Parser;
 use vibekey_config::Config as UserConfig;
-use vibekeyd::{device, engine::Config, hub::Hub, server};
+use vibekeyd::{device, engine::Config, hub::Hub, log, server};
 
 /// Daemon for the Ulanzi AU05 Vibe Key: holds the receiver in vendor mode and
 /// publishes key, knob, battery and device events on a local socket.
@@ -48,16 +48,16 @@ fn main() -> ExitCode {
     let listener = match server::bind(&path) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("cannot listen on {}: {e}", path.display());
+            log!("cannot listen on {}: {e}", path.display());
             return ExitCode::FAILURE;
         }
     };
-    eprintln!("listening on {}", path.display());
+    log!("listening on {}", path.display());
 
     let stop = Arc::new(AtomicBool::new(false));
     for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
         if let Err(e) = signal_hook::flag::register(sig, stop.clone()) {
-            eprintln!("cannot install signal handler: {e}");
+            log!("cannot install signal handler: {e}");
             return ExitCode::FAILURE;
         }
     }
@@ -67,14 +67,14 @@ fn main() -> ExitCode {
         Some(Ok(c)) => c,
         Some(Err(e)) => {
             // Start anyway so the device keeps working; status shows the error.
-            eprintln!("config not applied, using built-in defaults: {e}");
+            log!("config not applied, using built-in defaults: {e}");
             UserConfig::builtin()
         }
         None => UserConfig::builtin(),
     };
     if let Some(p) = &config_path {
         if p.exists() {
-            eprintln!("config loaded from {}", p.display());
+            log!("config loaded from {}", p.display());
         }
     }
     let hub = Arc::new(Hub::new(user_config));
@@ -100,7 +100,7 @@ fn main() -> ExitCode {
     device::run(cfg, hub, stop, settings);
 
     let _ = std::fs::remove_file(&path);
-    eprintln!("stopped");
+    log!("stopped");
     // launchd starts the daemon again only after a failure.
     #[cfg(target_os = "macos")]
     if vibekeyd::keyboard::RESTART.load(std::sync::atomic::Ordering::Relaxed) {

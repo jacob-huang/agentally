@@ -132,8 +132,8 @@ impl Voice {
         };
         thread::spawn(move || {
             match orca_send(&cli, &handle, "\r", false, Duration::from_secs(10)) {
-                Ok(()) => eprintln!("voice: submitted in Orca terminal {handle}"),
-                Err(e) => eprintln!("voice: {e}"),
+                Ok(()) => log!("voice: submitted in Orca terminal {handle}"),
+                Err(e) => log!("voice: {e}"),
             }
         });
         true
@@ -272,7 +272,7 @@ fn recorder(
                 match Recording::start(&cfg, &mut node) {
                     Ok(r) => current = Some((r, Instant::now())),
                     Err(e) => {
-                        eprintln!("voice: {e}");
+                        log!("voice: {e}");
                         *error.lock().unwrap() = Some(e);
                     }
                 }
@@ -338,7 +338,7 @@ fn transcriber(
                 end_session(&hub, &id);
             }
             Ok(Outcome::Empty(why)) => {
-                eprintln!("voice: nothing typed: {why}");
+                log!("voice: nothing typed: {why}");
                 hub.publish(Event::Voice {
                     state: VoiceState::Empty,
                     detail: Some(why),
@@ -391,7 +391,7 @@ fn transcribe_and_deliver(
         Stt::Command(cmd) => command_transcribe(&cfg, cmd, &wav)?,
     };
     let text = replace_words(&clean(&raw), &cfg.replace);
-    eprintln!(
+    log!(
         "voice: {secs:.1} s at {level:.0} dBFS (+{gain:.0} dB) → {} characters in {:.1} s",
         text.chars().count(),
         t.elapsed().as_secs_f32()
@@ -407,7 +407,7 @@ fn transcribe_and_deliver(
         Deliver::Orca { cli } => {
             let target = hub.registry.lock().unwrap().orca_target(Instant::now());
             if target.is_none() {
-                eprintln!("voice: no agent session in an Orca terminal; typing instead");
+                log!("voice: no agent session in an Orca terminal; typing instead");
             }
             let resolved = target.map(|t| {
                 (
@@ -418,7 +418,7 @@ fn transcribe_and_deliver(
             match resolved {
                 Some((Some(cli), handle)) => Some((cli, handle)),
                 Some((None, _)) => {
-                    eprintln!("voice: no Orca CLI known (set orca.cli); typing instead");
+                    log!("voice: no Orca CLI known (set orca.cli); typing instead");
                     None
                 }
                 None => None,
@@ -452,7 +452,7 @@ fn transcribe_and_deliver(
                 submit,
                 cfg.timeout,
             )?;
-            eprintln!("voice: sent to Orca terminal {handle}");
+            log!("voice: sent to Orca terminal {handle}");
         }
         _ => {
             injector.send(Job::Type(out));
@@ -467,13 +467,13 @@ fn transcribe_and_deliver(
         }
     }
     if submit {
-        eprintln!("voice: submitted with Return");
+        log!("voice: submitted with Return");
     }
     Ok(Outcome::Delivered(text))
 }
 
 fn fail(hub: &Arc<Hub>, error: &Mutex<Option<String>>, id: &str, msg: String) {
-    eprintln!("voice: {msg}");
+    log!("voice: {msg}");
     *error.lock().unwrap() = Some(msg.clone());
     hub.publish(Event::Voice {
         state: VoiceState::Error,

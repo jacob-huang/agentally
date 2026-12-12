@@ -117,13 +117,13 @@ impl Controls {
                 self.apply(hub, engine);
                 self.config_error = None;
                 if stamp.is_some() {
-                    eprintln!("config loaded from {}", path.display());
+                    log!("config loaded from {}", path.display());
                 } else {
-                    eprintln!("no config at {}: using built-in defaults", path.display());
+                    log!("no config at {}: using built-in defaults", path.display());
                 }
             }
             Err(e) => {
-                eprintln!("config not applied, keeping the previous one: {e}");
+                log!("config not applied, keeping the previous one: {e}");
                 self.config_error = Some(e);
             }
         }
@@ -164,7 +164,7 @@ impl Controls {
                 self.mic = Mic::Idle;
             }
             Mic::Recording { since, .. } if now.duration_since(since) >= cfg.voice.max_duration => {
-                eprintln!("voice: stopped after voice.max_s");
+                log!("voice: stopped after voice.max_s");
                 self.mic_stop(hub);
             }
             _ => {}
@@ -214,7 +214,7 @@ impl Controls {
                         state: VoiceState::Cancelled,
                         detail: None,
                     });
-                    eprintln!("voice: recording cancelled with {}", b.name());
+                    log!("voice: recording cancelled with {}", b.name());
                     self.mic = Mic::Idle;
                 } else {
                     return false;
@@ -302,7 +302,7 @@ impl Controls {
             state: VoiceState::Recording,
             detail: None,
         });
-        eprintln!(
+        log!(
             "voice: recording ({})",
             if hands_free {
                 "hands-free"
@@ -331,7 +331,7 @@ impl Controls {
         let mode = deliver.unwrap_or_else(|| hub.deliver_mode());
         let cfg = hub.config();
         let voice = cfg.voice.delivering(mode).unwrap_or_else(|e| {
-            eprintln!("voice: {e}; using voice.deliver");
+            log!("voice: {e}; using voice.deliver");
             cfg.voice.clone()
         });
         self.voice.stop(self.voice_id.clone(), &voice, submit);
@@ -357,9 +357,12 @@ impl Controls {
             notify(&self.notify_id, "No Orca CLI known: set orca.cli");
             return;
         };
-        eprintln!(
+        log!(
             "orca: showing {} ({}, {}/{})",
-            t.terminal.handle, t.label, t.index, t.of
+            t.terminal.handle,
+            t.label,
+            t.index,
+            t.of
         );
         crate::orca::switch(cli, t.terminal.handle.clone());
         notify(
@@ -377,7 +380,7 @@ impl Controls {
             DeliverMode::Orca
         };
         if let Err(e) = hub.set_deliver(Some(next)) {
-            eprintln!("voice: {e}");
+            log!("voice: {e}");
             return;
         }
         let body = match next {
@@ -391,14 +394,14 @@ impl Controls {
     /// still being transcribed, or just press Return.
     fn voice_submit(&mut self, hub: &Hub, control: Button, gesture: Gesture) {
         if let Mic::Recording { .. } = self.mic {
-            eprintln!(
+            log!(
                 "voice: finishing the recording and submitting ({} {})",
                 control.name(),
                 gesture.name()
             );
             self.mic_finish(hub, true);
         } else if self.voice.submit_pending() {
-            eprintln!("voice: will submit once the text is typed");
+            log!("voice: will submit once the text is typed");
         } else if self.voice.submit_recent_orca() {
             // Enter went to the Orca terminal that got the last dictation.
         } else {
@@ -435,7 +438,7 @@ impl Controls {
             }
             Bound::Ack => {
                 if hub.registry.lock().unwrap().acknowledge() {
-                    eprintln!(
+                    log!(
                         "{} {}: finished turns acknowledged",
                         control.name(),
                         gesture.name()
@@ -530,9 +533,7 @@ fn timing(c: &vibekey_config::Config) -> Timing {
 pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings) {
     let saved = load_original();
     if let Some(p) = saved {
-        eprintln!(
-            "found LED effects {p:?} saved by an unclean shutdown; will restore them on exit"
-        );
+        log!("found LED effects {p:?} saved by an unclean shutdown; will restore them on exit");
     }
     let mut engine = Engine::new(cfg, Instant::now(), saved);
     let injector = Injector::spawn();
@@ -565,14 +566,14 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         let api_ref = match api.as_mut() {
             Some(a) => {
                 if let Err(e) = a.refresh_devices() {
-                    eprintln!("hidapi refresh failed: {e}");
+                    log!("hidapi refresh failed: {e}");
                 }
                 a
             }
             None => match HidApi::new() {
                 Ok(a) => api.insert(a),
                 Err(e) => {
-                    eprintln!("hidapi init failed: {e}");
+                    log!("hidapi init failed: {e}");
                     wait(&stop, RETRY);
                     continue;
                 }
@@ -596,7 +597,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             Ok(t) => t,
             Err(e) => {
                 if !waiting_logged {
-                    eprintln!("waiting for the AU05 receiver ({e})");
+                    log!("waiting for the AU05 receiver ({e})");
                     waiting_logged = true;
                 }
                 controls.reload_if_changed(&hub, &mut engine, Instant::now());
@@ -607,7 +608,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         };
         waiting_logged = false;
         let serial = transport.id().serial.clone();
-        eprintln!(
+        log!(
             "opened vendor channel {} (serial {})",
             transport.id().path.to_string_lossy(),
             serial.as_deref().unwrap_or("?")
@@ -655,7 +656,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                         execute(engine.on_shutdown(), &mut transport, &hub, &mut controls);
                         break;
                     }
-                    eprintln!("vendor channel read failed: {e}");
+                    log!("vendor channel read failed: {e}");
                     break;
                 }
             }
@@ -669,7 +670,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             };
             let lights = cfg.lights(agent);
             if last_agent != Some(agent) {
-                eprintln!("agent state {} → LEDs {:?}", agent.name(), lights.pattern);
+                log!("agent state {} → LEDs {:?}", agent.name(), lights.pattern);
                 hub.publish(Event::Agent { state: agent });
                 last_agent = Some(agent);
             }
@@ -684,7 +685,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 if let Some((step, tx)) = hub.repair.lock().unwrap().take() {
                     match crate::repair::Run::start(step, &engine, now, tx) {
                         Ok(r) => {
-                            eprintln!("fix-lights: step {}", step.name());
+                            log!("fix-lights: step {}", step.name());
                             repair = Some(r);
                         }
                         Err((e, tx)) => {
@@ -698,7 +699,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 ok &= execute(actions, &mut transport, &hub, &mut controls);
                 if done {
                     let r = repair.take().unwrap();
-                    eprintln!("fix-lights: step {} done", r.step().name());
+                    log!("fix-lights: step {} done", r.step().name());
                     r.finish();
                 }
             }
@@ -720,7 +721,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                                 e.push_str("; in System Settings > Privacy & Security, allow Vibekey under Accessibility (and Input Monitoring, if listed)");
                             }
                             if controls.grab_error.as_deref() != Some(&e) {
-                                eprintln!("{e}; no resume after an idle handoff until it is");
+                                log!("{e}; no resume after an idle handoff until it is");
                             }
                             controls.grab_error = Some(e);
                         }
@@ -729,7 +730,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 if let Some(w) = watch.as_ref() {
                     match Grab::open(w.path()) {
                         Ok(g) => {
-                            eprintln!(
+                            log!(
                                 "holding the standard input devices {}",
                                 g.paths().join(", ")
                             );
@@ -738,7 +739,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                         }
                         Err(e) => {
                             if controls.grab_error.as_deref() != Some(&e) {
-                                eprintln!("cannot hold the standard input devices ({e}); a wake press after an idle handoff also reaches the desktop");
+                                log!("cannot hold the standard input devices ({e}); a wake press after an idle handoff also reaches the desktop");
                             }
                             controls.grab_error = Some(e);
                         }
@@ -763,7 +764,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                     Ok(_) => {}
                     Err(_) if stop.load(Ordering::Relaxed) => continue,
                     Err(e) => {
-                        eprintln!("standard interface read failed: {e}");
+                        log!("standard interface read failed: {e}");
                         break;
                     }
                 }
@@ -796,7 +797,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         }
         publish_status(&hub, &engine, None, &controls);
         if !stop.load(Ordering::Relaxed) {
-            eprintln!("receiver closed; reconnecting");
+            log!("receiver closed; reconnecting");
             wait(&stop, RETRY);
         }
     }
@@ -814,7 +815,7 @@ fn execute(
         match a {
             Action::Send(bytes) => {
                 if let Err(e) = transport.send(&bytes) {
-                    eprintln!("vendor channel write failed: {e}");
+                    log!("vendor channel write failed: {e}");
                     return false;
                 }
             }
@@ -824,13 +825,13 @@ fn execute(
                 {
                     // Touching the device counts as having seen finished turns.
                     if hub.registry.lock().unwrap().acknowledge() {
-                        eprintln!("key press: finished turns acknowledged");
+                        log!("key press: finished turns acknowledged");
                     }
                 }
                 hub.publish(e.clone());
                 controls.on_event(hub, &e, now);
             }
-            Action::Log(line) => eprintln!("{line}"),
+            Action::Log(line) => log!("{line}"),
             Action::SaveOriginal(p) => save_original(p),
         }
     }
@@ -884,7 +885,7 @@ fn save_original(p: Option<Original>) {
         },
     };
     if let Err(e) = result {
-        eprintln!("cannot update {}: {e}", path.display());
+        log!("cannot update {}: {e}", path.display());
     }
 }
 

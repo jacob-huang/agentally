@@ -116,7 +116,7 @@ impl Hub {
         }
         *self.deliver_override.lock().unwrap() = mode;
         let now = self.deliver_mode();
-        eprintln!(
+        log!(
             "voice: delivery {}{}",
             now.name(),
             if mode.is_some() {
@@ -165,8 +165,8 @@ impl Hub {
             (c.profile.clone(), c.app.clone())
         };
         match &name {
-            Some(n) => eprintln!("profile {n} (focus: {})", app.as_deref().unwrap_or("?")),
-            None => eprintln!(
+            Some(n) => log!("profile {n} (focus: {})", app.as_deref().unwrap_or("?")),
+            None => log!(
                 "base bindings (focus: {})",
                 app.as_deref().unwrap_or("none")
             ),
@@ -186,7 +186,7 @@ impl Hub {
         subs.retain(|tx| match tx.try_send(line.clone()) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
-                eprintln!("dropping a subscriber that stopped reading");
+                log!("dropping a subscriber that stopped reading");
                 false
             }
             Err(TrySendError::Disconnected(_)) => false,

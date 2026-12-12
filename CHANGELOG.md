@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.6
+
+- macOS: each line in `~/Library/Logs/vibekey/vibekeyd.log` starts with the
+  local date and time, so the log shows when the receiver arrived and left.
+  On Linux the journal already did this and nothing changes.
+
 ## 0.2.5
 
 - `vibekey fix-lights`: for a keypad whose lights stay dark although it works

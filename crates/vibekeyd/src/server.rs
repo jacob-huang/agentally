@@ -47,7 +47,7 @@ pub fn serve(listener: UnixListener, hub: Arc<Hub>) {
                     let _ = handle(stream, &hub);
                 });
             }
-            Err(e) => eprintln!("socket accept failed: {e}"),
+            Err(e) => log!("socket accept failed: {e}"),
         }
     }
 }
@@ -142,7 +142,7 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                     HookOutcome::End => {
                         if hub.registry.lock().unwrap().end(&agent, &session_id) {
                             let short: String = session_id.chars().take(8).collect();
-                            eprintln!("session {agent}/{short}: ended ({event})");
+                            log!("session {agent}/{short}: ended ({event})");
                         }
                     }
                     HookOutcome::Ignore => {}
@@ -231,7 +231,7 @@ fn update_session(
         .update(source, id, state, cwd, Instant::now());
     if prev != Some(state) {
         let short: String = id.chars().take(8).collect();
-        eprintln!(
+        log!(
             "session {source}/{short}: {} → {} ({why})",
             prev.map_or("new", |p| p.name()),
             state.name()
