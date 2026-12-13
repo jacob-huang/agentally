@@ -18,6 +18,7 @@ import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 import St from 'gi://St';
 
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
@@ -131,6 +132,30 @@ function markOf(s) {
     const n = s.n || 0;
     const chars = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
     return n ? chars[n - 1] ?? '*' : '';
+}
+
+/// The window an agent runs in, for agents not in Orca: the window of the
+/// nearest process above the one that reported the session (its terminal,
+/// editor…). Several windows of one process (a terminal server): the one
+/// whose title names the agent's folder, else the one used last.
+function windowFor(s) {
+    const pids = s.pids ?? [];
+    if (!pids.length)
+        return null;
+    const windows = global.get_window_actors()
+        .map(a => a.meta_window)
+        .filter(w => w && !w.is_skip_taskbar());
+    const dir = dirName(s.cwd);
+    for (const pid of pids) {
+        const mine = windows.filter(w => w.get_pid() === pid);
+        if (mine.length === 1)
+            return mine[0];
+        if (mine.length > 1) {
+            return mine.find(w => dir && (w.get_title() ?? '').includes(dir)) ??
+                mine.sort((a, b) => b.get_user_time() - a.get_user_time())[0];
+        }
+    }
+    return null;
 }
 
 /// Sessions by number; agentally's own (no number) last.
@@ -293,8 +318,15 @@ class AgentallyIndicator extends PanelMenu.Button {
                 item.connect('activate', () => {
                     request({cmd: 'orca.show', handle: s.orca}).catch(() => {});
                 });
+            } else if (windowFor(s)) {
+                item.connect('activate', () => {
+                    // Looked up again: windows come and go.
+                    const w = windowFor(s);
+                    if (w)
+                        Main.activateWindow(w);
+                });
             } else {
-                // Not in Orca: nothing to switch to.
+                // No window found: nothing to switch to.
                 item.reactive = false;
             }
             this._sessions.addMenuItem(item);

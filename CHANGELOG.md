@@ -1,5 +1,17 @@
 # Changes
 
+## 0.3.8
+
+- Clicking any agent in the top-bar or menu-bar menu brings it to the
+  front, not only agents in Orca. agentallyd records which process
+  reported each session (its hook, pi's extension) and the processes above
+  it; the GNOME extension activates the window of the nearest one (by
+  title when a terminal has several windows), the macOS menu bar app
+  activates its app and, in Terminal and iTerm2, picks the tab on the
+  agent's terminal (macOS asks once to allow controlling them). Sessions
+  carry `pids` and `tty` in the socket API. Agents without a window
+  (started over SSH) stay greyed out.
+
 ## 0.3.7
 
 - macOS menu bar indicator: the same marks as the GNOME top bar (shape =

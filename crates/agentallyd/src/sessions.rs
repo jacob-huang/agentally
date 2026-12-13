@@ -53,6 +53,8 @@ struct Session {
     state: AgentState,
     cwd: Option<String>,
     orca: Option<OrcaTerminal>,
+    /// The reporting process and those above it (window lookup).
+    process: Option<crate::procinfo::Process>,
     /// Last state report: ranks sessions and times decay.
     updated: Instant,
     /// Last sign of life (a report, or the agent still listed by Orca):
@@ -116,6 +118,7 @@ impl Registry {
                 state,
                 cwd: None,
                 orca: None,
+                process: None,
                 updated: now,
                 alive: now,
             });
@@ -132,6 +135,19 @@ impl Registry {
     fn free_number(&self) -> u32 {
         let used: HashSet<u32> = self.sessions.values().map(|s| s.n).collect();
         (1..).find(|n| !used.contains(n)).unwrap_or(1)
+    }
+
+    /// Whether the reporting process of a session is still to be recorded.
+    pub fn needs_process(&self, source: &str, id: &str) -> bool {
+        self.sessions
+            .get(&(source.to_owned(), id.to_owned()))
+            .is_some_and(|s| s.process.is_none())
+    }
+
+    pub fn set_process(&mut self, source: &str, id: &str, p: crate::procinfo::Process) {
+        if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
+            s.process = Some(p);
+        }
     }
 
     /// Remember what kind of agent a session is, when the source does not
@@ -420,6 +436,12 @@ impl Registry {
                 state: s.state,
                 cwd: s.cwd.clone(),
                 orca: s.orca.as_ref().map(|o| o.handle.clone()),
+                pids: s
+                    .process
+                    .as_ref()
+                    .map(|p| p.pids.clone())
+                    .unwrap_or_default(),
+                tty: s.process.as_ref().and_then(|p| p.tty.clone()),
                 updated_ms_ago: now.duration_since(s.updated).as_millis() as u64,
             })
             .collect();

@@ -44,8 +44,10 @@ the keypad's battery](docs/topbar.png)
   triangle pi, diamond other), the colour its state (amber waiting, red
   error, blue working, green done, grey idle), and the ID (1–9, then A–Z,
   then a–z) sits inside it. The menu shows the keypad's
-  battery and every agent; a click brings an agent's Orca terminal to the
-  front. On macOS, "Hide until next login" in the menu removes it for now.
+  battery and every agent; a click brings the agent to the front: its Orca
+  terminal, or else the window it runs in (on macOS, in Terminal and
+  iTerm2, also its tab; macOS asks once to let Agentally control them).
+  On macOS, "Hide until next login" in the menu removes it for now.
 - **Moves between computers.** Put the receiver on a KVM switch and run
   agentally on each machine: the one that gets it takes over by itself.
 - **Keypad settings.** Noise reduction, standby and sleep delays, lights

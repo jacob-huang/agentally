@@ -8,6 +8,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 mod client;
+mod front;
 #[cfg(target_os = "macos")]
 mod mac;
 mod view;

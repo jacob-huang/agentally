@@ -69,6 +69,10 @@ pub struct Item {
     pub title: String,
     /// Orca terminal handle: clicking brings it to the front.
     pub orca: Option<String>,
+    /// Otherwise the window of one of these processes (nearest first), and
+    /// in Terminal or iTerm2 the tab on this terminal.
+    pub pids: Vec<u32>,
+    pub tty: Option<String>,
 }
 
 /// agentallyd as last read.
@@ -212,6 +216,8 @@ pub fn view(snap: &Snapshot) -> View {
                 },
                 title: format!("{}   {}   {}", agent(s), place(s), words(s.state)),
                 orca: s.orca.clone(),
+                pids: s.pids.clone(),
+                tty: s.tty.clone(),
             })
             .collect(),
         legend: !list.is_empty(),
@@ -231,6 +237,8 @@ pub fn demo() -> Snapshot {
         state,
         cwd: Some(cwd.into()),
         orca: orca.then(|| format!("term-{n}")),
+        pids: vec![],
+        tty: None,
         updated_ms_ago: 0,
     };
     Snapshot {
@@ -264,6 +272,8 @@ mod tests {
             state,
             cwd: Some(format!("/home/u/proj{n}/")),
             orca: None,
+            pids: vec![],
+            tty: None,
             updated_ms_ago: 0,
         }
     }

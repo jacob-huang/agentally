@@ -148,7 +148,20 @@ fn orca_show(hub: &Hub, handle: String) -> Message {
     Message::Ok
 }
 
+/// Record which process reported a session, once per session.
+fn note_process(hub: &Hub, peer: Option<u32>, source: &str, id: &str) {
+    let Some(pid) = peer else {
+        return;
+    };
+    if !hub.registry.lock().unwrap().needs_process(source, id) {
+        return;
+    }
+    let p = crate::procinfo::chain(pid);
+    hub.registry.lock().unwrap().set_process(source, id, p);
+}
+
 fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
+    let peer = crate::procinfo::peer_pid(&stream);
     let mut out = stream.try_clone()?;
     for line in BufReader::new(stream).lines() {
         let line = line?;
@@ -178,6 +191,7 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                     cwd,
                     event.as_deref().unwrap_or("manual"),
                 );
+                note_process(hub, peer, &source, &id);
                 Message::Ok
             }
             Ok(Request::Hook {
@@ -191,6 +205,7 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 match hub.config().hook(&agent, &event, detail.as_deref()) {
                     HookOutcome::State(state) => {
                         update_session(hub, &agent, &session_id, state, cwd, &event);
+                        note_process(hub, peer, &agent, &session_id);
                         if let Some(o) = orca {
                             hub.registry
                                 .lock()

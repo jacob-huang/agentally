@@ -347,6 +347,14 @@ pub struct SessionInfo {
     /// Orca terminal handle, if the agent runs in one.
     #[serde(default)]
     pub orca: Option<String>,
+    /// The process that reported the session (a hook, pi's extension) and
+    /// the ones above it, nearest first: the agent's window belongs to one
+    /// of them. Empty for sessions seen only through Orca.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pids: Vec<u32>,
+    /// The terminal it runs in, e.g. `/dev/pts/3` or `/dev/ttys003`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tty: Option<String>,
     /// Milliseconds since the last update.
     pub updated_ms_ago: u64,
 }

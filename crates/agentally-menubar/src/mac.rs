@@ -11,10 +11,11 @@ use objc2::{
     define_class, msg_send, sel, AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSBezierPath, NSBitmapImageFileType,
-    NSBitmapImageRep, NSColor, NSCompositingOperation, NSDeviceRGBColorSpace, NSFont,
-    NSFontAttributeName, NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSMenu,
-    NSMenuItem, NSStatusBar, NSStatusItem, NSStringDrawing, NSVariableStatusItemLength,
+    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSBezierPath,
+    NSBitmapImageFileType, NSBitmapImageRep, NSColor, NSCompositingOperation,
+    NSDeviceRGBColorSpace, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
+    NSGraphicsContext, NSImage, NSMenu, NSMenuItem, NSRunningApplication, NSStatusBar,
+    NSStatusItem, NSStringDrawing, NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString, NSTimer};
 
@@ -29,9 +30,66 @@ const HEIGHT: f64 = 18.0;
 /// Mark size in the menu.
 const MENU_MARK: f64 = 14.0;
 
+/// What a session's menu item brings to the front.
+#[derive(Debug, Clone)]
+enum Front {
+    /// The Orca terminal with this handle.
+    Orca(String),
+    /// The app with this process ID, and the terminal for its tab.
+    App { pid: i32, tty: Option<String> },
+}
+
 struct Ivars {
-    /// Orca terminal per menu item, by tag.
-    handles: RefCell<Vec<Option<String>>>,
+    /// Per menu item, by tag.
+    fronts: RefCell<Vec<Option<Front>>>,
+}
+
+/// The app an agent runs in: the nearest of its processes that is a
+/// regular app (a terminal, an editor).
+fn app_for(pids: &[u32]) -> Option<Retained<NSRunningApplication>> {
+    pids.iter().find_map(|&p| {
+        NSRunningApplication::runningApplicationWithProcessIdentifier(i32::try_from(p).ok()?)
+            .filter(|a| a.activationPolicy() == NSApplicationActivationPolicy::Regular)
+    })
+}
+
+fn bring_to_front(front: Front) {
+    match front {
+        Front::Orca(handle) => {
+            std::thread::spawn(move || {
+                let _ = client::request(&Request::OrcaShow { handle });
+            });
+        }
+        Front::App { pid, tty } => {
+            let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            else {
+                return;
+            };
+            let script = app
+                .bundleIdentifier()
+                .zip(tty)
+                .and_then(|(b, t)| crate::front::tab_script(&b.to_string(), &t));
+            match script {
+                Some(s) => {
+                    // Picks the tab and activates the app; off the main
+                    // thread, as macOS may first ask for permission.
+                    std::thread::spawn(move || {
+                        let ok = std::process::Command::new("/usr/bin/osascript")
+                            .args(["-e", &s])
+                            .status()
+                            .is_ok_and(|st| st.success());
+                        if !ok {
+                            eprintln!("osascript could not pick the tab (permission refused?)");
+                        }
+                    });
+                    app.activateWithOptions(NSApplicationActivationOptions::empty());
+                }
+                None => {
+                    app.activateWithOptions(NSApplicationActivationOptions::empty());
+                }
+            }
+        }
+    }
 }
 
 define_class!(
@@ -46,13 +104,11 @@ define_class!(
         /// A session's menu item: bring its Orca terminal to the front.
         #[unsafe(method(show:))]
         fn show(&self, sender: &NSMenuItem) {
-            let handle = usize::try_from(sender.tag())
+            let front = usize::try_from(sender.tag())
                 .ok()
-                .and_then(|i| self.ivars().handles.borrow().get(i).cloned().flatten());
-            if let Some(handle) = handle {
-                std::thread::spawn(move || {
-                    let _ = client::request(&Request::OrcaShow { handle });
-                });
+                .and_then(|i| self.ivars().fronts.borrow().get(i).cloned().flatten());
+            if let Some(front) = front {
+                bring_to_front(front);
             }
         }
 
@@ -69,7 +125,7 @@ define_class!(
 impl Target {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars {
-            handles: RefCell::new(vec![]),
+            fronts: RefCell::new(vec![]),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -250,26 +306,45 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
     if !v.items.is_empty() {
         menu.addItem(&NSMenuItem::separatorItem(mtm));
     }
-    let mut handles = vec![];
+    let mut fronts = vec![];
     for (i, it) in v.items.iter().enumerate() {
         let m = NSMenuItem::new(mtm);
         m.setTitle(&NSString::from_str(&it.title));
         m.setImage(Some(&mark_image(&it.mark)));
         m.setTag(i as isize);
-        if it.orca.is_some() {
-            unsafe {
-                m.setTarget(Some(target));
-                m.setAction(Some(sel!(show:)));
+        let front = match &it.orca {
+            Some(h) => Some((
+                Front::Orca(h.clone()),
+                "Show this agent's Orca terminal".to_owned(),
+            )),
+            None => app_for(&it.pids).map(|a| {
+                let name = a
+                    .localizedName()
+                    .map_or("its app".into(), |n| n.to_string());
+                (
+                    Front::App {
+                        pid: a.processIdentifier(),
+                        tty: it.tty.clone(),
+                    },
+                    format!("Show this agent in {name}"),
+                )
+            }),
+        };
+        match &front {
+            Some((_, tip)) => {
+                unsafe {
+                    m.setTarget(Some(target));
+                    m.setAction(Some(sel!(show:)));
+                }
+                m.setToolTip(Some(&NSString::from_str(tip)));
             }
-            m.setToolTip(Some(&NSString::from_str("Show this agent's Orca terminal")));
-        } else {
-            // Not in Orca: nothing to switch to.
-            m.setEnabled(false);
+            // No app found: nothing to switch to.
+            None => m.setEnabled(false),
         }
         menu.addItem(&m);
-        handles.push(it.orca.clone());
+        fronts.push(front.map(|(f, _)| f));
     }
-    *target.ivars().handles.borrow_mut() = handles;
+    *target.ivars().fronts.borrow_mut() = fronts;
     if v.legend {
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         menu.addItem(&text_item(
