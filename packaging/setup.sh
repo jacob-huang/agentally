@@ -5,7 +5,7 @@
 #
 # 1. start the daemon (and remove copies left by the old script installs); on a
 #    Mac, wait until the user has allowed Agentally under Accessibility
-# 2. Claude Code and Codex hooks and the pi extension (agent state -> LEDs), where installed
+# 2. hooks or plugins for each supported agent installed (agent state -> LEDs)
 # 3. GNOME Shell focus extension (per-application profiles), on GNOME
 # 4. local speech-to-text: downloads a whisper model (small.en, ~490 MB)
 # 5. checks
@@ -86,19 +86,24 @@ if [ "$mac" = 1 ]; then
     fi
 fi
 
-if [ "$hooks" = 1 ] && [ -d "$HOME/.claude" ]; then
-    step "Claude Code hooks"
-    "$agentally" hooks install claude
-fi
-
-if [ "$hooks" = 1 ] && [ -d "${CODEX_HOME:-$HOME/.codex}" ]; then
-    step "Codex hooks"
-    "$agentally" hooks install codex
-fi
-
-if [ "$hooks" = 1 ] && [ -d "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}" ]; then
-    step "pi extension"
-    "$agentally" hooks install pi
+if [ "$hooks" = 1 ]; then
+    # One line per agent installed for this user.
+    for agent in $("$agentally" hooks status | cut -d' ' -f1); do
+        case "$agent" in
+            claude) step "Claude Code hooks" ;;
+            codex) step "Codex hooks" ;;
+            pi) step "pi extension" ;;
+            gemini) step "Gemini CLI hooks" ;;
+            qwen) step "Qwen Code hooks" ;;
+            droid) step "Factory Droid hooks" ;;
+            copilot) step "Copilot CLI hooks" ;;
+            opencode) step "opencode plugin" ;;
+            *) step "$agent hooks" ;;
+        esac
+        # One agent's trouble (an unreadable settings file, an opencode too
+        # old for the plugin) does not stop the others.
+        "$agentally" hooks install "$agent" || echo "(left out; setup goes on)"
+    done
 fi
 
 if [ "$mac" = 0 ] && [ "$gnome" = 1 ] && command -v gnome-shell >/dev/null; then

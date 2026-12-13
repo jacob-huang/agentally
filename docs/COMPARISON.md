@@ -61,9 +61,9 @@ README says works but we could not check.
 ## What agentally lacks, in suggested order
 
 1. ~~Device settings~~: done in `agentally device`.
-2. **Hooks for more agents:** Codex and pi done (`agentally hooks install
-   codex`, `agentally hooks install pi`); Gemini CLI, Cursor and Copilot CLI
-   still only through Orca.
+2. **Hooks for more agents:** Codex, pi, Gemini CLI, Qwen Code, Factory
+   Droid, Copilot CLI and opencode done (`agentally hooks install <agent>`);
+   Cursor, Kiro, Crush and others still only through Orca.
 3. **Layers.**
 4. **A GUI:** the GNOME top-bar and macOS menu bar indicators (state,
    battery, agents, click to an agent's terminal) are done; no settings

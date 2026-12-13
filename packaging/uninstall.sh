@@ -49,7 +49,7 @@ fi
 sizes=$(for d in $keep; do [ -d "$d" ] && du -sh "$d" 2>/dev/null; done | sed 's/^/    /' || true)
 
 echo "This removes agentally for $(id -un):"
-echo "  - its hooks in Claude Code, Codex and pi (other hooks stay)"
+echo "  - its hooks and plugins in your coding agents (other hooks stay)"
 [ "$mac" = 1 ] || echo "  - the GNOME extension, and the agentallyd and speech-to-text services"
 [ "$mac" = 0 ] || echo "  - Agentally.app, its login agents, links, signing keychain and permissions"
 [ "$mac" = 1 ] || echo "  - the agentally package (asks for your password)"
@@ -74,7 +74,8 @@ hooks=$("$agentally" hooks status 2>/dev/null || true)
 echo "$hooks" | while read -r agent st file; do
     [ -n "$agent" ] || continue
     case "$agent:$st" in
-        claude:installed|codex:installed|pi:*) "$agentally" hooks uninstall "$agent" ;;
+        # pi also to remove its extension from before 0.3.0.
+        *:installed|pi:*) "$agentally" hooks uninstall "$agent" ;;
         *:unreadable) echo "$file is unreadable; check it for agentally hooks by hand" ;;
     esac
 done

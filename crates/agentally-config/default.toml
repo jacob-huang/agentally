@@ -347,9 +347,11 @@ every_h = 24
 #
 # `agentally hook <agent>` sends each hook event; these tables decide what it
 # means. Values: a state (waiting, error, listening, working, done, idle),
-# "end" (forget the session) or "ignore". "Event:detail" entries match an
-# event subtype (Claude Code's notification_type) before the plain event.
-# Events not listed are ignored. Add a [hooks.<name>] table for other agents.
+# "end" (forget the session), "settle" (working becomes idle, other states
+# stay: for an agent that sends no Stop when you interrupt it) or "ignore".
+# "Event:detail" entries match an event subtype (Claude Code's
+# notification_type) before the plain event. Events not listed are ignored.
+# Add a [hooks.<name>] table for other agents.
 # ---------------------------------------------------------------------------
 
 [hooks.claude]
@@ -407,3 +409,79 @@ ui_prompt_end = "working"
 # You pressed Esc: you are already at the keyboard.
 "agent_settled:aborted" = "idle"
 session_shutdown = "end"
+
+# Gemini CLI (`agentally hooks install gemini`). BeforeAgent is your prompt,
+# AfterAgent the end of the turn; Notification is a tool permission prompt.
+# Gemini sends no failed-turn or interrupt event.
+[hooks.gemini]
+SessionStart = "idle"
+SessionEnd = "end"
+BeforeAgent = "working"
+BeforeTool = "working"
+AfterTool = "working"
+PreCompress = "working"
+Notification = "waiting"
+AfterAgent = "done"
+
+# Qwen Code (`agentally hooks install qwen`): Claude Code's events. A turn
+# you interrupt sends no Stop, and idle_prompt comes whenever Qwen's input is
+# idle, while a tool runs too, so it cannot settle one.
+[hooks.qwen]
+SessionStart = "idle"
+SessionEnd = "end"
+UserPromptSubmit = "working"
+PreToolUse = "working"
+PostToolUse = "working"
+PostToolUseFailure = "working"
+PreCompact = "working"
+PostCompact = "working"
+PermissionRequest = "waiting"
+Notification = "waiting"
+"Notification:auth_success" = "ignore"
+"Notification:idle_prompt" = "ignore"
+Stop = "done"
+StopFailure = "error"
+
+# Factory Droid (`agentally hooks install droid`). No failed-turn event, and
+# no Stop for a turn you stop: idle_prompt, a minute later, settles it.
+[hooks.droid]
+SessionStart = "idle"
+SessionEnd = "end"
+UserPromptSubmit = "working"
+PreToolUse = "working"
+PostToolUse = "working"
+PreCompact = "working"
+Notification = "waiting"
+"Notification:idle_prompt" = "settle"
+Stop = "done"
+
+# GitHub Copilot CLI (`agentally hooks install copilot`). Its notifications
+# are mostly about background work; only permission and question prompts
+# wait for you. An error it recovers from (a retried model call) is not one.
+[hooks.copilot]
+SessionStart = "idle"
+SessionEnd = "end"
+UserPromptSubmit = "working"
+PreToolUse = "working"
+PostToolUse = "working"
+PostToolUseFailure = "working"
+Notification = "ignore"
+"Notification:permission_prompt" = "waiting"
+"Notification:elicitation_dialog" = "waiting"
+Stop = "done"
+ErrorOccurred = "error"
+"ErrorOccurred:recoverable" = "ignore"
+
+# opencode (`agentally hooks install opencode` writes a plugin that sends
+# these). ask is a permission prompt or a question for you; turn_end comes
+# with how the turn ended.
+[hooks.opencode]
+session_start = "idle"
+turn_start = "working"
+ask = "waiting"
+answer = "working"
+"turn_end:completed" = "done"
+"turn_end:error" = "error"
+# You pressed Esc: you are already at the keyboard.
+"turn_end:aborted" = "idle"
+session_end = "end"

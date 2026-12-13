@@ -144,6 +144,13 @@ impl Registry {
             .is_some_and(|s| s.process.is_none())
     }
 
+    /// The session's state, if it is known.
+    pub fn state(&self, source: &str, id: &str) -> Option<AgentState> {
+        self.sessions
+            .get(&(source.to_owned(), id.to_owned()))
+            .map(|s| s.state)
+    }
+
     pub fn set_process(&mut self, source: &str, id: &str, p: crate::procinfo::Process) {
         if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
             s.process = Some(p);

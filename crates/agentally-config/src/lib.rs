@@ -128,6 +128,10 @@ pub enum HookOutcome {
     State(AgentState),
     End,
     Ignore,
+    /// A working session becomes idle; any other state stays. For "the
+    /// agent is at rest" signals that also follow a turn you interrupted,
+    /// which sends no Stop.
+    Settle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -705,8 +709,11 @@ fn validate(t: Table) -> Result<Config, String> {
             let outcome = match v.as_str() {
                 "end" => HookOutcome::End,
                 "ignore" => HookOutcome::Ignore,
+                "settle" => HookOutcome::Settle,
                 s => HookOutcome::State(AgentState::parse(s).ok_or_else(|| {
-                    format!("hooks.{agent}.{event} = {s:?} (a state, \"end\" or \"ignore\")")
+                    format!(
+                        "hooks.{agent}.{event} = {s:?} (a state, \"end\", \"settle\" or \"ignore\")"
+                    )
                 })?),
             };
             m.insert(event.clone(), outcome);
@@ -1279,6 +1286,39 @@ mod tests {
             HookOutcome::State(AgentState::Idle)
         );
         assert_eq!(c.hook("pi", "session_shutdown", None), HookOutcome::End);
+        assert_eq!(
+            c.hook("gemini", "AfterAgent", None),
+            HookOutcome::State(AgentState::Done)
+        );
+        assert_eq!(
+            c.hook("qwen", "StopFailure", None),
+            HookOutcome::State(AgentState::Error)
+        );
+        assert_eq!(
+            c.hook("droid", "Notification", Some("idle_prompt")),
+            HookOutcome::Settle
+        );
+        assert_eq!(
+            c.hook("copilot", "Notification", Some("shell_completed")),
+            HookOutcome::Ignore
+        );
+        assert_eq!(
+            c.hook("copilot", "Notification", Some("permission_prompt")),
+            HookOutcome::State(AgentState::Waiting)
+        );
+        assert_eq!(
+            c.hook("copilot", "ErrorOccurred", Some("recoverable")),
+            HookOutcome::Ignore
+        );
+        assert_eq!(
+            c.hook("copilot", "ErrorOccurred", Some("fatal")),
+            HookOutcome::State(AgentState::Error)
+        );
+        assert_eq!(
+            c.hook("opencode", "turn_end", Some("aborted")),
+            HookOutcome::State(AgentState::Idle)
+        );
+        assert_eq!(c.hook("opencode", "session_end", None), HookOutcome::End);
         assert_eq!(c.device.idle_handoff, Some(Duration::from_secs(300)));
     }
 

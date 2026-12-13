@@ -146,7 +146,7 @@ fi
 
 echo "agent hooks"
 hs=$("$agentally" hooks status 2>/dev/null)
-[ -n "$hs" ] || note "no Claude Code, Codex or pi found for this user"
+[ -n "$hs" ] || note "no supported agent found for this user (Claude Code, Codex, pi, Gemini CLI, Qwen Code, Factory Droid, Copilot CLI, opencode)"
 # Not a pipe: fail() has to count in this shell.
 while read -r agent state file; do
     [ -n "$agent" ] || continue

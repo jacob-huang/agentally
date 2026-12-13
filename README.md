@@ -1,7 +1,8 @@
 # Agentally: your AI coding agents on a keypad
 
-Agentally keeps an eye on your AI coding agents (Claude Code, Codex, pi and
-anything running in Orca) and puts their state where you can see and act on
+Agentally keeps an eye on your AI coding agents (Claude Code, Codex, pi,
+Gemini CLI, Qwen Code, Factory Droid, Copilot CLI, opencode and anything
+running in Orca) and puts their state where you can see and act on
 it: on the LEDs of a small keypad and in the top bar (GNOME), the tray
 (KDE Plasma, Cinnamon, XFCE) or the menu bar (macOS). The knob takes
 you to the agent that needs you, a key dictates to it, another submits.
@@ -31,7 +32,9 @@ The GNOME top bar and the macOS menu bar (top), and the KDE Plasma tray
 
 ## What it does
 
-- **Agent state on the LEDs.** Claude Code and Codex hooks, a pi extension (and any agent running in
+- **Agent state on the LEDs.** Hooks in Claude Code, Codex, Gemini CLI,
+  Qwen Code, Factory Droid and GitHub Copilot CLI, a pi extension, an
+  opencode plugin (and any agent running in
   [Orca](https://github.com/stablyai/orca),
   polled through its CLI) report working, waiting, done and error; the LEDs
   show the most urgent state across all sessions ([what the lights
@@ -115,8 +118,8 @@ machine's own desktop:
     curl -fsSL https://raw.githubusercontent.com/jacob-huang/agentally/main/install.sh | sh
 
 This installs the latest release with everything in it (nothing is compiled),
-starts it at login, adds the Claude Code and Codex hooks, the pi extension and the GNOME extension where
-they apply, downloads a speech model (about 490 MB) and runs the checks.
+starts it at login, adds the hooks (or plugin) of each agent above that is
+installed for you and the GNOME extension where they apply, downloads a speech model (about 490 MB) and runs the checks.
 Running it again is safe.
 
 - **Options** go after `sh -s --`: `--no-voice`, `--no-hooks`, `--no-gnome`,
@@ -145,7 +148,7 @@ agentally starts, agentally asks you to quit it and carries on once it has close
 Download `agentally_<version>_amd64.deb` from the releases, then:
 
     sudo apt install ./agentally_*.deb
-    agentally setup          # voice input, agent hooks (Claude Code, Codex, pi), GNOME extension, checks
+    agentally setup          # voice input, agent hooks, GNOME extension, checks
 
 The daemon runs right after the first command; the second is optional and takes
 the same options as above.
@@ -163,7 +166,7 @@ off, set `check = false` under `[updates]` in the config.
 
     agentally uninstall          # asks first; --all also deletes settings and speech models
 
-It removes agentally's hooks from Claude Code, Codex and pi (other hooks
+It removes agentally's hooks and plugins from every agent (other hooks
 stay), the GNOME extension, the services, on macOS the app with its login
 agents, signing keychain and permissions, and on Linux the package (asking
 for your password). Settings stay in `~/.config/agentally` and speech models

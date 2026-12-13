@@ -306,10 +306,21 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
     let req = Request::Hook {
         agent: agent.to_owned(),
         event,
-        session_id: field("session_id").unwrap_or_else(|| "default".into()),
+        // Copilot's notification payload is camelCase.
+        session_id: field("session_id")
+            .or_else(|| field("sessionId"))
+            .unwrap_or_else(|| "default".into()),
         cwd: field("cwd"),
-        // Claude Code's notification_type; the pi extension's detail.
-        detail: field("notification_type").or_else(|| field("detail")),
+        // Claude Code's notification_type; the plugins' detail; whether
+        // Copilot's ErrorOccurred is one it recovers from.
+        detail: field("notification_type")
+            .or_else(|| field("detail"))
+            .or_else(|| {
+                payload
+                    .get("recoverable")
+                    .and_then(serde_json::Value::as_bool)
+                    .map(|r| if r { "recoverable" } else { "fatal" }.to_owned())
+            }),
         orca: std::env::var("ORCA_TERMINAL_HANDLE")
             .ok()
             .filter(|h| !h.is_empty())
@@ -440,10 +451,8 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         Cmd::Hooks { action } => {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             match action {
-                HooksAction::Print {
-                    agent: hooks::Agent::Pi,
-                } => {
-                    print!("{}", hooks::pi_extension(&exe));
+                HooksAction::Print { agent } if agent.plugin() => {
+                    print!("{}", hooks::plugin_text(agent, &exe));
                 }
                 HooksAction::Print { agent } => {
                     println!(
@@ -451,11 +460,27 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                         serde_json::to_string_pretty(&hooks::snippet(agent, &exe)).unwrap()
                     );
                 }
-                HooksAction::Install {
-                    agent: hooks::Agent::Pi,
-                } => {
-                    let path = hooks::Agent::Pi.settings_path();
-                    let wrote = hooks::install_pi(&path, &exe)?;
+                HooksAction::Install { agent } if agent.plugin() => {
+                    if agent == hooks::Agent::Opencode {
+                        match hooks::opencode_version() {
+                            // Dev builds say 0.0.0.
+                            Some(v) if v < hooks::OPENCODE_MIN && v != (0, 0, 0) => {
+                                let (a, b, c) = hooks::OPENCODE_MIN;
+                                return Err(format!(
+                                    "opencode {}.{}.{} would not start with agentally's plugin; update it to {a}.{b}.{c} or later (opencode upgrade) and run this again",
+                                    v.0, v.1, v.2
+                                ));
+                            }
+                            Some(_) => {}
+                            None => {
+                                return Err(
+                                    "cannot run opencode --version: the plugin is written only for an opencode that loads it (1.18.29 or later)".into(),
+                                )
+                            }
+                        }
+                    }
+                    let path = agent.settings_path();
+                    let wrote = hooks::install_plugin(agent, &path, &exe)?;
                     println!(
                         "{} {}",
                         if wrote {
@@ -466,7 +491,13 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                         path.display()
                     );
                     if wrote {
-                        println!("pi loads it at its next start, or type /reload in a running pi.");
+                        println!(
+                            "{}",
+                            match agent {
+                                hooks::Agent::Pi => "pi loads it at its next start, or type /reload in a running pi.",
+                                _ => "opencode loads it at its next start.",
+                            }
+                        );
                     }
                 }
                 HooksAction::Install { agent } => {
@@ -482,14 +513,21 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                     }
                 }
                 HooksAction::Status => {
-                    for agent in [hooks::Agent::Claude, hooks::Agent::Codex, hooks::Agent::Pi] {
+                    for agent in hooks::AGENTS {
                         let path = agent.settings_path();
                         if !agent.home_dir().is_dir() {
                             continue;
                         }
+                        // Its folder alone (Orca makes one) is not opencode.
+                        if agent == hooks::Agent::Opencode
+                            && !hooks::plugin_installed(agent, &path)
+                            && hooks::opencode_version().is_none()
+                        {
+                            continue;
+                        }
                         let state = match std::fs::read_to_string(&path) {
-                            _ if agent == hooks::Agent::Pi => {
-                                if hooks::pi_installed(&path) {
+                            _ if agent.plugin() => {
+                                if hooks::plugin_installed(agent, &path) {
                                     "installed"
                                 } else {
                                     "missing"
@@ -505,23 +543,34 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                         println!("{} {state} {}", agent.name(), path.display());
                     }
                 }
-                HooksAction::Uninstall {
-                    agent: hooks::Agent::Pi,
-                } => {
-                    let path = hooks::Agent::Pi.settings_path();
-                    if hooks::uninstall_pi(&path)? {
+                HooksAction::Uninstall { agent } if agent.plugin() => {
+                    let path = agent.settings_path();
+                    if hooks::uninstall_plugin(agent, &path)? {
                         println!("removed {}", path.display());
                     } else {
-                        println!("no agentally extension at {}", path.display());
+                        println!("no agentally plugin at {}", path.display());
                     }
                 }
                 HooksAction::Uninstall { agent } => {
                     let settings = agent.settings_path();
-                    let (n, backup) =
-                        hooks::edit_settings(&settings, |v| Ok(hooks::uninstall(agent, v)))?;
-                    println!("removed {n} hook entries from {}", settings.display());
-                    if let Some(b) = backup {
-                        println!("backup: {}", b.display());
+                    let mut empty = false;
+                    let (n, backup) = hooks::edit_settings(&settings, |v| {
+                        let n = hooks::uninstall(agent, v);
+                        empty = hooks::left_empty(agent, v);
+                        Ok(n)
+                    })?;
+                    if empty {
+                        // A file of ours with nothing left in it, and its backup.
+                        let _ = std::fs::remove_file(&settings);
+                        if let Some(b) = &backup {
+                            let _ = std::fs::remove_file(b);
+                        }
+                        println!("removed {}", settings.display());
+                    } else {
+                        println!("removed {n} hook entries from {}", settings.display());
+                        if let Some(b) = backup {
+                            println!("backup: {}", b.display());
+                        }
                     }
                 }
             }

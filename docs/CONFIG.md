@@ -216,13 +216,34 @@ touching the LEDs and puts your own settings back.
 
 ## Agent hooks
 
-`[hooks.<agent>]` maps event names to a state, `"end"` (forget the session) or
-`"ignore"`. `"Event:detail"` entries match a subtype first (Claude Code's
-`notification_type`). Unlisted events are ignored. `agentally hook <agent>`
-reads the hook's JSON on stdin (`hook_event_name`, `session_id`, `cwd`,
-`notification_type`) and sends it to the daemon, which applies the table, so
-a config change takes effect without reinstalling hooks. For an agent that
-does not put the event name in its JSON, pass `--event NAME`.
+`[hooks.<agent>]` maps event names to a state, `"end"` (forget the session),
+`"settle"` (a working session becomes idle, other states stay: for "the
+agent is at rest" signals that also follow a turn you interrupted, which
+sends no stop event) or `"ignore"`. `"Event:detail"` entries match a subtype
+first (Claude Code's `notification_type`). Unlisted events are ignored.
+`agentally hook <agent>` reads the hook's JSON on stdin (`hook_event_name`,
+`session_id` or `sessionId`, `cwd`, and as the detail `notification_type`,
+`detail` or Copilot's `recoverable`) and sends it to the daemon, which
+applies the table, so a config change takes effect without reinstalling
+hooks. For an agent that does not put the event name in its JSON, pass
+`--event NAME`.
+
+The defaults cover the agents `agentally hooks install` knows:
+
+| Agent | `hooks install` writes | Notes |
+| --- | --- | --- |
+| `claude` | `~/.claude/settings.json` | |
+| `codex` | `$CODEX_HOME/hooks.json` | trust them once with `/hooks` in Codex |
+| `pi` | `~/.pi/agent/extensions/agentally.ts` | an extension; `/reload` in pi |
+| `gemini` | `~/.gemini/settings.json` | no error event; a turn you interrupt shows working until the next |
+| `qwen` | `~/.qwen/settings.json` | Claude Code's events; a turn you interrupt shows working until the next |
+| `droid` | `~/.factory/hooks.json` | a turn you stop shows idle a minute later |
+| `copilot` | `~/.copilot/hooks/agentally.json` | a file of its own |
+| `opencode` | `~/.config/opencode/plugins/agentally.js` | a plugin; needs opencode 1.18.29 or later (older ones would not start with it, so install refuses) |
+
+opencode 2 runs plugins in a background service that its terminals share:
+a session stays listed (idle) after you close its terminal, until the
+service stops, and the tray cannot bring it to the front (Orca still can).
 
 Example for another agent:
 

@@ -219,6 +219,12 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                             log!("session {agent}/{short}: ended ({event})");
                         }
                     }
+                    HookOutcome::Settle => {
+                        let now = hub.registry.lock().unwrap().state(&agent, &session_id);
+                        if now == Some(AgentState::Working) {
+                            update_session(hub, &agent, &session_id, AgentState::Idle, cwd, &event);
+                        }
+                    }
                     HookOutcome::Ignore => {}
                 }
                 Message::Ok

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Hooks for five more agents: Gemini CLI, Qwen Code, Factory Droid, GitHub
+  Copilot CLI and opencode (a plugin, for opencode 1.18.29 and later and
+  opencode 2; older opencode would not start with it, so the install
+  refuses), with default `[hooks.*]` tables. `agentally setup` installs
+  them for each agent found, one agent's failure no longer stopping it;
+  `agentally uninstall` removes them. Copilot's commands end in `|| true`:
+  Copilot refuses a tool call when a pre-tool hook fails, as it would if
+  agentally were removed and the hooks left behind. Tested against Qwen
+  Code 0.29.10, Gemini CLI 0.73.0 and opencode 1.19.6 and 2.5.1 driven by
+  a fake model; Droid and Copilot, which need accounts, only from their
+  documentation. Gemini and Qwen send nothing when you interrupt a turn,
+  so it shows working until your next prompt.
+- A new hook table value, `settle`: a working session becomes idle, other
+  states stay. Droid's `idle_prompt`, sent once a session has been at rest
+  for a minute, settles, so a turn you stop, which sends no Stop, does not
+  show working for half an hour.
+- `agentally hook` also reads `sessionId`, as Copilot's notifications have it.
 - Sway and Hyprland: tray icons bring agents outside Orca to the front
   through the compositor's IPC (`swaymsg`, `hyprctl`), switching workspace
   and taking a window out of Sway's scratchpad when needed. Neither runs

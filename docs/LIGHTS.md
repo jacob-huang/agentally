@@ -311,5 +311,6 @@ to half a second.
 
 ## Not done yet
 
-- Default hook tables for agents other than Claude Code, Codex and pi
-  (add your own `[hooks.<agent>]`, see CONFIG.md).
+- Default hook tables for agents other than Claude Code, Codex, pi, Gemini
+  CLI, Qwen Code, Factory Droid, Copilot CLI and opencode (add your own
+  `[hooks.<agent>]`, see CONFIG.md).
