@@ -65,7 +65,7 @@ fn matters(e: &Event) -> bool {
 }
 
 /// Follow the daemon for good: a snapshot on connect, on each event that
-/// matters, every [`REFRESH`], and an empty one when the daemon goes away.
+/// matters, every `REFRESH`, and an empty one when the daemon goes away.
 /// Returns when the receiving side is gone.
 pub fn watch(tx: Sender<Snapshot>) {
     loop {

@@ -4,7 +4,7 @@
 //! icon); with no agents, one overall mark. Plasma orders tray icons by
 //! title, so the titles carry the IDs ("Agentally 1", "Agentally 2"...).
 //! XFCE orders them by its list of items seen, newest first; the tray sorts
-//! its own entries in that list (see [`xfce_order`]).
+//! its own entries in that list (see `xfce_order`).
 //!
 //! Left click on an agent in Orca brings its terminal to the front; on the
 //! others, and on the overall and "+N" icons, it opens the menu. The menu is
