@@ -142,6 +142,12 @@ if [ "$mac" = 0 ] && command -v agentally-tray >/dev/null && [ -n "${WAYLAND_DIS
         (setsid agentally-tray >/dev/null 2>&1 &)
         echo "started"
     fi
+    # These compositors skip /etc/xdg/autostart: one line in their config.
+    if [ -n "${SWAYSOCK:-}" ] && ! grep -qs agentally-tray "${XDG_CONFIG_HOME:-$HOME/.config}/sway/config"; then
+        echo "to start it at login, add to ~/.config/sway/config:  exec agentally-tray"
+    elif [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && ! grep -qs agentally-tray "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.conf"; then
+        echo "to start it at login, add to ~/.config/hypr/hyprland.conf:  exec-once = agentally-tray"
+    fi
 fi
 
 if [ "$voice" = 1 ]; then

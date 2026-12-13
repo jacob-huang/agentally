@@ -6,16 +6,19 @@
 //!
 //! - KDE Plasma (Wayland or X11): a KWin script, loaded over D-Bus. Wayland
 //!   lets no other program raise windows, and KWin trusts its scripts.
+//! - Sway and Hyprland: their own IPC, through `swaymsg` and `hyprctl`.
 //! - Other X11 desktops (Cinnamon, XFCE, MATE...): the EWMH window list and
 //!   an `_NET_ACTIVE_WINDOW` request marked as coming from a pager, which
 //!   window managers honour.
-//! - Other Wayland desktops: not done; the click does nothing.
+//! - Other Wayland desktops: not done; the click opens the menu.
 
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Way {
     KWin,
+    Sway,
+    Hyprland,
     X11,
 }
 
@@ -24,6 +27,13 @@ pub fn way() -> Option<Way> {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     if var("XDG_CURRENT_DESKTOP").split(':').any(|d| d == "KDE") {
         return Some(Way::KWin);
+    }
+    // Set by the compositor for everything it starts.
+    if !var("SWAYSOCK").is_empty() {
+        return Some(Way::Sway);
+    }
+    if !var("HYPRLAND_INSTANCE_SIGNATURE").is_empty() {
+        return Some(Way::Hyprland);
     }
     // XDG_SESSION_TYPE can also be "tty" or unset (a program started from a
     // terminal or over SSH), so a Wayland display decides too.
@@ -43,8 +53,10 @@ pub fn raise(pids: Vec<u32>, place: String) {
 /// Raise the window of `pids` (nearest first) and wait for it. Says what
 /// was done.
 pub fn raise_now(pids: &[u32], place: &str) -> Result<String, String> {
-    match way().ok_or("no way to raise windows on this desktop (Wayland other than KDE)")? {
+    match way().ok_or("no way to raise windows on this desktop (this Wayland compositor)")? {
         Way::KWin => kwin(pids, place),
+        Way::Sway => sway(pids, place),
+        Way::Hyprland => hyprland(pids, place),
         Way::X11 => x11(pids, place),
     }
 }
@@ -165,6 +177,93 @@ fn kwin(pids: &[u32], place: &str) -> Result<String, String> {
     Ok("asked KWin to raise it".into())
 }
 
+/// Runs a compositor's command-line tool; its standard output.
+fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
+    let out = std::process::Command::new(cmd)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{cmd}: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "{cmd} {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Sway's windows, from `swaymsg -t get_tree`: every node with a process,
+/// tiled, floating or in the scratchpad.
+pub fn sway_windows(tree: &serde_json::Value) -> Vec<Win<u64>> {
+    fn walk(n: &serde_json::Value, out: &mut Vec<Win<u64>>) {
+        if let (Some(id), Some(pid)) = (n["id"].as_u64(), n["pid"].as_u64()) {
+            out.push(Win {
+                id,
+                pid: pid as u32,
+                title: n["name"].as_str().unwrap_or_default().into(),
+                recent: 0,
+            });
+        }
+        for key in ["nodes", "floating_nodes"] {
+            for c in n[key].as_array().into_iter().flatten() {
+                walk(c, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(tree, &mut out);
+    out
+}
+
+fn sway(pids: &[u32], place: &str) -> Result<String, String> {
+    let tree: serde_json::Value = serde_json::from_str(&run("swaymsg", &["-r", "-t", "get_tree"])?)
+        .map_err(|e| format!("swaymsg: {e}"))?;
+    let wins = sway_windows(&tree);
+    let w = pick(&wins, pids, place).ok_or("no window of the agent's processes")?;
+    // Brings it out of the scratchpad, and to its workspace, too.
+    run("swaymsg", &[&format!("[con_id={}] focus", w.id)])?;
+    Ok(format!(
+        "asked Sway to focus window {}, \"{}\" (process {})",
+        w.id, w.title, w.pid
+    ))
+}
+
+/// Hyprland's windows, from `hyprctl clients -j`; `focusHistoryID` 0 is the
+/// one used last.
+pub fn hyprland_windows(clients: &serde_json::Value) -> Vec<Win<String>> {
+    clients
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["mapped"].as_bool() != Some(false))
+        .filter_map(|c| {
+            Some(Win {
+                id: c["address"].as_str()?.into(),
+                pid: u32::try_from(c["pid"].as_i64()?).ok()?,
+                title: c["title"].as_str().unwrap_or_default().into(),
+                recent: u32::MAX
+                    - c["focusHistoryID"].as_i64().unwrap_or(0).clamp(0, 1 << 20) as u32,
+            })
+        })
+        .collect()
+}
+
+fn hyprland(pids: &[u32], place: &str) -> Result<String, String> {
+    let clients: serde_json::Value = serde_json::from_str(&run("hyprctl", &["clients", "-j"])?)
+        .map_err(|e| format!("hyprctl: {e}"))?;
+    let wins = hyprland_windows(&clients);
+    let w = pick(&wins, pids, place).ok_or("no window of the agent's processes")?;
+    run(
+        "hyprctl",
+        &["dispatch", "focuswindow", &format!("address:{}", w.id)],
+    )?;
+    Ok(format!(
+        "asked Hyprland to focus window {}, \"{}\" (process {})",
+        w.id, w.title, w.pid
+    ))
+}
+
 fn x11(pids: &[u32], place: &str) -> Result<String, String> {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{
@@ -278,6 +377,45 @@ mod tests {
         assert_eq!(pick(&wins, &[7], "web-shop").map(|w| w.id), Some(2));
         assert_eq!(pick(&wins, &[7], "elsewhere").map(|w| w.id), Some(3));
         assert_eq!(pick(&wins, &[7], "").map(|w| w.id), Some(3));
+    }
+
+    #[test]
+    fn sway_tree_gives_tiled_floating_and_scratchpad_windows() {
+        let tree = serde_json::json!({
+            "id": 1, "type": "root", "nodes": [
+                {"id": 2, "type": "output", "nodes": [
+                    {"id": 3, "type": "workspace", "nodes": [
+                        {"id": 10, "pid": 500, "name": "web-shop - foot", "nodes": []}
+                    ], "floating_nodes": [
+                        {"id": 11, "pid": 501, "name": "float", "nodes": []}
+                    ]}
+                ]},
+                {"id": 4, "type": "output", "name": "__i3", "nodes": [
+                    {"id": 5, "type": "workspace", "name": "__i3_scratch", "nodes": [],
+                     "floating_nodes": [{"id": 12, "pid": 502, "name": "hidden", "nodes": []}]}
+                ]}
+            ]
+        });
+        let wins = sway_windows(&tree);
+        let ids: Vec<u64> = wins.iter().map(|w| w.id).collect();
+        assert_eq!(ids, [10, 11, 12]);
+        assert_eq!(pick(&wins, &[502], "").map(|w| w.id), Some(12));
+    }
+
+    #[test]
+    fn hyprland_clients_rank_by_focus_history() {
+        let clients = serde_json::json!([
+            {"address": "0xa", "pid": 7, "title": "notes", "mapped": true, "focusHistoryID": 2},
+            {"address": "0xb", "pid": 7, "title": "other", "mapped": true, "focusHistoryID": 0},
+            {"address": "0xc", "pid": 7, "title": "gone", "mapped": false, "focusHistoryID": 1}
+        ]);
+        let wins = hyprland_windows(&clients);
+        assert_eq!(wins.len(), 2);
+        assert_eq!(pick(&wins, &[7], "").map(|w| w.id.as_str()), Some("0xb"));
+        assert_eq!(
+            pick(&wins, &[7], "notes").map(|w| w.id.as_str()),
+            Some("0xa")
+        );
     }
 
     #[test]

@@ -64,7 +64,13 @@ if [ "$mac" = 0 ] && command -v agentally-tray >/dev/null && [ -n "${WAYLAND_DIS
     if pgrep -u "$(id -u)" -x agentally-tray >/dev/null; then
         pass "tray icons running"
     else
-        note "tray icons not running (hidden until the next login, or start agentally-tray)"
+        if [ -n "${SWAYSOCK:-}" ]; then
+            note "tray icons not running: Sway needs \`exec agentally-tray\` in ~/.config/sway/config"
+        elif [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+            note "tray icons not running: Hyprland needs \`exec-once = agentally-tray\` in ~/.config/hypr/hyprland.conf"
+        else
+            note "tray icons not running (hidden until the next login, or start agentally-tray)"
+        fi
     fi
 fi
 

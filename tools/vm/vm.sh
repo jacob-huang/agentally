@@ -5,7 +5,7 @@
 # image, set up by cloud-init with a desktop, auto-login, SSH and the guest
 # agent. One machine at a time.
 #
-#   vm.sh create NAME DESKTOP   DESKTOP: kde | cinnamon | xfce
+#   vm.sh create NAME DESKTOP   DESKTOP: kde | cinnamon | xfce | sway | hyprland
 #   vm.sh start NAME            boots headless; SSH on localhost:2222
 #   vm.sh ssh NAME [CMD...]     runs as the test user
 #   vm.sh shot NAME FILE.png    screenshot of the virtual screen
@@ -27,7 +27,10 @@ packages() {
         kde) echo "kde-plasma-desktop sddm" ;;
         cinnamon) echo "cinnamon-desktop-environment lightdm slick-greeter" ;;
         xfce) echo "xubuntu-core lightdm" ;;
-        *) die "unknown desktop $1 (kde, cinnamon, xfce)" ;;
+        # swaybar (Sway's own) has a tray; Hyprland gets Waybar.
+        sway) echo "sway foot" ;;
+        hyprland) echo "hyprland waybar foot fonts-font-awesome" ;;
+        *) die "unknown desktop $1 (kde, cinnamon, xfce, sway, hyprland)" ;;
     esac
 }
 
@@ -41,9 +44,31 @@ autologin() {
              body=$'[Seat:*]\nautologin-user=tester\nautologin-session=cinnamon' ;;
         xfce) path=/etc/lightdm/lightdm.conf.d/50-autologin.conf
              body=$'[Seat:*]\nautologin-user=tester\nautologin-session=xubuntu' ;;
+        sway|hyprland)
+            # No display manager: log in on the first console and start the
+            # compositor from the login shell, with software rendering for
+            # Sway (the virtual GPU has no 3D).
+            entry /etc/systemd/system/getty@tty1.service.d/autologin.conf \
+                $'[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin tester --noclear %I $TERM'
+            local start
+            if [ "$1" = sway ]; then
+                start='WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 exec sway'
+            else
+                start='exec Hyprland -c /etc/vm-hyprland.conf > /tmp/hyprland.log 2>&1'
+            fi
+            entry /etc/profile.d/zz-vm-desktop.sh \
+                "if [ \"\$(id -un)\" = tester ] && [ \"\$(tty)\" = /dev/tty1 ] && [ -z \"\$WAYLAND_DISPLAY\" ]; then $start; fi"
+            [ "$1" = hyprland ] && entry /etc/vm-hyprland.conf \
+                $'monitor = , preferred, auto, 1\nexec-once = waybar\nmisc {\n    disable_hyprland_logo = true\n    disable_splash_rendering = true\n}\necosystem {\n    no_update_news = true\n    no_donation_nag = true\n}'
+            return ;;
     esac
-    printf '  - path: %s\n    content: |\n' "$path"
-    printf '      %s\n' "${body//$'\n'/$'\n'      }"
+    entry "$path" "$body"
+}
+
+entry() {
+    # One cloud-init write_files entry.
+    printf '  - path: %s\n    content: |\n' "$1"
+    printf '      %s\n' "${2//$'\n'/$'\n'      }"
 }
 
 nolock() {
@@ -69,6 +94,8 @@ xfconf-query -c xfce4-screensaver -p /saver/enabled -n -t bool -s false
 xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/dpms-enabled -n -t bool -s false
 EOS
         ;;
+        # Sway and Hyprland neither lock nor blank unless told to.
+        *) echo true ;;
     esac
 }
 

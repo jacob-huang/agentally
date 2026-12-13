@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+- Sway and Hyprland: tray icons bring agents outside Orca to the front
+  through the compositor's IPC (`swaymsg`, `hyprctl`), switching workspace
+  and taking a window out of Sway's scratchpad when needed. Neither runs
+  the login autostart, so `agentally setup` and `agentally check` say which
+  line to add to the compositor's config. In swaybar, which lays tray icons
+  out by when they appeared, the icons now read in ID order too. swaybar
+  shows no tray menus (it leaves menus to the program, which draws none);
+  Waybar does.
+
 ## 0.3.14
 
 - Tray icons bring an agent that is not in Orca to the front too: a left

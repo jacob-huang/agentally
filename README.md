@@ -62,9 +62,13 @@ The GNOME top bar and the macOS menu bar (top), and the KDE Plasma tray
   six, then "+N"); a left click brings the agent to the front, as its line
   in the menu does, and a right click opens the menu (on Xubuntu, whose
   tray is set to open menus first, a left click opens it). Outside Orca
-  that is the window it runs in: on KDE Plasma through KWin, on X11
-  desktops (Cinnamon, XFCE, MATE...) through the window manager; not yet
-  on other Wayland desktops.
+  that is the window it runs in: on KDE Plasma through KWin, on Sway and
+  Hyprland through their own IPC, on X11 desktops (Cinnamon, XFCE,
+  MATE...) through the window manager; not yet on other Wayland desktops.
+  Sway and Hyprland do not run the login autostart: add
+  `exec agentally-tray` to the Sway config or `exec-once = agentally-tray`
+  to Hyprland's (`agentally setup` says so). Sway's own bar shows no tray
+  menus; Waybar does.
 - **Moves between computers.** Put the receiver on a KVM switch and run
   agentally on each machine: the one that gets it takes over by itself.
 - **Keypad settings.** Noise reduction, standby and sleep delays, lights

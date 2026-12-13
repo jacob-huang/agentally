@@ -1,7 +1,8 @@
 # Test machines for the tray icons
 
 `agentally-tray` shows agents in the tray of Linux desktops other than GNOME.
-These scripts test it on KDE Plasma, Cinnamon and XFCE in QEMU virtual
+These scripts test it on KDE Plasma, Cinnamon, XFCE, Sway (with swaybar)
+and Hyprland (with Waybar) in QEMU virtual
 machines, with no keypad and no real agents.
 
 Needs QEMU with KVM (`qemu-system-x86`, `qemu-utils`, `cloud-image-utils` on
@@ -46,6 +47,20 @@ Rewrite the sessions file to change the agents; the tray follows within a
 second. A click on an agent in Orca shows up in `/tmp/fake.log` as
 `orca.show`. On Cinnamon and XFCE (X11) add `DISPLAY=:0`, and on XFCE
 `XDG_CURRENT_DESKTOP=XFCE` so the tray keeps its icons in order there.
+Sway and Hyprland log in on the first console (no display manager) and
+render in software; from SSH the tray needs their session's variables:
+
+```sh
+# Sway
+export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock) WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
+# Hyprland
+export HYPRLAND_INSTANCE_SIGNATURE=$(ls /run/user/1000/hypr/) WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
+```
+
+Tiling compositors do not overlap windows: put the two terminals on
+different workspaces (`swaymsg "workspace 2; exec foot ..."`,
+`hyprctl dispatch exec "[workspace 2 silent] foot ..."`) and check that a
+click switches to the agent's workspace.
 
 ## What to look for
 

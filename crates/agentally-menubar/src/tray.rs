@@ -291,6 +291,29 @@ impl Icons {
                 l.close();
             }
         }
+        // swaybar lays items out by when they registered, the first at the
+        // right: when any icon has to register, register them all again,
+        // highest ID first, so they read in ID order.
+        let registers = |w: &Want| {
+            self.0
+                .get(&w.key)
+                .is_none_or(|l| l.click() != w.front.is_some())
+        };
+        if wanted.iter().any(registers) && tray_host().as_deref() == Some("swaybar") {
+            for (_, l) in self.0.drain() {
+                l.close();
+            }
+            for w in wanted.into_iter().rev() {
+                let key = w.key.clone();
+                match Live::spawn(w, v.clone(), font.clone()) {
+                    Ok(l) => {
+                        self.0.insert(key, l);
+                    }
+                    Err(e) => eprintln!("agentally-tray: cannot show an icon: {e}"),
+                }
+            }
+            return;
+        }
         let mut added = false;
         for w in wanted {
             match self.0.remove(&w.key) {
@@ -321,6 +344,26 @@ impl Icons {
             });
         }
     }
+}
+
+/// The program that shows tray icons (owns the StatusNotifierWatcher name),
+/// as its process name: "swaybar", "waybar", "plasmashell"...
+fn tray_host() -> Option<String> {
+    let bus = zbus::blocking::Connection::session().ok()?;
+    let pid: u32 = bus
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "GetConnectionUnixProcessID",
+            &("org.kde.StatusNotifierWatcher",),
+        )
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    Some(comm.trim().to_owned())
 }
 
 fn on_xfce() -> bool {
