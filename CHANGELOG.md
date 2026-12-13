@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.15
 
 - Hooks for five more agents: Gemini CLI, Qwen Code, Factory Droid, GitHub
   Copilot CLI and opencode (a plugin, for opencode 1.18.29 and later and
