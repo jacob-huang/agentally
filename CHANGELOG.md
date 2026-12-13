@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- Tray menus show every agent's mark in its state's colour. An agent that
+  cannot be brought to the front (not in Orca) had its line disabled, and
+  trays fade a disabled line's icon, so a done agent's green mark turned
+  grey.
+
 ## 0.3.12
 
 - Tray icons on Linux desktops other than GNOME (KDE Plasma, Cinnamon,

@@ -119,7 +119,10 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
             m.push(
                 StandardItem {
                     label: label(&item.title),
-                    enabled: orca.is_some(),
+                    // Enabled even with nothing to bring to the front: trays
+                    // fade a disabled item's icon, and the mark's colour is
+                    // the agent's state (macOS and GNOME dim only the text).
+                    enabled: true,
                     icon_data: draw::png(&draw::mark(&item.mark, MENU_MARK, font)),
                     activate: Box::new(move |_: &mut T| {
                         if let Some(h) = orca.clone() {
