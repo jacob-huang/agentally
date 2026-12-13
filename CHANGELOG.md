@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.16
 
 - The socket API is documented and versioned: [docs/API.md](docs/API.md)
   lists the stable requests, status and session fields and events (API 1),
