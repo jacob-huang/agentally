@@ -1,0 +1,167 @@
+//! `agentally config agent`: open the user's coding agent in a terminal,
+//! asked to help configure agentally ("Configure with …" in the menus), and
+//! which agent that is.
+
+use std::path::{Path, PathBuf};
+
+use agentally_api::agents::{self, CodingAgent};
+use agentally_api::{Message, Request};
+use serde_json::json;
+
+use crate::terminal::{self, Run};
+
+/// The first message: the guide's rules keep the agent to what the user
+/// asks for; the overview shows what there is to ask for.
+pub const MESSAGE: &str = "Run `agentally config guide`, then help me configure my Ulanzi AU05 \
+keypad. Start with a short list of what I can change (keys and knob gestures, lights, voice \
+input, per-application profiles, timings) and what I have set now, then ask me what I would like.";
+
+fn fix_message(error: &str) -> String {
+    format!(
+        "agentally says my config file is not applied: {error}\n\nRun `agentally config guide`, \
+         then fix that in the file, change nothing else, and check it with \
+         `agentally config check --json`."
+    )
+}
+
+/// The agent "Configure with …" opens; `socket` to prefer the agent of the
+/// most recent session.
+pub fn picked(socket: Option<&PathBuf>) -> Option<&'static CodingAgent> {
+    let installed: Vec<&CodingAgent> = agents::installed().into_iter().map(|(a, _)| a).collect();
+    let sessions = match socket.map(|s| crate::simple(s, &Request::Sessions)) {
+        Some(Ok(Message::Sessions { sessions })) => sessions,
+        _ => vec![],
+    };
+    agents::pick(&installed, agents::chosen(), &agents::recent(&sessions))
+}
+
+/// An agent by id or name, if it is installed.
+fn resolve(name: &str) -> Result<&'static CodingAgent, String> {
+    let agent = agents::AGENTS
+        .iter()
+        .find(|a| a.id.eq_ignore_ascii_case(name) || a.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| {
+            let ids: Vec<&str> = agents::AGENTS.iter().map(|a| a.id).collect();
+            format!("unknown agent {name:?}; one of: {}", ids.join(", "))
+        })?;
+    if agents::find(agent).is_none() {
+        return Err(format!(
+            "{} is not installed here (no `{}` found)",
+            agent.name, agent.command
+        ));
+    }
+    Ok(agent)
+}
+
+fn remember(agent: &CodingAgent) -> Result<(), String> {
+    agents::set_chosen(agent).map_err(|e| format!("cannot remember the choice: {e}"))
+}
+
+pub struct Args {
+    pub name: Option<String>,
+    pub choose: Option<String>,
+    pub list: bool,
+    pub json: bool,
+    pub fix: bool,
+}
+
+pub fn run(socket: &PathBuf, path: &Path, a: Args) -> Result<(), String> {
+    if a.list {
+        let picked = picked(Some(socket));
+        let installed = agents::installed();
+        if a.json {
+            let v: Vec<_> = installed
+                .iter()
+                .map(|(ag, _)| json!({"id": ag.id, "name": ag.name, "picked": Some(*ag) == picked}))
+                .collect();
+            println!("{}", serde_json::Value::Array(v));
+        } else if installed.is_empty() {
+            println!(
+                "no supported coding agent found (Claude Code, Codex, pi, Gemini CLI, Qwen Code)"
+            );
+        } else {
+            for (ag, p) in &installed {
+                let mark = if Some(*ag) == picked { "*" } else { " " };
+                println!("{mark} {:<8} {:<12} {}", ag.id, ag.name, p.display());
+            }
+        }
+        return Ok(());
+    }
+    if let Some(name) = &a.choose {
+        let agent = resolve(name)?;
+        remember(agent)?;
+        println!("\"Configure with …\" now opens {}.", agent.name);
+        return Ok(());
+    }
+    let agent = match &a.name {
+        Some(name) => {
+            let agent = resolve(name)?;
+            remember(agent)?;
+            Some(agent)
+        }
+        None => picked(Some(socket)),
+    };
+    let dir = path.parent().ok_or("the config file has no folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let message = if a.fix {
+        let report = crate::config_guide::check(socket, path);
+        let error = report["error"]
+            .as_str()
+            .or(report["daemon_error"].as_str())
+            .map(str::to_owned);
+        error.map_or_else(|| MESSAGE.to_owned(), |e| fix_message(&e))
+    } else {
+        MESSAGE.to_owned()
+    };
+    let run = match agent {
+        Some(agent) => Run {
+            dir: dir.to_owned(),
+            program: agents::find(agent).ok_or("the agent's command went away")?,
+            args: agent.args(&message),
+            login: true,
+        },
+        // No agent here: the settings in words, which end with how to change
+        // them.
+        None => Run {
+            dir: dir.to_owned(),
+            program: std::env::current_exe().map_err(|e| e.to_string())?,
+            args: ["config", "summary", "--pause"].map(String::from).to_vec(),
+            login: false,
+        },
+    };
+    terminal::open(&run)?;
+    match agent {
+        Some(agent) => println!("opened {} in a terminal", agent.name),
+        None => println!("no coding agent found; opened the settings in a terminal"),
+    }
+    Ok(())
+}
+
+/// `config summary --window`: the settings in their own terminal window.
+pub fn summary_window(path: &Path) -> Result<(), String> {
+    let dir = path
+        .parent()
+        .filter(|d| d.is_dir())
+        .map(Path::to_owned)
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .ok_or("no folder to open the terminal in")?;
+    terminal::open(&Run {
+        dir,
+        program: std::env::current_exe().map_err(|e| e.to_string())?,
+        args: ["config", "summary", "--pause"].map(String::from).to_vec(),
+        login: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fix_message_carries_the_error() {
+        let m = fix_message("bindings.key2.tap: unknown modifier \"ctlr\"");
+        assert!(m.starts_with("agentally says my config file is not applied: bindings.key2.tap"));
+        assert!(m.contains("agentally config check --json"));
+        assert!(MESSAGE.starts_with("Run `agentally config guide`"));
+    }
+}

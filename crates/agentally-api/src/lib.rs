@@ -6,6 +6,8 @@
 //! [`Message`]. After `subscribe` the connection becomes a one-way stream of
 //! `Message::Event` lines until the client disconnects.
 
+pub mod agents;
+
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 

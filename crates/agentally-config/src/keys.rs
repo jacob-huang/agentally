@@ -8,6 +8,65 @@ pub struct Combo {
     pub key: u16,
 }
 
+/// `Ctrl+Shift+T`, `Return`, `Super+E` (`Cmd+E` on macOS): what
+/// [`parse_combo`] reads back.
+impl std::fmt::Display for Combo {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        for m in &self.mods {
+            let name = match *m {
+                KEY_LEFTCTRL => "Ctrl",
+                KEY_LEFTSHIFT => "Shift",
+                KEY_LEFTALT => "Alt",
+                KEY_RIGHTALT => "AltGr",
+                KEY_LEFTMETA if cfg!(target_os = "macos") => "Cmd",
+                KEY_LEFTMETA => "Super",
+                _ => "?",
+            };
+            write!(f, "{name}+")?;
+        }
+        f.write_str(&key_name(self.key))
+    }
+}
+
+/// A key code's name as people write it: `A`, `5`, `F11`, `Return`.
+pub fn key_name(code: u16) -> String {
+    if let Some(i) = LETTERS.iter().position(|&c| c == code) {
+        return char::from(b'A' + i as u8).to_string();
+    }
+    if let Some(i) = DIGITS.iter().position(|&c| c == code) {
+        return i.to_string();
+    }
+    if let Some(n) = (1..=24).find(|&n| function_key(n) == Some(code)) {
+        return format!("F{n}");
+    }
+    // Names of more than one word.
+    for (code_of, name) in [
+        (104, "PageUp"),
+        (109, "PageDown"),
+        (58, "CapsLock"),
+        (114, "VolumeDown"),
+        (115, "VolumeUp"),
+        (164, "PlayPause"),
+        (248, "MicMute"),
+        (26, "BracketLeft"),
+        (27, "BracketRight"),
+    ] {
+        if code == code_of {
+            return name.into();
+        }
+    }
+    // The first name in the table is the usual one (escape, not esc).
+    match NAMED.iter().find(|(_, c)| *c == code) {
+        Some((n, _)) => {
+            let mut cs = n.chars();
+            cs.next()
+                .map(|c| c.to_ascii_uppercase().to_string() + cs.as_str())
+                .unwrap_or_default()
+        }
+        None => format!("key {code}"),
+    }
+}
+
 pub const KEY_LEFTCTRL: u16 = 29;
 pub const KEY_LEFTSHIFT: u16 = 42;
 pub const KEY_LEFTALT: u16 = 56;
@@ -186,6 +245,31 @@ pub fn char_key(c: char) -> Option<(u16, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_read_back_as_written() {
+        for s in [
+            "Ctrl+Shift+T",
+            "Return",
+            "Escape",
+            "Alt+F4",
+            "Ctrl+5",
+            "Space",
+            "PageDown",
+            "volumeup",
+        ] {
+            let c = parse_combo(s).unwrap();
+            assert_eq!(parse_combo(&c.to_string()).unwrap(), c, "{s}");
+        }
+        assert_eq!(
+            parse_combo("ctrl+shift+t").unwrap().to_string(),
+            "Ctrl+Shift+T"
+        );
+        assert_eq!(parse_combo("esc").unwrap().to_string(), "Escape");
+        assert_eq!(parse_combo("enter").unwrap().to_string(), "Return");
+        let sup = parse_combo("super+e").unwrap().to_string();
+        assert!(sup == "Super+E" || sup == "Cmd+E");
+    }
 
     #[test]
     fn parses_shortcuts() {

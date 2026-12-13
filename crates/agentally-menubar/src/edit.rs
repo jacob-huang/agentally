@@ -1,9 +1,14 @@
-//! Menu items that run the `agentally` command: "Edit config…" (`agentally
-//! config edit`, which creates the file if there is none and opens it in the
-//! desktop's text editor) and "Quit agentally" (`agentally stop`).
+//! Menu items that run the `agentally` command: "Configure with …"
+//! (`agentally config agent`), "Fix with …" (`--fix`), "Show settings…"
+//! (`agentally config summary --window`), the coding agent choice, and
+//! "Quit agentally" (`agentally stop`).
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::Sender;
+use std::sync::{Mutex, OnceLock};
+
+use crate::view::Snapshot;
 
 /// The `agentally` command installed next to this program (`/usr/bin`, the
 /// app bundle's `Contents/MacOS`, a build's `target/…`), else from PATH.
@@ -31,12 +36,52 @@ fn spawn(args: &[&str]) -> Option<Child> {
     }
 }
 
-/// Open the config file.
-pub fn open_config() {
-    if let Some(mut child) = spawn(&["config", "edit"]) {
-        // Reaped on its own thread so it never lingers as a zombie.
+/// Run and reap on its own thread, so it never lingers as a zombie.
+fn run(args: &[&str]) {
+    if let Some(mut child) = spawn(args) {
         std::thread::spawn(move || child.wait());
     }
+}
+
+/// Open the chosen coding agent, asked to help configure agentally (with no
+/// agent installed, the settings).
+pub fn configure() {
+    run(&["config", "agent"]);
+}
+
+/// Open it asked to fix the config error.
+pub fn fix() {
+    run(&["config", "agent", "--fix"]);
+}
+
+/// The settings in words, in a terminal.
+pub fn show_settings() {
+    run(&["config", "summary", "--window"]);
+}
+
+/// Where a fresh snapshot goes after the choice changes, so every menu shows
+/// it at once.
+static REFRESH: OnceLock<Mutex<Sender<Snapshot>>> = OnceLock::new();
+
+pub fn on_change(tx: Sender<Snapshot>) {
+    let _ = REFRESH.set(Mutex::new(tx));
+}
+
+/// Make `id` the agent "Configure with …" opens.
+pub fn choose(id: &str) {
+    let Some(agent) = agentally_api::agents::by_id(id) else {
+        return;
+    };
+    if let Err(e) = agentally_api::agents::set_chosen(agent) {
+        eprintln!("cannot remember the coding agent: {e}");
+        return;
+    }
+    std::thread::spawn(|| {
+        let snap = crate::client::snapshot();
+        if let Some(tx) = REFRESH.get() {
+            let _ = tx.lock().unwrap().send(snap);
+        }
+    });
 }
 
 /// Quit agentally until the next login: stop agentallyd and the

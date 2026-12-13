@@ -12,7 +12,9 @@ The easiest way is to ask your coding agent:
 | Command | What it does |
 | --- | --- |
 | `agentally config guide` | How to configure agentally, written for coding agents (rules, checks, recipes), with this computer's setup and your current settings |
-| `agentally config edit` | Open the file in the desktop's text editor, creating it with only comments if there is none (also **Edit config…** in the menus) |
+| `agentally config agent` | Open your coding agent in a terminal, asked to help you configure agentally (**Configure with …** in the menus): the one you chose (`--choose NAME`, or **Coding agent** in the menus), else the one you used last, else the first installed; `--fix` asks it to fix the error that keeps your file from applying; `--list` shows the agents found |
+| `agentally config summary` | The settings in effect, in words: what each key and knob gesture does, per-application profiles, lights, voice and timing; your own settings are marked "(yours)" (`--window`: in a new terminal, as **Show settings…** in the menus does) |
+| `agentally config edit` | Open the file in the desktop's text editor, creating it with only comments if there is none |
 | `agentally config path` | Where the file lives: `$XDG_CONFIG_HOME/agentally/config.toml` (default `~/.config/agentally/`) |
 | `agentally config init` | Write the commented defaults there to start from (`--force` overwrites, keeping `config.toml.bak`) |
 | `agentally config check` | Validate your file without touching the daemon; `--json` also says whether the running agentallyd applied it, and exits 1 if the file is invalid |

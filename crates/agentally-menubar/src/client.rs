@@ -43,16 +43,29 @@ pub fn request(req: &Request) -> io::Result<Message> {
 pub fn snapshot() -> Snapshot {
     let status = match request(&Request::Status) {
         Ok(Message::Status { status }) => status,
-        _ => return Snapshot::default(),
+        _ => return offline(),
     };
     let sessions = match request(&Request::Sessions) {
         Ok(Message::Sessions { sessions }) => sessions,
-        _ => return Snapshot::default(),
+        _ => return offline(),
     };
     Snapshot {
         running: true,
         status: Some(status),
         sessions,
+        ..offline()
+    }
+}
+
+/// No daemon: still the coding agents, for "Configure with …".
+pub fn offline() -> Snapshot {
+    Snapshot {
+        coding: agentally_api::agents::installed()
+            .into_iter()
+            .map(|(a, _)| a)
+            .collect(),
+        chosen: agentally_api::agents::chosen(),
+        ..Snapshot::default()
     }
 }
 
@@ -77,7 +90,7 @@ pub fn watch(tx: Sender<Snapshot>) {
             return;
         }
         // The daemon went away, or is not running yet.
-        if tx.send(Snapshot::default()).is_err() {
+        if tx.send(offline()).is_err() {
             return;
         }
         std::thread::sleep(RECONNECT);

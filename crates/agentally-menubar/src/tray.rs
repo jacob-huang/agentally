@@ -18,7 +18,7 @@ use std::sync::{mpsc, Arc};
 use ab_glyph::FontVec;
 use agentally_api::Request;
 use ksni::blocking::{Handle, TrayMethods};
-use ksni::menu::StandardItem;
+use ksni::menu::{RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::MenuItem;
 
 use crate::view::{self, Item, Mark, View};
@@ -142,6 +142,16 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
     }
     if let Some(e) = &v.config_error {
         m.push(text(e));
+        if let Some(fix) = view::fix_label(v) {
+            m.push(
+                StandardItem {
+                    label: label(&fix),
+                    activate: Box::new(|_: &mut T| edit::fix()),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
     }
     if !v.items.is_empty() {
         m.push(MenuItem::Separator);
@@ -172,14 +182,63 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
         m.push(text(LEGEND));
     }
     m.push(MenuItem::Separator);
+    m.push(text(&v.version));
+    if let Some(u) = &v.update {
+        m.push(text(u));
+    }
+    m.push(MenuItem::Separator);
+    let no_agent = v.agents.is_empty();
     m.push(
         StandardItem {
-            label: view::EDIT_CONFIG.into(),
-            activate: Box::new(|_: &mut T| edit::open_config()),
+            label: label(&view::configure_label(v)),
+            activate: Box::new(move |_: &mut T| {
+                if no_agent {
+                    edit::show_settings()
+                } else {
+                    edit::configure()
+                }
+            }),
             ..Default::default()
         }
         .into(),
     );
+    if v.agents.len() > 1 {
+        let ids: Vec<&'static str> = v.agents.iter().map(|a| a.id).collect();
+        m.push(
+            SubMenu {
+                label: view::CODING_AGENT.into(),
+                submenu: vec![RadioGroup {
+                    selected: v.agents.iter().position(|a| a.picked).unwrap_or(0),
+                    select: Box::new(move |_: &mut T, i: usize| {
+                        if let Some(id) = ids.get(i) {
+                            edit::choose(id);
+                        }
+                    }),
+                    options: v
+                        .agents
+                        .iter()
+                        .map(|a| RadioItem {
+                            label: label(a.name),
+                            ..Default::default()
+                        })
+                        .collect(),
+                }
+                .into()],
+                ..Default::default()
+            }
+            .into(),
+        );
+    }
+    if !no_agent {
+        m.push(
+            StandardItem {
+                label: view::SHOW_SETTINGS.into(),
+                activate: Box::new(|_: &mut T| edit::show_settings()),
+                ..Default::default()
+            }
+            .into(),
+        );
+    }
     m.push(
         StandardItem {
             label: view::HIDE.into(),
@@ -532,6 +591,7 @@ pub fn main() -> i32 {
     if demo {
         tx.send(view::demo()).expect("receiver is here");
     } else {
+        edit::on_change(tx.clone());
         std::thread::spawn(move || client::watch(tx));
     }
     let mut icons = Icons::default();
@@ -620,6 +680,7 @@ mod tests {
                 ..Status::default()
             }),
             sessions,
+            ..view::Snapshot::default()
         }
     }
 
@@ -680,7 +741,7 @@ mod tests {
         assert!(labels.contains(&"claude   my__proj1   working".to_string()));
         assert_eq!(
             labels[labels.len() - 3..],
-            [view::EDIT_CONFIG, view::HIDE, view::QUIT]
+            [view::SHOW_SETTINGS, view::HIDE, view::QUIT]
         );
     }
 }

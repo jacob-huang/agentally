@@ -39,6 +39,9 @@ install -m 0755 "$whisper/whisper-server" "$root/usr/lib/agentally/whisper/"
 install -m 0644 "$whisper"/*.so* "$root/usr/lib/agentally/whisper/"
 install -m 0644 packaging/gnome-shell/agentally@agentally/*.json packaging/gnome-shell/agentally@agentally/*.js packaging/gnome-shell/agentally@agentally/*.css \
     "$root/usr/share/gnome-shell/extensions/agentally@agentally/"
+# The menu shows its own version next to agentallyd's (`version-name`).
+sed -i "s/^  \"uuid\": \"agentally@agentally\",\$/&\n  \"version-name\": \"$version\",/" \
+    "$root/usr/share/gnome-shell/extensions/agentally@agentally/metadata.json"
 install -m 0755 packaging/setup.sh packaging/check.sh packaging/uninstall.sh "$root/usr/share/agentally/"
 install -m 0644 README.md docs/CONFIG.md docs/LIGHTS.md docs/VOICE.md docs/PROTOCOL.md "$root/usr/share/doc/agentally/"
 # Licences of the Rust crates compiled in.

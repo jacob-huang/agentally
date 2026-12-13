@@ -11,7 +11,7 @@ import {Indicator} from './indicator.js';
 export default class AgentallyExtension extends Extension {
     enable() {
         this._focus = new FocusReporter();
-        this._indicator = new Indicator();
+        this._indicator = new Indicator(this.metadata['version-name'] ?? null);
         Main.panel.addToStatusArea(this.uuid, this._indicator);
     }
 

@@ -14,6 +14,21 @@
   of on its own at login (the package moves an enabled one over).
 - The config guide tells coding agents how to change the speech model
   (`agentally setup --model …`).
+- **Configure with Claude Code…** in the menus replaces "Edit config…":
+  it opens your coding agent in a terminal, in the config folder, asked to
+  run the config guide, list what you can change and what you have set,
+  and ask what you want. **Coding agent** in the menus (or
+  `agentally config agent --choose NAME`) picks Claude Code, Codex, pi,
+  Gemini CLI or Qwen Code; otherwise it is the agent you used last.
+  Claude Code may run `agentally config …` without asking. A config error
+  in the menu comes with **Fix with …**. Same from the command line:
+  `agentally config agent [NAME] [--fix] [--list]`. The file stays
+  editable by hand: `agentally config edit`.
+- **Show settings…** in the menus and `agentally config summary`: what
+  every key and knob gesture does, per-application profiles, lights, voice
+  and timing, in words, with your own settings marked "(yours)".
+- The menus show agentally's version, note a menu older than agentallyd
+  ("log in again to update it"), and show an available update.
 
 ## 0.3.16
 

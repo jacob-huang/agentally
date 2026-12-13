@@ -127,8 +127,17 @@ while agents work". `agentally config guide` tells the agent how
 agentally's config works, how to check its edits and when to ask you
 first, and shows your current setup. The agent edits one file,
 `~/.config/agentally/config.toml`, which agentallyd applies within a second;
-a mistake is reported and changes nothing. By hand: **Edit config…** in the
-top-bar, tray or menu-bar menu, and [docs/CONFIG.md](docs/CONFIG.md).
+a mistake is reported and changes nothing.
+
+The top-bar, tray and menu-bar menus do this for you: **Configure with
+Claude Code…** opens your coding agent in a terminal with a first message
+that has it list what you can change and ask what you want (**Coding
+agent** picks Claude Code, Codex, pi, Gemini CLI or Qwen Code; without
+one, the default is the agent you used last). **Show settings…** shows
+what every key, gesture, light and voice setting does now, in words, with
+your own changes marked; so does `agentally config summary`. When the file
+has an error, the menu says so and offers **Fix with …**. By hand:
+`agentally config edit` and [docs/CONFIG.md](docs/CONFIG.md).
 
 ## Install
 

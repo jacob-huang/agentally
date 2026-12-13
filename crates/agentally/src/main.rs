@@ -1,10 +1,13 @@
 //! `agentally`: command-line client for `agentallyd`.
 
 mod config_guide;
+mod config_summary;
+mod configure;
 mod device;
 mod fix_lights;
 mod hooks;
 mod lifecycle;
+mod terminal;
 mod update;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -231,6 +234,36 @@ enum ConfigAction {
     /// Open the config file in the desktop's text editor, creating it (with
     /// no settings, only comments) if there is none.
     Edit,
+    /// The settings in effect, in words: what each key and knob gesture
+    /// does, per-application profiles, lights, voice and timing; your own
+    /// settings are marked "(yours)".
+    Summary {
+        /// Open it in a new terminal window ("Show settings…" in the menus).
+        #[arg(long)]
+        window: bool,
+        /// Wait for Enter before exiting (in its own window).
+        #[arg(long, hide = true)]
+        pause: bool,
+    },
+    /// Open your coding agent in a terminal, asked to help you configure
+    /// agentally ("Configure with …" in the menus): the one you chose, else
+    /// the one you used last, else the first installed.
+    Agent {
+        /// Open this agent (claude, codex, pi, gemini, qwen) and remember it.
+        name: Option<String>,
+        /// Remember this agent for next time, without opening it.
+        #[arg(long, value_name = "NAME", conflicts_with_all = ["name", "list", "fix"])]
+        choose: Option<String>,
+        /// List the agents installed here; * marks the one it opens.
+        #[arg(long)]
+        list: bool,
+        /// With --list: as JSON.
+        #[arg(long, requires = "list")]
+        json: bool,
+        /// Ask it to fix the error that keeps your config file from applying.
+        #[arg(long)]
+        fix: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -900,6 +933,25 @@ fn config_cmd(socket: &PathBuf, action: ConfigAction) -> Result<(), String> {
             config_guide::open_in_editor(&path)?;
             println!("opened {}", path.display());
         }
+        ConfigAction::Summary { window: true, .. } => configure::summary_window(&path)?,
+        ConfigAction::Summary { pause, .. } => config_summary::run(socket, &path, pause)?,
+        ConfigAction::Agent {
+            name,
+            choose,
+            list,
+            json,
+            fix,
+        } => configure::run(
+            socket,
+            &path,
+            configure::Args {
+                name,
+                choose,
+                list,
+                json,
+                fix,
+            },
+        )?,
     }
     Ok(())
 }

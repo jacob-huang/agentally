@@ -2,6 +2,7 @@
 //! menu as the GNOME top-bar extension (`packaging/gnome-shell`). No AppKit
 //! here, so it is tested on any platform.
 
+use agentally_api::agents::{self, CodingAgent};
 use agentally_api::{session_mark, AgentState, SessionInfo, Status};
 
 /// More sessions than this show as "+N" after the last mark.
@@ -85,6 +86,19 @@ pub struct Snapshot {
     pub running: bool,
     pub status: Option<Status>,
     pub sessions: Vec<SessionInfo>,
+    /// Coding agents installed here, for "Configure with …".
+    pub coding: Vec<&'static CodingAgent>,
+    /// The one the user chose, if any.
+    pub chosen: Option<&'static CodingAgent>,
+}
+
+/// A coding agent in the menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentChoice {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// The one "Configure with …" opens.
+    pub picked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,10 +119,18 @@ pub struct View {
     pub config_error: Option<String>,
     /// For VoiceOver and the tooltip.
     pub accessible: String,
+    /// `agentally 0.3.17`, and whether this menu is older than agentallyd.
+    pub version: String,
+    /// A newer release, if agentallyd found one.
+    pub update: Option<String>,
+    /// Installed coding agents; empty: none.
+    pub agents: Vec<AgentChoice>,
 }
 
-/// The menu item that opens the config file.
-pub const EDIT_CONFIG: &str = "Edit config…";
+/// Opens the settings, in words, in a terminal.
+pub const SHOW_SETTINGS: &str = "Show settings…";
+/// The submenu that picks the coding agent.
+pub const CODING_AGENT: &str = "Coding agent";
 /// Removes the icons, agentally keeps running.
 pub const HIDE: &str = "Hide until next login";
 /// Stops agentally (`agentally stop`) until the next login.
@@ -280,7 +302,59 @@ pub fn view(snap: &Snapshot) -> View {
                 ""
             }
         ),
+        version: version_line(snap),
+        update: snap
+            .status
+            .as_ref()
+            .filter(|_| snap.running)
+            .and_then(|s| s.update.as_ref())
+            .map(|u| format!("Update available: {u} (agentally update)")),
+        agents: agent_choices(snap),
     }
+}
+
+/// "Configure with Claude Code…"; with no agent installed, the settings.
+pub fn configure_label(v: &View) -> String {
+    match v.agents.iter().find(|a| a.picked) {
+        Some(a) => format!("Configure with {}…", a.name),
+        None => SHOW_SETTINGS.into(),
+    }
+}
+
+/// The config error line's action: "Fix with Claude Code…".
+pub fn fix_label(v: &View) -> Option<String> {
+    v.agents
+        .iter()
+        .find(|a| a.picked)
+        .map(|a| format!("Fix with {}…", a.name))
+}
+
+/// The version line: agentallyd's, and this menu's if it differs (a menu
+/// started before an update, until the next login).
+fn version_line(snap: &Snapshot) -> String {
+    let menu = env!("CARGO_PKG_VERSION");
+    match snap.status.as_ref().filter(|_| snap.running) {
+        Some(s) if !s.daemon.is_empty() && s.daemon != menu => {
+            format!(
+                "agentally {} (this menu {menu}: log in again to update it)",
+                s.daemon
+            )
+        }
+        Some(s) if !s.daemon.is_empty() => format!("agentally {}", s.daemon),
+        _ => format!("agentally {menu}"),
+    }
+}
+
+fn agent_choices(snap: &Snapshot) -> Vec<AgentChoice> {
+    let picked = agents::pick(&snap.coding, snap.chosen, &agents::recent(&snap.sessions));
+    snap.coding
+        .iter()
+        .map(|a| AgentChoice {
+            id: a.id,
+            name: a.name,
+            picked: Some(*a) == picked,
+        })
+        .collect()
 }
 
 /// Example sessions for `--render … demo` (README picture): nothing from
@@ -318,6 +392,7 @@ pub fn demo() -> Snapshot {
             s(3, "claude", AgentState::Done, "/p/docs-site", false),
             s(4, "pi", AgentState::Working, "/p/data-pipeline", true),
         ],
+        ..Snapshot::default()
     }
 }
 
@@ -350,7 +425,40 @@ mod tests {
                 ..Status::default()
             }),
             sessions,
+            ..Snapshot::default()
         }
+    }
+
+    #[test]
+    fn version_update_and_the_coding_agent() {
+        let menu = env!("CARGO_PKG_VERSION");
+        let [claude, codex] = ["claude", "codex"].map(|id| agents::by_id(id).unwrap());
+        let mut snap = online(vec![]);
+        snap.coding = vec![claude, codex];
+        snap.chosen = Some(codex);
+        let st = snap.status.as_mut().unwrap();
+        st.daemon = menu.into();
+        st.update = Some("9.9.9".into());
+        let v = view(&snap);
+        assert_eq!(v.version, format!("agentally {menu}"));
+        assert_eq!(
+            v.update.as_deref(),
+            Some("Update available: 9.9.9 (agentally update)")
+        );
+        assert_eq!(configure_label(&v), "Configure with Codex…");
+        assert_eq!(fix_label(&v).as_deref(), Some("Fix with Codex…"));
+
+        // A menu older than the daemon says so.
+        snap.status.as_mut().unwrap().daemon = "0.0.1".into();
+        assert_eq!(
+            view(&snap).version,
+            format!("agentally 0.0.1 (this menu {menu}: log in again to update it)")
+        );
+        // No agent installed: the item shows the settings instead.
+        snap.coding.clear();
+        let v = view(&snap);
+        assert_eq!(configure_label(&v), SHOW_SETTINGS);
+        assert_eq!(fix_label(&v), None);
     }
 
     #[test]

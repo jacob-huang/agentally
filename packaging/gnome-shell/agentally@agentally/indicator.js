@@ -59,12 +59,17 @@ function configErrorLine(st) {
     return `Config not applied: ${e}`;
 }
 
-/// Run the agentally command: `config edit` (creates the config file if
-/// there is none and opens it in the desktop's text editor) or `stop` (quit
-/// until the next login). `done` runs when it has finished.
-function runAgentally(args, done = () => {}) {
-    const cli = GLib.find_program_in_path('agentally') ??
+function agentallyCli() {
+    return GLib.find_program_in_path('agentally') ??
         GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agentally']);
+}
+
+/// Run the agentally command: `config agent` (the coding agent in a
+/// terminal, asked to help configure agentally), `config summary --window`
+/// (the settings in words) or `stop` (quit until the next login). `done`
+/// runs when it has finished.
+function runAgentally(args, done = () => {}) {
+    const cli = agentallyCli();
     try {
         const proc = Gio.Subprocess.new([cli, ...args],
             Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
@@ -72,6 +77,28 @@ function runAgentally(args, done = () => {}) {
     } catch (e) {
         console.error(`agentally: cannot run ${cli} ${args.join(' ')}: ${e.message}`);
     }
+}
+
+/// The coding agents installed here, `[{id, name, picked}]`
+/// (`agentally config agent --list --json`); `[]` if that fails.
+function listAgents() {
+    return new Promise(resolve => {
+        try {
+            const proc = Gio.Subprocess.new([agentallyCli(), 'config', 'agent', '--list', '--json'],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            proc.communicate_utf8_async(null, null, (p, res) => {
+                try {
+                    const [, out] = p.communicate_utf8_finish(res);
+                    const list = JSON.parse(out);
+                    resolve(Array.isArray(list) ? list : []);
+                } catch {
+                    resolve([]);
+                }
+            });
+        } catch {
+            resolve([]);
+        }
+    });
 }
 
 function dirName(cwd) {
@@ -199,8 +226,10 @@ function byNumber(list) {
 
 export const Indicator = GObject.registerClass(
 class AgentallyIndicator extends PanelMenu.Button {
-    _init() {
+    _init(menuVersion) {
         super._init(0.5, 'Agentally');
+        this._menuVersion = menuVersion;
+        this._agents = [];
         this._bar = new St.BoxLayout({style_class: 'agentally-bar'});
         this.add_child(this._bar);
 
@@ -208,10 +237,13 @@ class AgentallyIndicator extends PanelMenu.Button {
         this._summary = new PopupMenu.PopupMenuItem('', {reactive: false});
         this._configError = new PopupMenu.PopupMenuItem('', {reactive: false});
         this._configError.label.add_style_class_name('agentally-error');
+        this._fix = new PopupMenu.PopupMenuItem('');
+        this._fix.connect('activate', () => runAgentally(['config', 'agent', '--fix']));
         this._sessions = new PopupMenu.PopupMenuSection();
         this.menu.addMenuItem(this._header);
         this.menu.addMenuItem(this._summary);
         this.menu.addMenuItem(this._configError);
+        this.menu.addMenuItem(this._fix);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this.menu.addMenuItem(this._sessions);
         this._legend = new PopupMenu.PopupBaseMenuItem({reactive: false});
@@ -226,11 +258,24 @@ class AgentallyIndicator extends PanelMenu.Button {
         }
         this._legend.add_child(row);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this.menu.addAction('Edit config…', () => runAgentally(['config', 'edit']));
+        this._version = new PopupMenu.PopupMenuItem('', {reactive: false});
+        this._update = new PopupMenu.PopupMenuItem('', {reactive: false});
+        this.menu.addMenuItem(this._version);
+        this.menu.addMenuItem(this._update);
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        // With no coding agent installed it shows the settings instead.
+        this._configure = this.menu.addAction('', () => runAgentally(
+            this._agents.length ? ['config', 'agent'] : ['config', 'summary', '--window']));
+        this._agentMenu = new PopupMenu.PopupSubMenuMenuItem('Coding agent');
+        this.menu.addMenuItem(this._agentMenu);
+        this._showSettings = this.menu.addAction('Show settings…',
+            () => runAgentally(['config', 'summary', '--window']));
         this.menu.addAction('Quit agentally', () => runAgentally(['stop'], () => this._refresh()));
         this.menu.connect('open-state-changed', (_m, open) => {
-            if (open)
+            if (open) {
                 this._refresh();
+                this._refreshAgents();
+            }
         });
 
         this._status = null;
@@ -245,7 +290,52 @@ class AgentallyIndicator extends PanelMenu.Button {
             return GLib.SOURCE_CONTINUE;
         });
         this._render();
+        this._refreshAgents();
         this._connect();
+    }
+
+    async _refreshAgents() {
+        const agents = await listAgents();
+        if (this._destroyed)
+            return;
+        this._agents = agents;
+        this._renderAgents();
+    }
+
+    /// "Configure with …", the "Coding agent" submenu and "Show settings…".
+    _renderAgents() {
+        const picked = this._agents.find(a => a.picked);
+        this._configure.label.text = picked ? `Configure with ${picked.name}…` : 'Show settings…';
+        this._showSettings.visible = this._agents.length > 0;
+        this._agentMenu.visible = this._agents.length > 1;
+        this._agentMenu.menu.removeAll();
+        for (const a of this._agents) {
+            const item = new PopupMenu.PopupMenuItem(a.name);
+            item.setOrnament(a.picked ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+            item.connect('activate', () => runAgentally(['config', 'agent', '--choose', a.id],
+                () => this._refreshAgents()));
+            this._agentMenu.menu.addMenuItem(item);
+        }
+        this._renderConfigError();
+    }
+
+    _renderConfigError() {
+        const configError = this._running ? configErrorLine(this._status) : null;
+        this._configError.visible = configError !== null;
+        this._configError.label.text = configError ?? '';
+        const picked = this._agents.find(a => a.picked);
+        this._fix.visible = configError !== null && picked !== undefined;
+        this._fix.label.text = picked ? `Fix with ${picked.name}…` : '';
+    }
+
+    /// agentallyd's version, and this menu's if it differs (a menu loaded
+    /// before an update, until the next login).
+    _versionText() {
+        const daemon = this._running ? this._status?.daemon : null;
+        const menu = this._menuVersion;
+        if (daemon && menu && daemon !== menu)
+            return `agentally ${daemon} (this menu ${menu}: log in again to update it)`;
+        return `agentally ${daemon ?? menu ?? ''}`.trim();
     }
 
     _connect() {
@@ -349,9 +439,11 @@ class AgentallyIndicator extends PanelMenu.Button {
         this._header.label.text = this._headerText();
 
         this._summary.visible = this._running;
-        const configError = this._running ? configErrorLine(this._status) : null;
-        this._configError.visible = configError !== null;
-        this._configError.label.text = configError ?? '';
+        this._renderConfigError();
+        this._version.label.text = this._versionText();
+        const update = this._running ? this._status?.update : null;
+        this._update.visible = Boolean(update);
+        this._update.label.text = update ? `Update available: ${update} (agentally update)` : '';
         this._summary.label.text = list.length
             ? `Agents: ${WORDS[this._status?.agent_state] ?? 'idle'}`
             : 'No agent sessions';

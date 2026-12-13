@@ -323,6 +323,24 @@ pub struct Profile {
     bindings: HashMap<(Button, Gesture), Action>,
 }
 
+impl Profile {
+    /// The applications it applies to (normalised by [`app_key`]).
+    pub fn apps(&self) -> &[String] {
+        &self.apps
+    }
+
+    /// The gestures it binds, by control and then gesture.
+    pub fn bindings(&self) -> Vec<(Button, Gesture, &Action)> {
+        let mut v: Vec<_> = self
+            .bindings
+            .iter()
+            .map(|((b, g), a)| (*b, *g, a))
+            .collect();
+        v.sort_by_key(|(b, g, _)| (*b, *g));
+        v
+    }
+}
+
 /// Lower case, without a trailing `.desktop`, so `org.mozilla.firefox.desktop`,
 /// `firefox` and `Firefox` compare as their ids.
 pub fn app_key(app: &str) -> String {
@@ -396,6 +414,12 @@ impl Config {
 
     pub fn profile_names(&self) -> impl Iterator<Item = &str> {
         self.profiles.iter().map(|p| p.name.as_str())
+    }
+
+    /// In config order: the first that matches the focused application
+    /// applies.
+    pub fn profiles(&self) -> &[Profile] {
+        &self.profiles
     }
 
     /// This config with `profile`'s bindings laid over the base bindings

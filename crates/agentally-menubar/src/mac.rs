@@ -42,6 +42,8 @@ enum Front {
 struct Ivars {
     /// Per menu item, by tag.
     fronts: RefCell<Vec<Option<Front>>>,
+    /// The coding agents' ids, by tag in the "Coding agent" submenu.
+    agents: RefCell<Vec<&'static str>>,
 }
 
 /// The app an agent runs in: the nearest of its processes that is a
@@ -112,10 +114,33 @@ define_class!(
             }
         }
 
-        /// Open the config file.
-        #[unsafe(method(editConfig:))]
-        fn edit_config(&self, _sender: &NSMenuItem) {
-            crate::edit::open_config();
+        /// Open the coding agent, asked to help configure agentally.
+        #[unsafe(method(configure:))]
+        fn configure(&self, _sender: &NSMenuItem) {
+            crate::edit::configure();
+        }
+
+        /// Open it asked to fix the config error.
+        #[unsafe(method(fixConfig:))]
+        fn fix_config(&self, _sender: &NSMenuItem) {
+            crate::edit::fix();
+        }
+
+        /// The settings in words, in Terminal.
+        #[unsafe(method(showSettings:))]
+        fn show_settings(&self, _sender: &NSMenuItem) {
+            crate::edit::show_settings();
+        }
+
+        /// Make this coding agent the one "Configure with …" opens.
+        #[unsafe(method(chooseAgent:))]
+        fn choose_agent(&self, sender: &NSMenuItem) {
+            let id = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|i| self.ivars().agents.borrow().get(i).copied());
+            if let Some(id) = id {
+                crate::edit::choose(id);
+            }
         }
 
         /// Hide until the next login; agentally keeps running.
@@ -138,6 +163,7 @@ impl Target {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             fronts: RefCell::new(vec![]),
+            agents: RefCell::new(vec![]),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -302,6 +328,21 @@ fn show_image(item: &NSMenuItem) {
     }
 }
 
+fn action_item(
+    mtm: MainThreadMarker,
+    target: &Target,
+    title: &str,
+    action: objc2::runtime::Sel,
+) -> Retained<NSMenuItem> {
+    let item = NSMenuItem::new(mtm);
+    item.setTitle(&NSString::from_str(title));
+    unsafe {
+        item.setTarget(Some(target));
+        item.setAction(Some(action));
+    }
+    item
+}
+
 fn text_item(mtm: MainThreadMarker, title: &str) -> Retained<NSMenuItem> {
     let item = NSMenuItem::new(mtm);
     item.setTitle(&NSString::from_str(title));
@@ -326,6 +367,9 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
     }
     if let Some(e) = &v.config_error {
         menu.addItem(&text_item(mtm, e));
+        if let Some(fix) = view::fix_label(v) {
+            menu.addItem(&action_item(mtm, target, &fix, sel!(fixConfig:)));
+        }
     }
     if !v.items.is_empty() {
         menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -378,13 +422,46 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
         ));
     }
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    let edit = NSMenuItem::new(mtm);
-    edit.setTitle(&NSString::from_str(view::EDIT_CONFIG));
-    unsafe {
-        edit.setTarget(Some(target));
-        edit.setAction(Some(sel!(editConfig:)));
+    menu.addItem(&text_item(mtm, &v.version));
+    if let Some(u) = &v.update {
+        menu.addItem(&text_item(mtm, u));
     }
-    menu.addItem(&edit);
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    let configure = if v.agents.is_empty() {
+        sel!(showSettings:)
+    } else {
+        sel!(configure:)
+    };
+    menu.addItem(&action_item(
+        mtm,
+        target,
+        &view::configure_label(v),
+        configure,
+    ));
+    *target.ivars().agents.borrow_mut() = v.agents.iter().map(|a| a.id).collect();
+    if v.agents.len() > 1 {
+        let sub = NSMenu::new(mtm);
+        for (i, a) in v.agents.iter().enumerate() {
+            let m = action_item(mtm, target, a.name, sel!(chooseAgent:));
+            m.setTag(i as isize);
+            if a.picked {
+                m.setState(objc2_app_kit::NSControlStateValueOn);
+            }
+            sub.addItem(&m);
+        }
+        let holder = NSMenuItem::new(mtm);
+        holder.setTitle(&NSString::from_str(view::CODING_AGENT));
+        holder.setSubmenu(Some(&sub));
+        menu.addItem(&holder);
+    }
+    if !v.agents.is_empty() {
+        menu.addItem(&action_item(
+            mtm,
+            target,
+            view::SHOW_SETTINGS,
+            sel!(showSettings:),
+        ));
+    }
     let hide = NSMenuItem::new(mtm);
     hide.setTitle(&NSString::from_str(view::HIDE));
     unsafe {
@@ -499,15 +576,10 @@ pub fn main() -> i32 {
         app.run();
         return 0;
     }
-    apply(
-        &item,
-        &menu,
-        &target,
-        &view::view(&view::Snapshot::default()),
-        mtm,
-    );
+    apply(&item, &menu, &target, &view::view(&client::offline()), mtm);
 
     let (tx, rx) = mpsc::channel();
+    crate::edit::on_change(tx.clone());
     std::thread::spawn(move || client::watch(tx));
     let last: RefCell<Option<View>> = RefCell::new(None);
     let tick = RcBlock::new(move |_t| {
