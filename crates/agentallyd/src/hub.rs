@@ -222,6 +222,7 @@ impl Hub {
 
     pub fn status(&self) -> Status {
         let mut s = self.status.lock().unwrap().clone();
+        s.api = agentally_api::API_VERSION;
         s.subscribers = self.subscribers.lock().unwrap().len();
         // Sessions change between device-thread snapshots; read them live.
         let r = self.registry.lock().unwrap();

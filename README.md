@@ -216,6 +216,7 @@ the keys back to the firmware (after 5 idle minutes).
 ## Documentation
 
 - [docs/CONFIG.md](docs/CONFIG.md): bindings, gestures, macros, LED patterns, hook mapping, Orca, timings
+- [docs/API.md](docs/API.md): the socket API for your own tools, status bars and agent integrations
 - [docs/LIGHTS.md](docs/LIGHTS.md): every agent state, what it looks like and what sets it
 - [docs/VOICE.md](docs/VOICE.md): dictation, delivery choices, speech models measured
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): the vendor protocol, with the evidence for each claim
@@ -235,40 +236,20 @@ the keys back to the firmware (after 5 idle minutes).
 | `crates/agentally` | CLI client: `status`, `monitor`, `sessions`, `keys`, `voice`, `hooks`, `config` and more (`agentally --help`) |
 | `crates/agentally-menubar` | Desktop indicators: the macOS menu bar (`agentally-menubar`, AppKit) and the Linux tray icons (`agentally-tray`, StatusNotifierItem); `packaging/gnome-shell` is the GNOME one |
 | `tools/` | Python capture and test tools used for protocol discovery |
+| `examples/waybar/` | A Waybar module on the socket API, with tests |
 | `fixtures/` | Decrypted captures from our unit, replayed by the tests |
 | `install.sh` | The one-line installer |
 | `packaging/` | `.deb` and `Agentally.app` builds, the speech-to-text server build, services, `agentally setup` and `agentally check` |
 | `tools/vm/` | Virtual machines (KDE Plasma, Cinnamon, XFCE) for testing the tray icons |
 
-## Socket protocol
+## Socket API
 
-`$XDG_RUNTIME_DIR/agentally/agentallyd.sock` (macOS:
-`~/Library/Application Support/agentally/agentallyd.sock`), one JSON object per line.
-Requests: `{"cmd":"ping"}`, `{"cmd":"status"}`, `{"cmd":"subscribe"}`,
-`{"cmd":"sessions"}`, `{"cmd":"orca.show","handle":"…"}` (a listed session's Orca terminal to the front),
-`{"cmd":"hook","agent":"claude","event":"Stop","session_id":"…","cwd":"…","detail":"…"}`
-(mapped by the config's `[hooks.<agent>]` table),
-`{"cmd":"session.update","source":"claude","id":"…","state":"waiting","cwd":"…"}`
-(states: waiting, error, listening, working, done, idle; `cwd` optional) and
-`{"cmd":"session.end","source":"claude","id":"…"}` and
-`{"cmd":"voice.deliver","mode":"orca"}` (type, orca, command, default).
-Events after `subscribe` (preceded by the current device and battery state):
-
-    {"type":"event","t_ms":…,"event":{"kind":"button","button":"key1","pressed":true}}
-    {"type":"event","t_ms":…,"event":{"kind":"knob","delta":-1}}
-    {"type":"event","t_ms":…,"event":{"kind":"battery","battery":{"millivolts":4105,"percent":100,"charging":true}}}
-    {"type":"event","t_ms":…,"event":{"kind":"device","connected":true,"key_unit_online":true,"mode":"vendor"}}
-    {"type":"event","t_ms":…,"event":{"kind":"agent","state":"done"}}
-    {"type":"event","t_ms":…,"event":{"kind":"sessions","count":3}}
-    {"type":"event","t_ms":…,"event":{"kind":"gesture","control":"key2","gesture":"tap"}}
-    {"type":"event","t_ms":…,"event":{"kind":"voice","state":"delivered","detail":"run the tests"}}
-    {"type":"event","t_ms":…,"event":{"kind":"voice_deliver","mode":"orca"}}
-    {"type":"event","t_ms":…,"event":{"kind":"config","error":null}}
-
-Buttons: `key1` (top), `key2` (middle), `key3` (bottom), `knob` (press).
-`config` comes each time the config file is read again; `error` says why it
-was not applied (the previous config stays in effect). New event kinds may
-be added: a client should skip a `kind` it does not know.
+agentallyd serves a local JSON API on a Unix socket, the one its own menus
+and the agent hooks use: status, sessions, live events (agent states, key
+presses and gestures, battery) and session reports from any agent. Build a
+status-bar module, a Stream Deck page or an integration for an agent we do
+not cover on it: [docs/API.md](docs/API.md). Example: a Waybar module,
+[examples/waybar](examples/waybar).
 
 ## Licence and notices
 

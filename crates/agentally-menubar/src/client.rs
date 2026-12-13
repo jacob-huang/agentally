@@ -1,6 +1,6 @@
-//! agentallyd's socket, one JSON object per line each way (README, "Socket
-//! protocol"): one-off requests, and a thread that follows the events and
-//! sends a fresh [`Snapshot`] whenever what the menu bar shows may change.
+//! agentallyd's socket, one JSON object per line each way (docs/API.md):
+//! one-off requests, and a thread that follows the events and sends a fresh
+//! [`Snapshot`] whenever what the menu bar shows may change.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -98,7 +98,7 @@ fn subscribe(tx: &Sender<Snapshot>) -> Result<(), ()> {
     let mut reader = BufReader::new(stream);
     loop {
         let fresh = match read(&mut reader) {
-            Ok(Message::Subscribed) => true,
+            Ok(Message::Subscribed { .. }) => true,
             Ok(Message::Event { event, .. }) => matters(&event),
             Ok(_) => false,
             Err(e)

@@ -606,8 +606,10 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             let (s, mut r) = connect(path, &Request::Ping)?;
             s.set_read_timeout(Some(Duration::from_secs(2))).ok();
             match read_msg(&mut r)?.1 {
-                Message::Pong { protocol, daemon } => {
-                    println!("agentallyd {daemon} (protocol {protocol})")
+                Message::Pong {
+                    protocol, daemon, ..
+                } => {
+                    println!("agentallyd {daemon} (API {protocol})")
                 }
                 other => return Err(format!("unexpected reply {other:?}")),
             }
@@ -624,7 +626,7 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         Cmd::Monitor { json } => {
             let (_s, mut r) = connect(path, &Request::Subscribe)?;
             match read_msg(&mut r)?.1 {
-                Message::Subscribed => {}
+                Message::Subscribed { .. } => {}
                 other => return Err(format!("unexpected reply {other:?}")),
             }
             if !json {

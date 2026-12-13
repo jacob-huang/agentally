@@ -1,5 +1,5 @@
 // agentallyd's local socket: one JSON object per line each way
-// (README.md, "Socket protocol"). No GNOME Shell imports, so plain gjs can
+// (docs/API.md). No GNOME Shell imports, so plain gjs can
 // load this file too.
 
 import Gio from 'gi://Gio';

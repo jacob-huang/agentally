@@ -1,4 +1,5 @@
-//! Local socket protocol between `agentallyd` and its clients.
+//! Local socket protocol between `agentallyd` and its clients, documented
+//! for other programs in docs/API.md (the API version is [`API_VERSION`]).
 //!
 //! Transport: a Unix stream socket, one JSON object per line in each direction.
 //! A client sends [`Request`] lines; the daemon answers each with one
@@ -8,8 +9,10 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Bumped on incompatible changes to the line format.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// The socket API's version (docs/API.md). Within a version, changes only
+/// add: new requests, new optional fields, new event kinds. Clients skip
+/// what they do not know. Bumped on an incompatible change.
+pub const API_VERSION: u32 = 1;
 
 /// Socket path: `$AGENTALLY_SOCKET` (or the older `$VIBEKEY_SOCKET`), else `$XDG_RUNTIME_DIR/agentally/agentallyd.sock`,
 /// else `<temp dir>/agentally-<user>/agentallyd.sock`. On macOS the second choice is
@@ -409,13 +412,21 @@ pub const TESTED_FIRMWARE: &[&str] = &["4.6.3"];
 #[allow(clippy::large_enum_variant)] // a few messages a second at most
 pub enum Message {
     Pong {
+        /// The same as `api`; kept for clients written before `api`.
         protocol: u32,
+        /// [`API_VERSION`]; 0 from agentallyd before 0.3.16.
+        #[serde(default)]
+        api: u32,
         daemon: String,
     },
     Status {
         status: Status,
     },
-    Subscribed,
+    Subscribed {
+        /// [`API_VERSION`]; 0 from agentallyd before 0.3.16.
+        #[serde(default)]
+        api: u32,
+    },
     /// Request accepted (session updates).
     Ok,
     Sessions {
@@ -594,6 +605,9 @@ pub enum Event {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
+    /// [`API_VERSION`]; 0 from agentallyd before 0.3.16.
+    #[serde(default)]
+    pub api: u32,
     pub daemon: String,
     /// Receiver (USB dongle) is present and open.
     pub connected: bool,
@@ -731,6 +745,55 @@ mod tests {
                 names: vec![]
             }
         );
+    }
+
+    /// The API version in replies, and both directions of version skew: a
+    /// client from before `api` reads the new replies, and a new client
+    /// reads an old daemon's (api 0).
+    #[test]
+    fn api_version_is_additive() {
+        assert_eq!(
+            serde_json::to_string(&Message::Subscribed { api: API_VERSION }).unwrap(),
+            r#"{"type":"subscribed","api":1}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Message::Pong {
+                protocol: API_VERSION,
+                api: API_VERSION,
+                daemon: "0.3.16".into()
+            })
+            .unwrap(),
+            r#"{"type":"pong","protocol":1,"api":1,"daemon":"0.3.16"}"#
+        );
+
+        // The message type of 0.3.15, before `api`.
+        #[derive(Debug, Deserialize, PartialEq)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Old {
+            Pong { protocol: u32, daemon: String },
+            Subscribed,
+        }
+        let old: Old = serde_json::from_str(r#"{"type":"subscribed","api":1}"#).unwrap();
+        assert_eq!(old, Old::Subscribed);
+        let old: Old =
+            serde_json::from_str(r#"{"type":"pong","protocol":1,"api":1,"daemon":"x"}"#).unwrap();
+        assert_eq!(
+            old,
+            Old::Pong {
+                protocol: 1,
+                daemon: "x".into()
+            }
+        );
+
+        let new: Message = serde_json::from_str(r#"{"type":"subscribed"}"#).unwrap();
+        assert_eq!(new, Message::Subscribed { api: 0 });
+        let st: Status = serde_json::from_str(
+            &serde_json::to_string(&Status::default())
+                .unwrap()
+                .replace(r#""api":0,"#, ""),
+        )
+        .unwrap();
+        assert_eq!(st.api, 0);
     }
 
     #[test]

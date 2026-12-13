@@ -10,7 +10,7 @@ use std::thread;
 
 use std::time::Instant;
 
-use agentally_api::{AgentState, Event, Message, Request, PROTOCOL_VERSION};
+use agentally_api::{AgentState, Event, Message, Request, API_VERSION};
 use agentally_config::HookOutcome;
 
 use crate::hub::{now_ms, Hub};
@@ -170,7 +170,8 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
         }
         let reply = match serde_json::from_str::<Request>(&line) {
             Ok(Request::Ping) => Message::Pong {
-                protocol: PROTOCOL_VERSION,
+                protocol: API_VERSION,
+                api: API_VERSION,
                 daemon: env!("CARGO_PKG_VERSION").into(),
             },
             Ok(Request::Status) => Message::Status {
@@ -264,7 +265,7 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
             },
             Ok(Request::Subscribe) => {
                 let rx = hub.subscribe();
-                send(&mut out, &Message::Subscribed)?;
+                send(&mut out, &Message::Subscribed { api: API_VERSION })?;
                 let st = hub.status();
                 let mut snapshot = vec![Event::Device {
                     connected: st.connected,

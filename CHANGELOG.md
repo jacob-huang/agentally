@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The socket API is documented and versioned: [docs/API.md](docs/API.md)
+  lists the stable requests, status and session fields and events (API 1),
+  the compatibility rules (within a version changes only add; clients skip
+  what they do not know) and which requests are internal. `ping`, `status`
+  and `subscribed` now carry `"api": 1`; agentallyd 0.3.15 and older speak
+  the same API 1 without the field. `agentally ping` says "API 1".
+- examples/waybar: a Waybar module on the socket API (a mark per agent in
+  its state's colour, the keypad and sessions in the tooltip), standard
+  library Python, tested in CI against a fake agentallyd.
 - Configure agentally by asking your coding agent. Paste
   ``Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.``
   into Claude Code, Codex or any other agent and say what you want. `agentally config

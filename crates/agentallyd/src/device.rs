@@ -948,6 +948,7 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         (r.aggregate(), r.len())
     };
     hub.set_status(Status {
+        api: agentally_api::API_VERSION,
         daemon: env!("CARGO_PKG_VERSION").into(),
         connected: e.connected(),
         serial,
