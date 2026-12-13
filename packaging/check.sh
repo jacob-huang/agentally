@@ -136,7 +136,8 @@ elif echo "$last_orca" | grep -q "cannot read agent states"; then
     note "polling failed: $(echo "$last_orca" | sed 's/.*(\(.*\)); retrying.*/\1/')"
     note "(expected if Orca is not running)"
 else
-    n=$("$agentally" sessions 2>/dev/null | awk '$2 == "orca"' | wc -l | tr -d ' ')
+    # Column 3 is who reported it: orca, or claude/orca for Orca's view of one.
+    n=$("$agentally" sessions 2>/dev/null | awk '$3 ~ /(^|\/)orca$/' | wc -l | tr -d ' ')
     if [ "$n" -gt 0 ]; then
         pass "polling; $n agent(s) from Orca"
     else
@@ -145,23 +146,10 @@ else
 fi
 
 echo "agent hooks"
-hs=$("$agentally" hooks status 2>/dev/null)
-[ -n "$hs" ] || note "no supported agent found for this user (Claude Code, Codex, pi, Gemini CLI, Qwen Code, Factory Droid, Copilot CLI, opencode)"
-# Not a pipe: fail() has to count in this shell.
-while read -r agent state file; do
-    [ -n "$agent" ] || continue
-    case "$agent:$state" in
-        *:installed) pass "$agent hooks in $file" ;;
-        # A note, not a failure: setup --no-hooks leaves them out on purpose.
-        *:missing) note "$agent hooks not installed: agentally hooks install $agent (agents in Orca still show, up to 5 s late)" ;;
-        *) fail "$agent: cannot read $file" ;;
-    esac
-done <<HOOKS
-$hs
-HOOKS
-if echo "$hs" | grep -q '^codex installed'; then
-    note "Codex runs new hooks only once trusted: type /hooks in Codex"
-fi
+# Installed, and reporting: each agent's last hook run, and the agents
+# agentallyd saw work without a word from their hooks.
+"$agentally" hooks status --check
+fails=$((fails + $?))
 
 echo "voice"
 echo "$st" | grep -E "^voice delivery" | sed 's/^/  --    /'
@@ -179,5 +167,10 @@ echo "log since start"
 echo "$jl" | grep -E "holding the standard|cannot hold|standard interface not|key actions disabled|config not applied|Ulanzi Studio" | sed 's/^.*agentallyd\[[0-9]*\]: //; s/^/        /'
 
 echo
-if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; fi
+if [ "$fails" -eq 0 ]; then
+    echo "all checks passed"
+else
+    echo "$fails check(s) failed"
+    echo "To find the cause and fix it with your coding agent: agentally fix"
+fi
 exit "$fails"

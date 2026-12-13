@@ -184,13 +184,17 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 cwd,
                 event,
             }) => {
-                update_session(
-                    hub,
+                let why = event.unwrap_or_else(|| "manual".into());
+                update_session(hub, &source, &id, state, cwd, &why);
+                hub.registry.lock().unwrap().explain(
                     &source,
                     &id,
-                    state,
-                    cwd,
-                    event.as_deref().unwrap_or("manual"),
+                    why.clone(),
+                    if why == "manual" {
+                        format!("{}, set by hand", state.name())
+                    } else {
+                        crate::sessions::reason(state, &why, None, None)
+                    },
                 );
                 note_process(hub, peer, &source, &id);
                 Message::Ok
@@ -201,11 +205,33 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                 session_id,
                 cwd,
                 detail,
+                tool,
                 orca,
             }) => {
+                if hub.registry.lock().unwrap().heard_hook(&agent) {
+                    log!("hooks: {agent} hooks report again");
+                    hub.publish(agentally_api::Event::Sessions {
+                        count: hub.registry.lock().unwrap().len(),
+                    });
+                }
+                let why = match &detail {
+                    Some(d) => format!("{event}:{d}"),
+                    None => event.clone(),
+                };
                 match hub.config().hook(&agent, &event, detail.as_deref()) {
                     HookOutcome::State(state) => {
                         update_session(hub, &agent, &session_id, state, cwd, &event);
+                        hub.registry.lock().unwrap().explain(
+                            &agent,
+                            &session_id,
+                            why,
+                            crate::sessions::reason(
+                                state,
+                                &event,
+                                detail.as_deref(),
+                                tool.as_deref(),
+                            ),
+                        );
                         note_process(hub, peer, &agent, &session_id);
                         if let Some(o) = orca {
                             hub.registry
@@ -224,6 +250,12 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                         let now = hub.registry.lock().unwrap().state(&agent, &session_id);
                         if now == Some(AgentState::Working) {
                             update_session(hub, &agent, &session_id, AgentState::Idle, cwd, &event);
+                            hub.registry.lock().unwrap().explain(
+                                &agent,
+                                &session_id,
+                                why,
+                                "stopped working".into(),
+                            );
                         }
                     }
                     HookOutcome::Ignore => {}

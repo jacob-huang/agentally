@@ -984,6 +984,7 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         input_grab_error: controls.grab_error.clone(),
         update: None, // filled in by the hub
         conflict: controls.conflict.clone(),
+        problems: vec![], // filled in by the hub
     });
 }
 

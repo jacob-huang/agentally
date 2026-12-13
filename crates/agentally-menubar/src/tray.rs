@@ -140,8 +140,10 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
     if let Some(s) = &v.summary {
         m.push(text(s));
     }
-    if let Some(e) = &v.config_error {
-        m.push(text(e));
+    for p in &v.problems {
+        m.push(text(p));
+    }
+    if !v.problems.is_empty() {
         if let Some(fix) = view::fix_label(v) {
             m.push(
                 StandardItem {
@@ -668,6 +670,8 @@ mod tests {
             pids: if n == 3 { vec![300, 30] } else { vec![] },
             tty: None,
             updated_ms_ago: 0,
+            reason: None,
+            event: None,
         }
     }
 
@@ -707,7 +711,7 @@ mod tests {
         assert_eq!(w[2].front, None);
         assert_eq!(w[1].front, Some(Front::Orca("term-2".into())));
         assert_eq!(w[6].face, Face::More(2));
-        assert_eq!(w[0].tip, "claude   my_proj1   working");
+        assert_eq!(w[0].tip, "claude   my_proj1   working · just now");
     }
 
     #[test]
@@ -738,7 +742,7 @@ mod tests {
             })
             .collect();
         assert_eq!(labels[0], "Keypad: connected");
-        assert!(labels.contains(&"claude   my__proj1   working".to_string()));
+        assert!(labels.contains(&"claude   my__proj1   working · just now".to_string()));
         assert_eq!(
             labels[labels.len() - 3..],
             [view::SHOW_SETTINGS, view::HIDE, view::QUIT]

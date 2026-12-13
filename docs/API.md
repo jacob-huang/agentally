@@ -62,7 +62,7 @@ fields not listed below, may change in any release.
 | `{"cmd":"subscribe"}` | `{"type":"subscribed","api":1}`, then [events](#events) |
 | `{"cmd":"session.update","source":"myagent","id":"s1","state":"waiting","cwd":"/p/web"}` | `{"type":"ok"}` |
 | `{"cmd":"session.end","source":"myagent","id":"s1"}` | `{"type":"ok"}` |
-| `{"cmd":"hook","agent":"myagent","event":"Stop","session_id":"s1","cwd":"/p/web","detail":"…"}` | `{"type":"ok"}` |
+| `{"cmd":"hook","agent":"myagent","event":"Stop","session_id":"s1","cwd":"/p/web","detail":"…","tool":"Bash"}` | `{"type":"ok"}` |
 | `{"cmd":"orca.show","handle":"…"}` | `{"type":"ok"}`, or an error |
 | `{"cmd":"focus","app":"firefox","names":["org.mozilla.firefox"]}` | `{"type":"ok"}` |
 | `{"cmd":"voice.deliver","mode":"orca"}` | `{"type":"ok"}`, or an error |
@@ -70,7 +70,8 @@ fields not listed below, may change in any release.
 - **session.update** creates or updates one agent session. `source` (your
   tool or agent's name) and `id` identify it; `state` is one of the
   [states](#agent-states); `cwd` is optional and names the session in the
-  menus. An optional `event` is logged.
+  menus. An optional `event` is logged and becomes the session's `event`
+  and, in words, its `reason`.
 - **session.end** forgets it. Sessions you never end fade by themselves:
   `done` turns `idle` after `sessions.done_decay_s`, a `working` session with
   no update for `working_stale_s` counts as idle, and any session with no
@@ -79,7 +80,10 @@ fields not listed below, may change in any release.
   config decide what it means: `[hooks.myagent]` maps event names (and
   `"Event:detail"`) to states, `end`, `settle` or `ignore`. Use this when
   users may want to change the mapping; `agentally hook myagent` sends one
-  from a hook command, reading the agent's hook JSON on stdin.
+  from a hook command, reading the agent's hook JSON on stdin. The optional
+  `tool` (the payload's `tool_name`) goes into the session's `reason`:
+  "asks to run Bash". Any `hook` request also tells agentallyd that the
+  agent's hooks work (see `problems`).
 - **orca.show** brings the Orca terminal of a listed session to the front;
   only the `orca` handle of a current session is accepted.
 - **focus** tells agentallyd which application has the focus, for
@@ -122,6 +126,7 @@ The stable fields of `status`:
 | `focus_app` | the focused application as last reported, or `null` |
 | `profile` | the bindings profile in effect for it (`null`: the base bindings) |
 | `update` | a newer agentally release, if the last check found one |
+| `problems` | what is wrong now, `[{"kind":"hooks","text":"Codex hooks are not reporting (Orca saw it work in web-shop)"}]`; absent when nothing is. `kind` is `config`, `key_actions`, `input_grab` or `hooks` (more may come); `text` is one line for people. `hooks`: Orca saw the agent start working and its hooks did not report within 90 s; cleared by its next hook |
 
 ## Sessions
 
@@ -139,6 +144,8 @@ Each entry of `sessions`, in no particular order:
 | `pids` | the process that reported it and those above it, nearest first (may be absent) |
 | `tty` | its terminal, such as `/dev/pts/3` (may be absent) |
 | `updated_ms_ago` | milliseconds since its last update |
+| `reason` | why it is in its state, in words: `asks to run Bash`, `finished its turn`, `went quiet while working` (no update for `working_stale_s`), `working, says Orca` (seen only through Orca); may be absent |
+| `event` | what set the state: the hook event (`PermissionRequest`, `Notification:permission_prompt`), `orca:<state>`, `manual` or `timeout`; may be absent |
 
 ## Events
 
@@ -150,7 +157,7 @@ current state.
 | `kind` | Fields | When |
 | --- | --- | --- |
 | `agent` | `state` | the most urgent state changed |
-| `sessions` | `count` | a session appeared, ended, or changed state, kind, folder or terminal: read `sessions` again |
+| `sessions` | `count` | a session appeared, ended, or changed state, kind, folder, terminal or (unless working) reason, or the hook problems changed: read `sessions` (and `status`) again |
 | `device` | `connected`, `key_unit_online`, `mode` | the receiver, the keypad's link or the mode changed |
 | `battery` | `battery` | level or charging changed |
 | `config` | `error` (`null`: applied) | the config file was read again |

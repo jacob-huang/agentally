@@ -1,5 +1,39 @@
 # Changes
 
+## Unreleased
+
+- Each agent in the top-bar, tray and menu-bar menus says why it is in its
+  state and how long ago: "asks to run Bash · just now", "running Read ·
+  2 min ago", "finished its turn · 12 min ago". An agent that reported
+  working and then nothing for `working_stale_s` says "went quiet while
+  working" instead of turning idle without a word, and one seen only
+  through Orca says so ("waiting for you, says Orca"). `agentally sessions`
+  shows the same; `--json` gives every field. API: sessions have `reason`
+  and `event`, hook requests may carry `tool` (docs/API.md).
+- agentally notices hooks that do not report. `agentally hook` notes each
+  run, so `agentally hooks status` (and `agentally check`) say when each
+  agent's hooks last reported, or "no report yet"; `--json` for programs.
+  When Orca sees an agent start working and its hooks say nothing within
+  90 s, the menus say "Codex hooks are not reporting (Orca saw it work in
+  web-shop)" until one of its hooks reports.
+- `agentally fix`, and **Fix with Claude Code…** under any problem in the
+  menus: opens your coding agent asked to get the job done, not to report:
+  find the root cause (from `agentally check`, status, sessions, hooks and
+  the log), say what it found and what it would change, wait for your OK,
+  apply it and check that it worked. `agentally fix --guide` is the guide it
+  follows: how to work, the rules, and the known problems with their causes
+  and fixes, then what is wrong now. Add what you noticed:
+  `agentally fix the lights ignore Codex`. Claude Code may run the
+  read-only commands without asking; every change still asks.
+- The menus list every problem agentallyd sees (config not applied, key
+  actions off, input devices not held, silent hooks), one line each, with
+  one "Fix with …" for all; status has them as `problems`.
+- `agentally check` ends with `agentally fix` when a check fails, and its
+  Orca line counts the agents Orca reports (it always said none).
+- `agentally config agent --fix` is now `agentally fix`.
+- Typed in a terminal, `agentally fix` and `agentally config agent` run the
+  coding agent right there; from the menus they still open a terminal.
+
 ## 0.3.17
 
 - **Quit agentally** in the top-bar, tray and menu-bar menus, and

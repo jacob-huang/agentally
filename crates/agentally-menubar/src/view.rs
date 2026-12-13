@@ -114,9 +114,9 @@ pub struct View {
     pub summary: Option<String>,
     pub items: Vec<Item>,
     pub legend: bool,
-    /// Why the config file was not applied (the previous config is in
-    /// effect), for a line in the menu.
-    pub config_error: Option<String>,
+    /// What agentallyd sees wrong, a line each (cut to fit), with "Fix
+    /// with …" below them.
+    pub problems: Vec<String>,
     /// For VoiceOver and the tooltip.
     pub accessible: String,
     /// `agentally 0.3.17`, and whether this menu is older than agentallyd.
@@ -136,26 +136,29 @@ pub const HIDE: &str = "Hide until next login";
 /// Stops agentally (`agentally stop`) until the next login.
 pub const QUIT: &str = "Quit agentally";
 
-/// Longest config error shown in the menu, in characters.
-const CONFIG_ERROR_MAX: usize = 70;
+/// Longest problem line in the menu, in characters.
+const PROBLEM_MAX: usize = 90;
 
-/// The menu's line for a config error: without the file's path (agentallyd
-/// puts it first), cut to fit.
-fn config_error_line(st: &Status) -> Option<String> {
-    let e = st.config_error.as_deref()?;
-    let e = st
-        .config_path
-        .as_deref()
-        .and_then(|p| e.strip_prefix(p))
-        .and_then(|r| r.strip_prefix(": "))
-        .unwrap_or(e);
-    let e = e.lines().next().unwrap_or("");
-    let short: String = if e.chars().count() > CONFIG_ERROR_MAX {
-        e.chars().take(CONFIG_ERROR_MAX - 1).chain(['…']).collect()
+/// A problem's line, cut to fit.
+fn problem_line(text: &str) -> String {
+    let t = text.lines().next().unwrap_or("");
+    if t.chars().count() > PROBLEM_MAX {
+        t.chars().take(PROBLEM_MAX - 1).chain(['…']).collect()
     } else {
-        e.to_owned()
-    };
-    Some(format!("Config not applied: {short}"))
+        t.to_owned()
+    }
+}
+
+/// An agent's line: kind, folder, why it is in its state (or the state)
+/// and how long ago that was.
+fn title(s: &SessionInfo) -> String {
+    format!(
+        "{}   {}   {} · {}",
+        agent(s),
+        place(s),
+        s.reason.as_deref().unwrap_or(words(s.state)),
+        agentally_api::ago(s.updated_ms_ago)
+    )
 }
 
 fn mark_text(s: &SessionInfo) -> String {
@@ -248,6 +251,10 @@ pub fn view(snap: &Snapshot) -> View {
             })
             .collect()
     };
+    let problems: &[agentally_api::Problem] = match snap.status.as_ref() {
+        Some(s) if snap.running => &s.problems,
+        _ => &[],
+    };
     let urgent = list.iter().map(|s| s.state).min();
     let urgent_words = urgent.map(words).unwrap_or(match state {
         "offline" => "agentallyd is not running",
@@ -275,7 +282,7 @@ pub fn view(snap: &Snapshot) -> View {
                     color: color(s.state.name()),
                     text: mark_text(s),
                 },
-                title: format!("{}   {}   {}", agent(s), place(s), words(s.state)),
+                title: title(s),
                 orca: s.orca.clone(),
                 pids: s.pids.clone(),
                 tty: s.tty.clone(),
@@ -283,23 +290,14 @@ pub fn view(snap: &Snapshot) -> View {
             })
             .collect(),
         legend: !list.is_empty(),
-        config_error: snap
-            .status
-            .as_ref()
-            .filter(|_| snap.running)
-            .and_then(config_error_line),
+        problems: problems.iter().map(|p| problem_line(&p.text)).collect(),
         accessible: format!(
             "Agentally: {} agents, {urgent_words}{}",
             list.len(),
-            if snap.running
-                && snap
-                    .status
-                    .as_ref()
-                    .is_some_and(|s| s.config_error.is_some())
-            {
-                "; config not applied"
-            } else {
-                ""
+            match problems.len() {
+                0 => String::new(),
+                1 => format!("; {}", problems[0].text),
+                n => format!("; {n} problems"),
             }
         ),
         version: version_line(snap),
@@ -321,7 +319,7 @@ pub fn configure_label(v: &View) -> String {
     }
 }
 
-/// The config error line's action: "Fix with Claude Code…".
+/// The problems' action: "Fix with Claude Code…".
 pub fn fix_label(v: &View) -> Option<String> {
     v.agents
         .iter()
@@ -371,7 +369,17 @@ pub fn demo() -> Snapshot {
         orca: orca.then(|| format!("term-{n}")),
         pids: vec![],
         tty: None,
-        updated_ms_ago: 0,
+        updated_ms_ago: u64::from(n) * 50_000,
+        reason: Some(
+            match state {
+                AgentState::Waiting => "asks to run Bash",
+                AgentState::Working => "running Bash",
+                AgentState::Done => "finished its turn",
+                _ => "idle",
+            }
+            .into(),
+        ),
+        event: None,
     };
     Snapshot {
         running: true,
@@ -413,6 +421,8 @@ mod tests {
             pids: vec![],
             tty: None,
             updated_ms_ago: 0,
+            reason: None,
+            event: None,
         }
     }
 
@@ -481,7 +491,10 @@ mod tests {
         );
         assert!(v.per_agent);
         assert_eq!(v.marks[0].color, color("waiting"));
-        assert_eq!(v.items[0].title, "claude   proj1   waiting for you");
+        assert_eq!(
+            v.items[0].title,
+            "claude   proj1   waiting for you · just now"
+        );
         assert_eq!(v.summary.as_deref(), Some("Agents: listening"));
         assert_eq!(v.accessible, "Agentally: 4 agents, listening");
         assert!(v.legend);
@@ -522,35 +535,63 @@ mod tests {
     }
 
     #[test]
-    fn a_config_error_shows_without_the_path_and_cut_to_fit() {
+    fn problems_show_a_line_each_cut_to_fit() {
         let mut s = online(vec![]);
-        assert_eq!(view(&s).config_error, None);
-        let st = s.status.as_mut().unwrap();
-        st.config_path = Some("/home/u/.config/agentally/config.toml".into());
-        st.config_error = Some(
-            "/home/u/.config/agentally/config.toml: bindings.key2.tap: unknown modifier \"ctlr\""
-                .into(),
-        );
+        assert!(view(&s).problems.is_empty());
+        let problem = |kind: &str, text: String| agentally_api::Problem {
+            kind: kind.into(),
+            text,
+        };
+        s.status.as_mut().unwrap().problems = vec![problem(
+            "config",
+            "Config not applied: bindings.key2.tap: unknown modifier \"ctlr\"".into(),
+        )];
         let v = view(&s);
         assert_eq!(
-            v.config_error.as_deref(),
-            Some("Config not applied: bindings.key2.tap: unknown modifier \"ctlr\"")
+            v.problems,
+            ["Config not applied: bindings.key2.tap: unknown modifier \"ctlr\""]
         );
         assert_eq!(
             v.accessible,
-            "Agentally: 0 agents, idle; config not applied"
+            "Agentally: 0 agents, idle; Config not applied: bindings.key2.tap: unknown modifier \"ctlr\""
         );
 
-        s.status.as_mut().unwrap().config_error = Some("x".repeat(200));
-        let line = view(&s).config_error.unwrap();
-        assert!(line.ends_with('…'));
-        assert_eq!(
-            line.chars().count(),
-            "Config not applied: ".len() + CONFIG_ERROR_MAX
-        );
+        s.status.as_mut().unwrap().problems = vec![
+            problem("config", "x".repeat(200)),
+            problem("hooks", "Codex hooks are not reporting".into()),
+        ];
+        let v = view(&s);
+        assert!(v.problems[0].ends_with('…'));
+        assert_eq!(v.problems[0].chars().count(), PROBLEM_MAX);
+        assert_eq!(v.accessible, "Agentally: 0 agents, idle; 2 problems");
 
         s.running = false;
-        assert_eq!(view(&s).config_error, None);
+        assert!(view(&s).problems.is_empty());
+    }
+
+    #[test]
+    fn an_agent_line_says_why_and_how_long_ago() {
+        let mut a = session(1, "claude", AgentState::Waiting);
+        a.reason = Some("asks to run Bash".into());
+        a.updated_ms_ago = 12_000;
+        let mut b = session(2, "codex", AgentState::Idle);
+        b.reason = Some("went quiet while working".into());
+        b.updated_ms_ago = 31 * 60_000;
+        let c = session(3, "pi", AgentState::Done);
+        let titles: Vec<String> = view(&online(vec![a, b, c]))
+            .items
+            .into_iter()
+            .map(|i| i.title)
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "claude   proj1   asks to run Bash · just now",
+                "codex   proj2   went quiet while working · 31 min ago",
+                // An older agentallyd gives no reason: the state's words.
+                "pi   proj3   done · just now",
+            ]
+        );
     }
 
     #[test]

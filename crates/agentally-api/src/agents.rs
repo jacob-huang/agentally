@@ -21,21 +21,26 @@ pub struct CodingAgent {
     pub name: &'static str,
     pub command: &'static str,
     pub prompt: PromptArg,
-    /// After the message: lets it run `agentally config …` without asking
-    /// first (the guide's first step), and nothing more.
-    pub extra: &'static [&'static str],
+    /// The option that lets commands run without asking first, if the agent
+    /// has one: the read-only ones a workflow starts with.
+    pub allow: Option<&'static str>,
 }
 
 impl CodingAgent {
     /// The command line, after the program, that opens an interactive
-    /// session with `message` as its first message.
-    pub fn args(&self, message: &str) -> Vec<String> {
+    /// session with `message` as its first message; `allowed` are Claude
+    /// Code permission rules (`Bash(agentally check)`), for agents that take
+    /// them.
+    pub fn args(&self, message: &str, allowed: &[&str]) -> Vec<String> {
         let mut v = Vec::new();
         if let PromptArg::Flag(f) = self.prompt {
             v.push(f.to_owned());
         }
         v.push(message.to_owned());
-        v.extend(self.extra.iter().map(|s| (*s).to_owned()));
+        if let (Some(flag), false) = (self.allow, allowed.is_empty()) {
+            v.push(flag.to_owned());
+            v.extend(allowed.iter().map(|s| (*s).to_owned()));
+        }
         v
     }
 }
@@ -48,40 +53,50 @@ pub const AGENTS: &[CodingAgent] = &[
         name: "Claude Code",
         command: "claude",
         prompt: PromptArg::Positional,
-        extra: &["--allowedTools", "Bash(agentally config:*)"],
+        allow: Some("--allowedTools"),
     },
     CodingAgent {
         id: "codex",
         name: "Codex",
         command: "codex",
         prompt: PromptArg::Positional,
-        extra: &[],
+        allow: None,
     },
     CodingAgent {
         id: "pi",
         name: "pi",
         command: "pi",
         prompt: PromptArg::Positional,
-        extra: &[],
+        allow: None,
     },
     CodingAgent {
         id: "gemini",
         name: "Gemini CLI",
         command: "gemini",
         prompt: PromptArg::Flag("--prompt-interactive"),
-        extra: &[],
+        allow: None,
     },
     CodingAgent {
         id: "qwen",
         name: "Qwen Code",
         command: "qwen",
         prompt: PromptArg::Flag("--prompt-interactive"),
-        extra: &[],
+        allow: None,
     },
 ];
 
 pub fn by_id(id: &str) -> Option<&'static CodingAgent> {
     AGENTS.iter().find(|a| a.id == id)
+}
+
+/// An agent's name for people, from its id in sessions and hooks; agents
+/// with hooks but no "Configure with" included.
+pub fn display_name(id: &str) -> String {
+    match id {
+        "droid" => "Factory Droid".into(),
+        "copilot" => "Copilot CLI".into(),
+        _ => by_id(id).map_or_else(|| id.to_owned(), |a| a.name.to_owned()),
+    }
 }
 
 /// Where agents' installers put their commands; a menu started at login
@@ -142,8 +157,15 @@ pub fn installed() -> Vec<(&'static CodingAgent, PathBuf)> {
 /// The file that keeps the user's choice: state, not settings, so the
 /// config file stays the user's own.
 pub fn choice_path() -> Option<PathBuf> {
+    Some(state_dir()?.join("config-agent"))
+}
+
+/// Where agentally keeps what it notes between runs (the chosen agent, the
+/// hooks' last reports): `$XDG_STATE_HOME/agentally`, on macOS
+/// `~/Library/Application Support/agentally`.
+pub fn state_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let dir = if cfg!(target_os = "macos") {
+    Some(if cfg!(target_os = "macos") {
         home?.join("Library/Application Support/agentally")
     } else {
         std::env::var_os("XDG_STATE_HOME")
@@ -151,8 +173,7 @@ pub fn choice_path() -> Option<PathBuf> {
             .filter(|p| p.is_absolute())
             .or_else(|| home.map(|h| h.join(".local/state")))?
             .join("agentally")
-    };
-    Some(dir.join("config-agent"))
+    })
 }
 
 /// The agent the user chose, if they did.
@@ -219,13 +240,22 @@ mod tests {
     fn the_message_goes_where_each_agent_reads_it() {
         let claude = by_id("claude").unwrap();
         assert_eq!(
-            claude.args("hi"),
-            ["hi", "--allowedTools", "Bash(agentally config:*)"]
+            claude.args("hi", &["Bash(agentally config:*)", "Bash(agentally check)"]),
+            [
+                "hi",
+                "--allowedTools",
+                "Bash(agentally config:*)",
+                "Bash(agentally check)"
+            ]
         );
-        assert_eq!(by_id("codex").unwrap().args("hi"), ["hi"]);
+        assert_eq!(claude.args("hi", &[]), ["hi"]);
+        assert_eq!(by_id("codex").unwrap().args("hi", &["Read"]), ["hi"]);
         assert_eq!(
-            by_id("gemini").unwrap().args("hi"),
+            by_id("gemini").unwrap().args("hi", &[]),
             ["--prompt-interactive", "hi"]
         );
+        assert_eq!(display_name("droid"), "Factory Droid");
+        assert_eq!(display_name("qwen"), "Qwen Code");
+        assert_eq!(display_name("opencode"), "opencode");
     }
 }

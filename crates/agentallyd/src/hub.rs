@@ -5,7 +5,7 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use agentally_api::{Event, Message, Status};
+use agentally_api::{Event, Message, Problem, Status};
 
 use agentally_config::{Config, DeliverMode};
 
@@ -228,7 +228,9 @@ impl Hub {
         let r = self.registry.lock().unwrap();
         s.agent_state = Some(r.aggregate());
         s.sessions = r.len();
+        let silent = r.silent_hooks();
         drop(r);
+        s.problems = problems(&s, &silent);
         s.voice_deliver = Some(self.deliver_mode().name().into());
         s.voice_deliver_switched = self.deliver_override.lock().unwrap().is_some();
         s.update = self.update.lock().unwrap().clone();
@@ -239,6 +241,54 @@ impl Hub {
         }
         s
     }
+}
+
+/// What is wrong, one line each, for the menus and `agentally fix`. The
+/// details (and the hints) stay in the status fields and the log.
+pub fn problems(s: &Status, silent: &[crate::sessions::SilentHooks]) -> Vec<Problem> {
+    let mut v = Vec::new();
+    let mut add = |kind: &str, text: String| {
+        v.push(Problem {
+            kind: kind.into(),
+            text,
+        })
+    };
+    if let Some(e) = &s.config_error {
+        // agentallyd puts the file's path first.
+        let e = s
+            .config_path
+            .as_deref()
+            .and_then(|p| e.strip_prefix(p))
+            .and_then(|r| r.strip_prefix(": "))
+            .unwrap_or(e);
+        add(
+            "config",
+            format!("Config not applied: {}", e.lines().next().unwrap_or("")),
+        );
+    }
+    if s.injection_error.is_some() {
+        add(
+            "key_actions",
+            "Key actions are off: agentally cannot press keys for you".into(),
+        );
+    }
+    if s.input_grab_error.is_some() {
+        add(
+            "input_grab",
+            "Input devices not held: a wake press can reach the desktop".into(),
+        );
+    }
+    for h in silent {
+        add(
+            "hooks",
+            format!(
+                "{} hooks are not reporting (Orca saw it work in {})",
+                agentally_api::agents::display_name(&h.agent),
+                h.place
+            ),
+        );
+    }
+    v
 }
 
 /// Unix time in milliseconds.
@@ -283,5 +333,38 @@ mod focus_tests {
         h.set_focus("", &[]);
         assert_eq!(right(&h), base);
         assert_eq!(h.status().focus_app, None);
+    }
+}
+
+#[cfg(test)]
+mod problem_tests {
+    use super::*;
+    use crate::sessions::SilentHooks;
+
+    #[test]
+    fn problems_one_line_each() {
+        let s = Status {
+            config_path: Some("/h/.config/agentally/config.toml".into()),
+            config_error: Some(
+                "/h/.config/agentally/config.toml: unknown field `bogus`\nmore".into(),
+            ),
+            injection_error: Some("key actions disabled: …".into()),
+            ..Status::default()
+        };
+        let p = problems(
+            &s,
+            &[SilentHooks {
+                agent: "codex".into(),
+                place: "web-shop".into(),
+            }],
+        );
+        let kinds: Vec<&str> = p.iter().map(|p| p.kind.as_str()).collect();
+        assert_eq!(kinds, ["config", "key_actions", "hooks"]);
+        assert_eq!(p[0].text, "Config not applied: unknown field `bogus`");
+        assert_eq!(
+            p[2].text,
+            "Codex hooks are not reporting (Orca saw it work in web-shop)"
+        );
+        assert!(problems(&Status::default(), &[]).is_empty());
     }
 }

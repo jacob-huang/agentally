@@ -1,5 +1,6 @@
 //! Open a program in a new terminal window, in a given folder: the coding
-//! agent for "Configure with …" and the settings for "Show settings…".
+//! agent for "Configure with …" and "Fix with …", and the settings for
+//! "Show settings…". Typed in a terminal, the agent runs there instead.
 //!
 //! Arguments stay arguments: on Linux they reach the program through `"$@"`
 //! of a fixed shell script, never parsed; on macOS, where Terminal only takes
@@ -76,6 +77,26 @@ fn terminals() -> Vec<(String, Vec<&'static str>)> {
         v.push((t.into(), before));
     }
     v
+}
+
+/// Typed in a terminal (not started from a menu): the agent can run right
+/// there instead of in a new window.
+pub fn typed_in_one() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+}
+
+/// Run it in this terminal, in its folder, and wait for it.
+pub fn here(run: &Run) -> Result<(), String> {
+    let status = Command::new(&run.program)
+        .args(&run.args)
+        .current_dir(&run.dir)
+        .status()
+        .map_err(|e| format!("{}: {e}", run.program.display()))?;
+    match status.code() {
+        Some(0) | None => Ok(()),
+        Some(c) => Err(format!("{} exited with {c}", run.program.display())),
+    }
 }
 
 #[cfg(target_os = "linux")]

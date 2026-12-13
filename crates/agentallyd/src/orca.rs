@@ -173,8 +173,21 @@ pub fn sync(
         };
         let prev = reg.update(SOURCE, &a.id, state, a.cwd.clone(), at);
         reg.touch(SOURCE, &a.id, now);
+        reg.explain(
+            SOURCE,
+            &a.id,
+            format!("orca:{}", a.state),
+            crate::sessions::orca_reason(state),
+        );
         if let Some(agent) = &a.agent {
             reg.set_agent(SOURCE, &a.id, agent);
+        }
+        // A turn starting while we watch: the agent's hooks, if it has any,
+        // report it at once and take over from this session.
+        if state != AgentState::Working {
+            reg.set_working_seen(SOURCE, &a.id, None);
+        } else if !first && prev != Some(AgentState::Working) {
+            reg.set_working_seen(SOURCE, &a.id, Some(now));
         }
         if let Some(h) = handle {
             reg.set_orca(
@@ -350,18 +363,37 @@ fn poll_once(
             Err(e) => log!("orca: cannot list terminals ({e})"),
         }
     }
-    let lines = sync(
-        &mut hub.registry.lock().unwrap(),
-        seen,
-        &agents,
-        terminals,
-        Some(cli),
-        done_decay,
-        now_ms(),
-        Instant::now(),
-    );
+    let now = Instant::now();
+    let cfg = hub.config();
+    let hooked = |agent: &str| cfg.hook_agents().any(|a| a == agent);
+    let (lines, silent, count) = {
+        let mut r = hub.registry.lock().unwrap();
+        let lines = sync(
+            &mut r,
+            seen,
+            &agents,
+            terminals,
+            Some(cli),
+            done_decay,
+            now_ms(),
+            now,
+        );
+        let silent = r.find_silent_hooks(now, &hooked).then(|| r.silent_hooks());
+        (lines, silent, r.len())
+    };
     for l in lines {
         log!("{l}");
+    }
+    if let Some(silent) = silent {
+        for s in silent {
+            log!(
+                "hooks: {} hooks did not report while Orca saw it working in {}",
+                s.agent,
+                s.place
+            );
+        }
+        // The menus show it with the sessions.
+        hub.publish(agentally_api::Event::Sessions { count });
     }
     Ok(())
 }
@@ -573,5 +605,88 @@ mod tests {
         );
         assert_eq!(log.len(), 2, "{log:?}");
         assert!(r.ids(SOURCE).is_empty());
+    }
+
+    /// Orca sees a terminal agent start a turn and its hooks stay silent:
+    /// they are not reporting. One hook of that kind clears it.
+    #[test]
+    fn hooks_that_stay_silent_while_orca_sees_a_turn() {
+        let terms: HashMap<String, String> =
+            [("tab1:leaf1".to_owned(), "term_1".to_owned())].into();
+        let agent = |state: &str, at: u64| Agent {
+            id: "a1".into(),
+            state: state.into(),
+            updated_ms: at,
+            pane: Some("tab1:leaf1".into()),
+            cwd: Some("/home/u/web-shop".into()),
+            agent: Some("codex".into()),
+        };
+        let decay = Duration::from_secs(600);
+        let hooked = |a: &str| a == "codex";
+        let t0 = Instant::now();
+        let mut r = Registry::default();
+        let mut seen = Seen::new();
+
+        // First seen working (a turn from before we watched): no evidence.
+        sync(
+            &mut r,
+            &mut seen,
+            &[agent("working", 1)],
+            &terms,
+            None,
+            decay,
+            2,
+            t0,
+        );
+        let late = t0 + crate::sessions::HOOKS_GRACE * 2;
+        assert!(!r.find_silent_hooks(late, &hooked));
+        let info = &r.list(t0)[0];
+        assert_eq!(info.reason.as_deref(), Some("working, says Orca"));
+        assert_eq!(info.event.as_deref(), Some("orca:working"));
+
+        // Done, then a new turn while we watch.
+        sync(
+            &mut r,
+            &mut seen,
+            &[agent("done", 3)],
+            &terms,
+            None,
+            decay,
+            4,
+            t0,
+        );
+        let t1 = t0 + Duration::from_secs(10);
+        sync(
+            &mut r,
+            &mut seen,
+            &[agent("working", 5)],
+            &terms,
+            None,
+            decay,
+            6,
+            t1,
+        );
+        let soon = t1 + crate::sessions::HOOKS_GRACE / 2;
+        assert!(!r.find_silent_hooks(soon, &hooked), "hooks get time");
+        let later = t1 + crate::sessions::HOOKS_GRACE;
+        assert!(
+            !r.find_silent_hooks(later, &|_| false),
+            "an agent with no hooks"
+        );
+        assert!(r.find_silent_hooks(later, &hooked));
+        assert!(!r.find_silent_hooks(later, &hooked), "reported once");
+        assert_eq!(
+            r.silent_hooks(),
+            vec![crate::sessions::SilentHooks {
+                agent: "codex".into(),
+                place: "web-shop".into()
+            }]
+        );
+
+        // A Codex hook from anywhere: they work; this agent needs a new turn
+        // to count again.
+        assert!(r.heard_hook("codex"));
+        assert!(r.silent_hooks().is_empty());
+        assert!(!r.find_silent_hooks(later, &hooked));
     }
 }

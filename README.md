@@ -50,7 +50,9 @@ menu.
   triangle pi, diamond other), the colour its state (amber waiting, red
   error, blue working, green done, grey idle), and the ID (1–9, then A–Z,
   then a–z) sits inside it. The menu shows the keypad's
-  battery and every agent; a click brings the agent to the front: its Orca
+  battery and every agent with why it is in its state and how long ago
+  ("asks to run Bash · just now", "went quiet while working · 31 min ago"),
+  so a missed or stale report stands out; a click brings the agent to the front: its Orca
   terminal, or else the window it runs in (on macOS, in Terminal and
   iTerm2, also its tab; macOS asks once to let Agentally control them).
   "Hide until next login" in the tray and menu-bar menus removes the icons
@@ -129,9 +131,21 @@ that has it list what you can change and ask what you want (**Coding
 agent** picks Claude Code, Codex, pi, Gemini CLI or Qwen Code; without
 one, the default is the agent you used last). **Show settings…** shows
 what every key, gesture, light and voice setting does now, in words, with
-your own changes marked; so does `agentally config summary`. When the file
-has an error, the menu says so and offers **Fix with …**. By hand:
+your own changes marked; so does `agentally config summary`. By hand:
 `agentally config edit` and [docs/CONFIG.md](docs/CONFIG.md).
+
+## When something is wrong
+
+The menus list what agentally sees wrong, such as a config file it could
+not apply, key actions without permission, or an agent whose hooks stay
+silent while Orca sees it work, with **Fix with Claude Code…** below.
+That, or `agentally fix` (add what you noticed, e.g. `agentally fix the
+lights ignore Codex`), opens your coding agent asked to do the job, not
+just report: find the root cause from agentally's checks, status and log,
+tell you what it found and what it would change, wait for your OK, then
+apply the fix and check that it worked. `agentally check` lists the
+checks itself, and `agentally hooks status` shows when each agent's hooks
+last reported.
 
 ## Install
 
@@ -197,7 +211,7 @@ in `~/.local/share/agentally` unless you add `--all`.
 
 ## Everyday use
 
-Everyday commands: `agentally status`, `agentally check`, `agentally monitor` (live events),
+Everyday commands: `agentally status`, `agentally check`, `agentally fix`, `agentally monitor` (live events),
 `agentally sessions`, `agentally keys`, `agentally device`, `agentally voice deliver [type|orca]`.
 If the keypad's lights stay dark while it works otherwise, run
 `agentally fix-lights` before turning it off and on. Unplug its charging

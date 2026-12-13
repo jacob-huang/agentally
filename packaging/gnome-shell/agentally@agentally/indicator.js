@@ -40,23 +40,27 @@ const WORDS = {
     idle: 'idle',
 };
 const SHAPES = {claude: 'circle', codex: 'square', pi: 'triangle'};
-/// Longest config error shown in the menu, in characters.
-const CONFIG_ERROR_MAX = 70;
+/// Longest problem line in the menu, in characters.
+const PROBLEM_MAX = 90;
 
-/// The menu's line for a config error: without the file's path (agentallyd
-/// puts it first), cut to fit. As in the menu bar's view.rs.
-function configErrorLine(st) {
-    let e = st?.config_error;
-    if (!e)
-        return null;
-    const path = st.config_path;
-    if (path && e.startsWith(`${path}: `))
-        e = e.slice(path.length + 2);
-    e = e.split('\n')[0];
-    const chars = [...e];
-    if (chars.length > CONFIG_ERROR_MAX)
-        e = `${chars.slice(0, CONFIG_ERROR_MAX - 1).join('')}…`;
-    return `Config not applied: ${e}`;
+/// A problem's line, cut to fit. As in the menu bar's view.rs.
+function problemLine(text) {
+    const chars = [...(text ?? '').split('\n')[0]];
+    return chars.length > PROBLEM_MAX
+        ? `${chars.slice(0, PROBLEM_MAX - 1).join('')}…`
+        : chars.join('');
+}
+
+/// How long ago, in words: as agentally_api::ago.
+function ago(ms) {
+    const s = Math.floor((ms ?? 0) / 1000);
+    if (s < 60)
+        return 'just now';
+    if (s < 3600)
+        return `${Math.floor(s / 60)} min ago`;
+    if (s < 172800)
+        return `${Math.floor(s / 3600)} h ago`;
+    return `${Math.floor(s / 86400)} days ago`;
 }
 
 function agentallyCli() {
@@ -235,14 +239,14 @@ class AgentallyIndicator extends PanelMenu.Button {
 
         this._header = new PopupMenu.PopupMenuItem('', {reactive: false});
         this._summary = new PopupMenu.PopupMenuItem('', {reactive: false});
-        this._configError = new PopupMenu.PopupMenuItem('', {reactive: false});
-        this._configError.label.add_style_class_name('agentally-error');
+        // What agentallyd sees wrong, a line each, and one action for all.
+        this._problems = new PopupMenu.PopupMenuSection();
         this._fix = new PopupMenu.PopupMenuItem('');
-        this._fix.connect('activate', () => runAgentally(['config', 'agent', '--fix']));
+        this._fix.connect('activate', () => runAgentally(['fix']));
         this._sessions = new PopupMenu.PopupMenuSection();
         this.menu.addMenuItem(this._header);
         this.menu.addMenuItem(this._summary);
-        this.menu.addMenuItem(this._configError);
+        this.menu.addMenuItem(this._problems);
         this.menu.addMenuItem(this._fix);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this.menu.addMenuItem(this._sessions);
@@ -316,15 +320,23 @@ class AgentallyIndicator extends PanelMenu.Button {
                 () => this._refreshAgents()));
             this._agentMenu.menu.addMenuItem(item);
         }
-        this._renderConfigError();
+        this._renderProblems();
     }
 
-    _renderConfigError() {
-        const configError = this._running ? configErrorLine(this._status) : null;
-        this._configError.visible = configError !== null;
-        this._configError.label.text = configError ?? '';
+    _problemList() {
+        return this._running ? this._status?.problems ?? [] : [];
+    }
+
+    _renderProblems() {
+        const problems = this._problemList();
+        this._problems.removeAll();
+        for (const p of problems) {
+            const item = new PopupMenu.PopupMenuItem(problemLine(p.text), {reactive: false});
+            item.label.add_style_class_name('agentally-error');
+            this._problems.addMenuItem(item);
+        }
         const picked = this._agents.find(a => a.picked);
-        this._fix.visible = configError !== null && picked !== undefined;
+        this._fix.visible = problems.length > 0 && picked !== undefined;
         this._fix.label.text = picked ? `Fix with ${picked.name}…` : '';
     }
 
@@ -434,12 +446,14 @@ class AgentallyIndicator extends PanelMenu.Button {
         const list = byNumber(this._list);
         this._renderBar(state, list);
         const urgent = [...list].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))[0];
+        const problems = this._problemList();
         this.accessible_name = `Agentally: ${list.length} agents, ${WORDS[urgent?.state ?? state] ?? state}` +
-            (this._running && this._status?.config_error ? '; config not applied' : '');
+            (problems.length === 1 ? `; ${problems[0].text}` : '') +
+            (problems.length > 1 ? `; ${problems.length} problems` : '');
         this._header.label.text = this._headerText();
 
         this._summary.visible = this._running;
-        this._renderConfigError();
+        this._renderProblems();
         this._version.label.text = this._versionText();
         const update = this._running ? this._status?.update : null;
         this._update.visible = Boolean(update);
@@ -452,7 +466,10 @@ class AgentallyIndicator extends PanelMenu.Button {
         for (const s of list) {
             const where = dirName(s.cwd) || s.id.slice(0, 8);
             const agent = s.agent || s.source;
-            const item = new PopupMenu.PopupMenuItem(`${agent}   ${where}   ${WORDS[s.state] ?? s.state}`);
+            // Why it is in its state (an older agentallyd: the state), and
+            // how long ago.
+            const why = s.reason ?? WORDS[s.state] ?? s.state;
+            const item = new PopupMenu.PopupMenuItem(`${agent}   ${where}   ${why} · ${ago(s.updated_ms_ago)}`);
             item.insert_child_at_index(shapeWidget(shapeOf(agent), `agentally-menu-mark agentally-${s.state}`, markOf(s)), 1);
             if (s.orca) {
                 item.connect('activate', () => {

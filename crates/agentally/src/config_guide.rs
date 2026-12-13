@@ -93,7 +93,7 @@ fn settings(text: &str) -> Vec<&str> {
 
 /// This computer: versions, the file and what is in it, the daemon, the
 /// keypad and the agent hooks.
-fn this_computer(socket: &PathBuf, path: &Path) -> String {
+pub(crate) fn this_computer(socket: &PathBuf, path: &Path) -> String {
     let mut out = String::from("\n## This computer\n\n");
     let mut line = |s: String| {
         out.push_str("- ");

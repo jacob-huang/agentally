@@ -1,7 +1,7 @@
 //! Agent session registry: one record per (source, id), reduced to the most
 //! urgent state for the lights. Pure logic; the caller supplies the clock.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use agentally_api::{AgentState, OrcaTerminal, SessionInfo};
@@ -44,6 +44,88 @@ impl Default for Timeouts {
 /// Source of agentally's own sessions (voice input): they get no number.
 pub const OWN_SOURCE: &str = "agentally";
 
+/// Orca saw an agent start a turn and its hooks have not reported for this
+/// long: they would have at the prompt.
+pub const HOOKS_GRACE: Duration = Duration::from_secs(90);
+
+/// Why a hook event put a session in `state`, in words for the menus.
+/// Agents name their events differently; unknown ones get the state's words.
+pub fn reason(state: AgentState, event: &str, detail: Option<&str>, tool: Option<&str>) -> String {
+    let e = event.to_ascii_lowercase();
+    let d = detail.unwrap_or("");
+    let tool = tool.map(str::trim).filter(|t| !t.is_empty());
+    let s = match state {
+        AgentState::Waiting => {
+            if e.contains("permission") || d == "permission_prompt" {
+                return tool.map_or("asks for permission".into(), |t| format!("asks to run {t}"));
+            }
+            if e == "elicitation" || d == "elicitation_dialog" || e == "ui_prompt_start" {
+                "asks you a question"
+            } else {
+                "waiting for you"
+            }
+        }
+        AgentState::Working => {
+            if matches!(
+                e.as_str(),
+                "pretooluse" | "beforetool" | "tool_execution_start"
+            ) {
+                return tool.map_or("running a tool".into(), |t| format!("running {t}"));
+            }
+            match e.as_str() {
+                "userpromptsubmit" | "beforeagent" | "agent_start" | "turn_start" => {
+                    "working on your prompt"
+                }
+                "elicitationresult" | "ui_prompt_end" | "answer" => "working on your answer",
+                _ if e.contains("compact") || e.contains("compress") => "compacting its context",
+                _ => "working",
+            }
+        }
+        AgentState::Done => "finished its turn",
+        AgentState::Error => {
+            if e == "stopfailure" {
+                "its turn failed"
+            } else {
+                "hit an error"
+            }
+        }
+        AgentState::Idle => {
+            if e == "sessionstart" || e == "session_start" {
+                "started"
+            } else if e == "interrupt" || d == "aborted" {
+                "stopped by you"
+            } else {
+                "idle"
+            }
+        }
+        AgentState::Listening => "listening",
+    };
+    s.to_owned()
+}
+
+/// The reason of a session seen only through Orca, which says no more than
+/// the state.
+pub fn orca_reason(state: AgentState) -> String {
+    let s = match state {
+        AgentState::Waiting => "waiting for you",
+        AgentState::Working => "working",
+        AgentState::Done => "finished its turn",
+        AgentState::Error => "hit an error",
+        AgentState::Idle => "idle",
+        AgentState::Listening => "listening",
+    };
+    format!("{s}, says Orca")
+}
+
+/// An agent whose hooks did not report while Orca saw it work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SilentHooks {
+    /// The agent kind: claude, codex…
+    pub agent: String,
+    /// Where Orca saw it: the last part of its folder.
+    pub place: String,
+}
+
 #[derive(Debug, Clone)]
 struct Session {
     /// See [`SessionInfo::n`].
@@ -60,6 +142,12 @@ struct Session {
     /// Last sign of life (a report, or the agent still listed by Orca):
     /// times `forget` only.
     alive: Instant,
+    /// What set the state ([`SessionInfo::event`]) and why, in words.
+    event: Option<String>,
+    reason: Option<String>,
+    /// For a session seen only through Orca: when Orca saw it start working
+    /// (a change, not its first sight); its hooks should have reported then.
+    working_seen: Option<Instant>,
 }
 
 #[derive(Debug, Default)]
@@ -74,6 +162,9 @@ pub struct Registry {
     /// Terminals already shown in this round of taps; the list reorders as
     /// agents work, so stepping by position could skip one forever.
     visited: Vec<String>,
+    /// Agent kinds whose hooks stayed silent while Orca saw them work, and
+    /// where; until one of their hooks reports.
+    silent: BTreeMap<String, String>,
 }
 
 impl Registry {
@@ -84,6 +175,7 @@ impl Registry {
             selected: None,
             top_at_pick: None,
             visited: Vec::new(),
+            silent: BTreeMap::new(),
         }
     }
 
@@ -121,10 +213,16 @@ impl Registry {
                 process: None,
                 updated: now,
                 alive: now,
+                event: None,
+                reason: None,
+                working_seen: None,
             });
         entry.state = state;
         entry.updated = now;
         entry.alive = entry.alive.max(now);
+        // Until the caller says why ([`Registry::explain`]).
+        entry.event = None;
+        entry.reason = None;
         if cwd.is_some() {
             entry.cwd = cwd;
         }
@@ -135,6 +233,73 @@ impl Registry {
     fn free_number(&self) -> u32 {
         let used: HashSet<u32> = self.sessions.values().map(|s| s.n).collect();
         (1..).find(|n| !used.contains(n)).unwrap_or(1)
+    }
+
+    /// Record what set a session's state and why, in words.
+    pub fn explain(&mut self, source: &str, id: &str, event: String, reason: String) {
+        if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
+            s.event = Some(event);
+            s.reason = Some(reason);
+        }
+    }
+
+    /// Orca saw a session start working (`Some`), or stop (`None`).
+    pub fn set_working_seen(&mut self, source: &str, id: &str, at: Option<Instant>) {
+        if let Some(s) = self.sessions.get_mut(&(source.to_owned(), id.to_owned())) {
+            s.working_seen = at;
+        }
+    }
+
+    /// A hook of this agent kind reported: its hooks work. Sessions Orca saw
+    /// working before then need a new turn to count against them again.
+    pub fn heard_hook(&mut self, agent: &str) -> bool {
+        for ((source, _), s) in self.sessions.iter_mut() {
+            if source == crate::orca::SOURCE && s.agent.as_deref() == Some(agent) {
+                s.working_seen = None;
+            }
+        }
+        self.silent.remove(agent).is_some()
+    }
+
+    /// Note agents whose hooks stayed silent for [`HOOKS_GRACE`] after Orca
+    /// saw them start working in a terminal; `hooked` says which kinds have
+    /// hooks. Returns true if the list changed.
+    pub fn find_silent_hooks(&mut self, now: Instant, hooked: &dyn Fn(&str) -> bool) -> bool {
+        let mut changed = false;
+        for ((source, id), s) in &self.sessions {
+            let Some(agent) = s.agent.as_deref() else {
+                continue;
+            };
+            let late = s
+                .working_seen
+                .is_some_and(|t| now.duration_since(t) >= HOOKS_GRACE);
+            if source != crate::orca::SOURCE || s.orca.is_none() || !late || !hooked(agent) {
+                continue;
+            }
+            let place = s
+                .cwd
+                .as_deref()
+                .and_then(|c| c.trim_end_matches('/').rsplit('/').next())
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| id.chars().take(8).collect());
+            if self.silent.get(agent) != Some(&place) {
+                self.silent.insert(agent.to_owned(), place);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Agents whose hooks did not report while Orca saw them work.
+    pub fn silent_hooks(&self) -> Vec<SilentHooks> {
+        self.silent
+            .iter()
+            .map(|(agent, place)| SilentHooks {
+                agent: agent.clone(),
+                place: place.clone(),
+            })
+            .collect()
     }
 
     /// Whether the reporting process of a session is still to be recorded.
@@ -368,6 +533,11 @@ impl Registry {
                 _ => false,
             };
             if decay {
+                if s.state == AgentState::Working {
+                    // A Stop that never came: killed, crashed, or a hook lost.
+                    s.event = Some("timeout".into());
+                    s.reason = Some("went quiet while working".into());
+                }
                 s.state = AgentState::Idle;
                 changed = true;
             }
@@ -419,6 +589,9 @@ impl Registry {
                     s.state.name(),
                     &s.cwd,
                     s.orca.as_ref().map(|o| &o.handle),
+                    // Why it waits or stopped; not every tool call of a
+                    // working agent (the menus refresh their times anyway).
+                    (s.state != AgentState::Working).then_some(&s.reason),
                 )
             })
             .collect();
@@ -450,6 +623,8 @@ impl Registry {
                     .unwrap_or_default(),
                 tty: s.process.as_ref().and_then(|p| p.tty.clone()),
                 updated_ms_ago: now.duration_since(s.updated).as_millis() as u64,
+                reason: s.reason.clone(),
+                event: s.event.clone(),
             })
             .collect();
         v.sort_by(|a, b| {
@@ -465,6 +640,73 @@ impl Registry {
 mod tests {
     use super::*;
     use AgentState::*;
+
+    #[test]
+    fn reasons_in_words() {
+        assert_eq!(
+            reason(Waiting, "PermissionRequest", None, Some("Bash")),
+            "asks to run Bash"
+        );
+        assert_eq!(
+            reason(Waiting, "Notification", Some("permission_prompt"), None),
+            "asks for permission"
+        );
+        assert_eq!(
+            reason(Waiting, "Notification", Some("elicitation_dialog"), None),
+            "asks you a question"
+        );
+        assert_eq!(reason(Waiting, "ask", None, None), "waiting for you");
+        assert_eq!(
+            reason(Working, "PreToolUse", None, Some("Read")),
+            "running Read"
+        );
+        assert_eq!(reason(Working, "BeforeTool", None, None), "running a tool");
+        assert_eq!(
+            reason(Working, "UserPromptSubmit", None, None),
+            "working on your prompt"
+        );
+        assert_eq!(
+            reason(Working, "PreCompress", None, None),
+            "compacting its context"
+        );
+        assert_eq!(
+            reason(Working, "PostToolUse", None, Some("Bash")),
+            "working"
+        );
+        assert_eq!(reason(Done, "Stop", None, None), "finished its turn");
+        assert_eq!(reason(Error, "StopFailure", None, None), "its turn failed");
+        assert_eq!(
+            reason(Idle, "agent_settled", Some("aborted"), None),
+            "stopped by you"
+        );
+        assert_eq!(reason(Idle, "SessionStart", None, None), "started");
+    }
+
+    #[test]
+    fn a_working_agent_that_goes_quiet_says_so() {
+        let t0 = Instant::now();
+        let mut r = Registry::default();
+        r.update("claude", "a", Working, None, t0);
+        r.explain("claude", "a", "PreToolUse".into(), "running Bash".into());
+        assert_eq!(r.list(t0)[0].reason.as_deref(), Some("running Bash"));
+        let sig = r.signature();
+        r.explain("claude", "a", "PreToolUse".into(), "running Read".into());
+        assert_eq!(
+            r.signature(),
+            sig,
+            "tool calls of a working agent: no event"
+        );
+        r.expire(t0 + Timeouts::default().working_stale);
+        let s = &r.list(t0)[0];
+        assert_eq!(
+            (s.state, s.reason.as_deref(), s.event.as_deref()),
+            (Idle, Some("went quiet while working"), Some("timeout"))
+        );
+        assert_ne!(r.signature(), sig);
+        // A new report replaces the reason.
+        r.update("claude", "a", Waiting, None, t0);
+        assert_eq!(r.list(t0)[0].reason, None);
+    }
 
     fn numbers(r: &Registry, t: Instant) -> Vec<(String, u32, String)> {
         let mut v: Vec<_> = r

@@ -147,6 +147,10 @@ pub enum Request {
         /// Event subtype, e.g. Claude Code's `notification_type`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        /// The tool the event is about (`tool_name` in the agent's payload),
+        /// for the session's reason: "asks to run Bash".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<String>,
         /// The Orca terminal the agent runs in, if any (for voice delivery).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         orca: Option<OrcaTerminal>,
@@ -387,6 +391,38 @@ pub struct SessionInfo {
     pub tty: Option<String>,
     /// Milliseconds since the last update.
     pub updated_ms_ago: u64,
+    /// Why it is in its state, in words: "asks to run Bash", "finished its
+    /// turn", "went quiet while working". `None` from agentallyd before
+    /// 0.3.18 and for agentally's own sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// What set the state: the hook event (with its subtype after `:`), or
+    /// `orca:<state>` for a session seen only through Orca, or `timeout`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+}
+
+/// Something wrong that a person can have fixed: "Fix with …" in the menus,
+/// `agentally fix`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Problem {
+    /// For programs: `config`, `key_actions`, `input_grab` or `hooks`
+    /// (more may come; treat an unknown kind like any other).
+    pub kind: String,
+    /// One line for people.
+    pub text: String,
+}
+
+/// How long ago, in words: "just now", "3 min ago", "2 h ago", "4 days ago".
+/// Coarse on purpose: menus refresh every half minute.
+pub fn ago(ms: u64) -> String {
+    let s = ms / 1000;
+    match s {
+        0..=59 => "just now".into(),
+        60..=3599 => format!("{} min ago", s / 60),
+        3600..=172_799 => format!("{} h ago", s / 3600),
+        _ => format!("{} days ago", s / 86_400),
+    }
 }
 
 /// A session number as one character: 1–9, then A–Z (10–35), then a–z
@@ -683,6 +719,9 @@ pub struct Status {
     /// A newer release of agentally, if the last check found one.
     #[serde(default)]
     pub update: Option<String>,
+    /// What is wrong now, for the menus; empty from agentallyd before 0.3.18.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<Problem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -755,6 +794,16 @@ mod tests {
                 names: vec![]
             }
         );
+    }
+
+    #[test]
+    fn ago_in_words() {
+        assert_eq!(ago(59_999), "just now");
+        assert_eq!(ago(60_000), "1 min ago");
+        assert_eq!(ago(3_599_999), "59 min ago");
+        assert_eq!(ago(3_600_000), "1 h ago");
+        assert_eq!(ago(47 * 3_600_000), "47 h ago");
+        assert_eq!(ago(48 * 3_600_000), "2 days ago");
     }
 
     /// The API version in replies, and both directions of version skew: a

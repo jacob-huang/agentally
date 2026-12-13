@@ -120,7 +120,7 @@ define_class!(
             crate::edit::configure();
         }
 
-        /// Open it asked to fix the config error.
+        /// Open it asked to fix what agentally reports.
         #[unsafe(method(fixConfig:))]
         fn fix_config(&self, _sender: &NSMenuItem) {
             crate::edit::fix();
@@ -365,8 +365,10 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
     if let Some(s) = &v.summary {
         menu.addItem(&text_item(mtm, s));
     }
-    if let Some(e) = &v.config_error {
-        menu.addItem(&text_item(mtm, e));
+    for p in &v.problems {
+        menu.addItem(&text_item(mtm, p));
+    }
+    if !v.problems.is_empty() {
         if let Some(fix) = view::fix_label(v) {
             menu.addItem(&action_item(mtm, target, &fix, sel!(fixConfig:)));
         }

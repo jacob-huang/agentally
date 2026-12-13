@@ -49,9 +49,9 @@ pub fn configure() {
     run(&["config", "agent"]);
 }
 
-/// Open it asked to fix the config error.
+/// Open it asked to fix what agentally reports (`agentally fix`).
 pub fn fix() {
-    run(&["config", "agent", "--fix"]);
+    run(&["fix"]);
 }
 
 /// The settings in words, in a terminal.

@@ -36,6 +36,8 @@ what they can change (below) and how it is set up now, then ask.
   run anything with sudo, or point voice input at a cloud service. Never
   write an API key into the file: `voice.stt.api_key_env` names an
   environment variable instead.
+- If something does not work (rather than needs changing), `agentally fix
+  --guide` is the guide for that.
 - `agentally fix-lights` asks the user questions: tell them to run it
   themselves. Leave the keypad's own key table alone (agentally never
   writes it).

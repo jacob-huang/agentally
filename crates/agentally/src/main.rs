@@ -4,7 +4,9 @@ mod config_guide;
 mod config_summary;
 mod configure;
 mod device;
+mod fix;
 mod fix_lights;
+mod hookreport;
 mod hooks;
 mod lifecycle;
 mod terminal;
@@ -75,8 +77,13 @@ enum Cmd {
         #[arg(long, default_value = "manual")]
         id: String,
     },
-    /// List agent sessions.
-    Sessions,
+    /// List agent sessions: state, why (the hook event in words) and how
+    /// long ago.
+    Sessions {
+        /// As JSON, every field (ids, the hook event, processes).
+        #[arg(long)]
+        json: bool,
+    },
     /// Show the key table stored on the keypad: what each control types when
     /// agentallyd is not driving the keys. Read-only; agentallyd never
     /// writes it.
@@ -132,6 +139,17 @@ enum Cmd {
     },
     /// Check an installed agentally: services, keypad, hooks, voice.
     Check,
+    /// Get agentally working again with your coding agent: opens it in a
+    /// terminal, asked to find the root cause of what agentally reports (and
+    /// what you describe), propose a fix, wait for your OK, apply it and
+    /// check it. "Fix with …" in the menus does the same.
+    Fix {
+        /// What is wrong, in your words (optional).
+        what: Vec<String>,
+        /// Print the guide the agent follows, with what is wrong now.
+        #[arg(long, conflicts_with = "what")]
+        guide: bool,
+    },
     /// Quit agentally until the next login, as "Quit agentally" in the
     /// menus does: stops agentallyd and the speech-to-text server and closes
     /// the menus. The keypad keeps working with its own keys.
@@ -293,9 +311,16 @@ enum HooksAction {
         #[arg(value_enum, default_value = "claude")]
         agent: hooks::Agent,
     },
-    /// Show whether each agent on this computer has our hooks, one line per
-    /// agent found: `<agent> installed|missing|unreadable <file>`.
-    Status,
+    /// Show whether each agent on this computer has our hooks, and when
+    /// they last reported: one line per agent found.
+    Status {
+        /// As JSON.
+        #[arg(long)]
+        json: bool,
+        /// As `agentally check` lines; exits with the number of failures.
+        #[arg(long, hide = true, conflicts_with = "json")]
+        check: bool,
+    },
     /// Remove our hooks; other hooks stay.
     /// The agent's settings file is backed up first.
     Uninstall {
@@ -359,6 +384,10 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
     else {
         return;
     };
+    let noted = match &field("notification_type") {
+        Some(d) => format!("{event}:{d}"),
+        None => event.clone(),
+    };
     let req = Request::Hook {
         agent: agent.to_owned(),
         event,
@@ -367,6 +396,8 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
             .or_else(|| field("sessionId"))
             .unwrap_or_else(|| "default".into()),
         cwd: field("cwd"),
+        // Claude Code's and most others' tool_name; Copilot's toolName.
+        tool: field("tool_name").or_else(|| field("toolName")),
         // Claude Code's notification_type; the plugins' detail; whether
         // Copilot's ErrorOccurred is one it recovers from.
         detail: field("notification_type")
@@ -387,17 +418,22 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
                     .filter(|c| !c.is_empty()),
             }),
     };
+    let mut delivered = false;
     if let Ok(mut s) = UnixStream::connect(path) {
         let _ = s.set_write_timeout(Some(Duration::from_millis(100)));
         let _ = s.set_read_timeout(Some(Duration::from_millis(100)));
         let mut line = serde_json::to_string(&req).unwrap_or_default();
         line.push('\n');
         if s.write_all(line.as_bytes()).is_ok() {
+            delivered = true;
             // Wait briefly for the ack so the daemon has the update before we exit.
             let mut buf = [0u8; 64];
             let _ = s.read(&mut buf);
         }
     }
+    // For `agentally hooks status`: installed hooks that never run are
+    // invisible otherwise.
+    hookreport::record(agent, &noted, delivered);
 }
 
 pub(crate) fn simple(path: &PathBuf, req: &Request) -> Result<Message, String> {
@@ -469,7 +505,13 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 other => return Err(format!("unexpected reply {other:?}")),
             }
         }
-        Cmd::Sessions => match simple(path, &Request::Sessions)? {
+        Cmd::Sessions { json: true } => match simple(path, &Request::Sessions)? {
+            Message::Sessions { sessions } => {
+                println!("{}", serde_json::to_string_pretty(&sessions).unwrap());
+            }
+            other => return Err(format!("unexpected reply {other:?}")),
+        },
+        Cmd::Sessions { json: false } => match simple(path, &Request::Sessions)? {
             Message::Sessions { sessions } => {
                 if sessions.is_empty() {
                     println!("no sessions");
@@ -491,12 +533,13 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                     } else {
                         format!("{}/{}", s.agent, s.source)
                     };
+                    // Columns 1-3 stay single words, for scripts (check.sh).
                     println!(
-                        "{n:>1}  {:<9} {:<11} {:<38} {:>6.0}s ago  {}{}",
+                        "{n:>1}  {:<9} {:<12} {:<11} {:<30} {}{}",
                         s.state.name(),
                         who,
-                        s.id,
-                        s.updated_ms_ago as f64 / 1000.0,
+                        agentally_api::ago(s.updated_ms_ago),
+                        s.reason.as_deref().unwrap_or("-"),
                         s.cwd.unwrap_or_default(),
                         s.orca.map(|h| format!("  [orca {h}]")).unwrap_or_default()
                     );
@@ -568,10 +611,14 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                         println!("Codex runs new hooks only once trusted: in Codex, type /hooks and trust the agentally ones (once).");
                     }
                 }
-                HooksAction::Status => {
-                    for (agent, state, path) in hooks::states() {
-                        println!("{} {state} {}", agent.name(), path.display());
-                    }
+                HooksAction::Status { json, check: false } => hookreport::status(json),
+                HooksAction::Status { check: true, .. } => {
+                    let problems = match simple(path, &Request::Status) {
+                        Ok(Message::Status { status }) => status.problems,
+                        _ => vec![],
+                    };
+                    let fails = hookreport::check_print(&problems);
+                    std::process::exit(i32::from(fails));
                 }
                 HooksAction::Uninstall { agent } if agent.plugin() => {
                     let path = agent.settings_path();
@@ -627,6 +674,16 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             return update::script("setup.sh", &args);
         }
         Cmd::Check => return update::script("check.sh", &[]),
+        Cmd::Fix { what, guide } => {
+            let config = agentally_config::default_path()
+                .ok_or("cannot work out the config location (no HOME)")?;
+            if guide {
+                print!("{}", fix::guide(path, &config));
+            } else {
+                let said = what.join(" ");
+                fix::run(path, &config, Some(&said))?;
+            }
+        }
         Cmd::Stop => return lifecycle::stop(path),
         Cmd::Start => return lifecycle::start(path),
         Cmd::Uninstall { all, yes } => {

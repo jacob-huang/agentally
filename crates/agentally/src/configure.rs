@@ -16,13 +16,9 @@ pub const MESSAGE: &str = "Run `agentally config guide`, then help me configure 
 keypad. Start with a short list of what I can change (keys and knob gestures, lights, voice \
 input, per-application profiles, timings) and what I have set now, then ask me what I would like.";
 
-fn fix_message(error: &str) -> String {
-    format!(
-        "agentally says my config file is not applied: {error}\n\nRun `agentally config guide`, \
-         then fix that in the file, change nothing else, and check it with \
-         `agentally config check --json`."
-    )
-}
+/// Commands Claude Code may run without asking: the guide's first step,
+/// and checking its edits.
+const ALLOWED: &[&str] = &["Bash(agentally config:*)"];
 
 /// The agent "Configure with …" opens; `socket` to prefer the agent of the
 /// most recent session.
@@ -101,23 +97,18 @@ pub fn run(socket: &PathBuf, path: &Path, a: Args) -> Result<(), String> {
         }
         None => picked(Some(socket)),
     };
+    // `config agent --fix` (0.3.17): the config error is one of the
+    // problems `agentally fix` hands over.
+    if a.fix {
+        return crate::fix::run(socket, path, None);
+    }
     let dir = path.parent().ok_or("the config file has no folder")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let message = if a.fix {
-        let report = crate::config_guide::check(socket, path);
-        let error = report["error"]
-            .as_str()
-            .or(report["daemon_error"].as_str())
-            .map(str::to_owned);
-        error.map_or_else(|| MESSAGE.to_owned(), |e| fix_message(&e))
-    } else {
-        MESSAGE.to_owned()
-    };
     let run = match agent {
         Some(agent) => Run {
             dir: dir.to_owned(),
             program: agents::find(agent).ok_or("the agent's command went away")?,
-            args: agent.args(&message),
+            args: agent.args(MESSAGE, ALLOWED),
             login: true,
         },
         // No agent here: the settings in words, which end with how to change
@@ -129,6 +120,10 @@ pub fn run(socket: &PathBuf, path: &Path, a: Args) -> Result<(), String> {
             login: false,
         },
     };
+    // Typed in a terminal: the agent runs there. From a menu: a new one.
+    if agent.is_some() && terminal::typed_in_one() {
+        return terminal::here(&run);
+    }
     terminal::open(&run)?;
     match agent {
         Some(agent) => println!("opened {} in a terminal", agent.name),
@@ -158,10 +153,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_fix_message_carries_the_error() {
-        let m = fix_message("bindings.key2.tap: unknown modifier \"ctlr\"");
-        assert!(m.starts_with("agentally says my config file is not applied: bindings.key2.tap"));
-        assert!(m.contains("agentally config check --json"));
+    fn the_message_starts_with_the_guide() {
         assert!(MESSAGE.starts_with("Run `agentally config guide`"));
     }
 }
