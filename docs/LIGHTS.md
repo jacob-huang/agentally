@@ -46,9 +46,9 @@ wins). Default patterns (`[lights.<state>]` in the config):
 
 | Priority | State | Meaning | Key 1 | Key 2 | Key 3 | Knob | Stays lit | Seen on our unit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | listening | Voice input recording or transcribing ([VOICE.md](VOICE.md)) | solid (no effect, see below) | solid | solid | solid | yes | yes, 2026-12-09 (set by hand) |
+| 1 | listening | Voice input recording or transcribing ([VOICE.md](VOICE.md)) | solid (no effect, see below) | solid | solid | solid | yes | yes, 2026-12-09 and 2026-12-12 (set by hand) |
 | 2 | waiting | An agent needs approval or an answer | off | breathe | breathe | breathe | yes | yes, 2026-12-08 |
-| 3 | error | A turn failed | off | off | solid | breathe | yes | not yet |
+| 3 | error | A turn failed | off | off | solid | breathe | yes | yes, 2026-12-12 (set by hand) |
 | 4 | working | Tools running or model generating | off | off | off | breathe | yes | yes, 2026-12-08 |
 | 5 | done | Turn finished, not yet acknowledged | off | solid | off | solid | yes | yes, 2026-12-08 |
 | 6 | idle | Nothing active, or no sessions | off | off | off | solid | no: dims after a few seconds | knob solid yes; dimming inferred from the work-time test |
@@ -57,6 +57,16 @@ The patterns follow the keys' roles: confirm and cancel breathe when a
 decision is needed, cancel lights on a failure, the voice key lights while
 recording, and the knob always carries the activity. Every state has a
 different pattern (unit test `lights::tests`).
+
+Camera check on 2026-12-12, each state set by hand for 8 seconds, brightest
+pixels along each key's lower edge and on the knob ring (0 to 255, low to
+high over the frames): with working as the baseline, every key was flat at
+about 195 to 202 (off). Error: bottom key 234 to 242 (solid), middle and top
+off, knob 197 to 254 (breathing). Listening: bottom and middle keys 225 to
+247 (solid; the two dips matched the plain case beside them brightening,
+so the camera, not the light), knob 254 throughout (solid), top key no
+brighter than off. Waiting, as a reference: bottom and middle 197 to 250
+(breathing), top off.
 
 **Key 1's LED cannot be driven on its own** (2026-12-09). Solid or breathing, work time
 255 or the unit's own 10, toggled on and off seven times: it never lit, while
@@ -280,9 +290,6 @@ to half a second.
 
 ## Not done yet
 
-- Seeing error and listening on the unit. Listening is set by voice input
-  (`agentally/voice-N` sessions) and by `{ hold = …, listening = true }`
-  bindings; a voice failure shows error for 4 seconds.
 - Breathing speed per state (a per-LED field the firmware accepts; unused
   so far). Brightness per state is done (`brightness` in `[lights.<state>]`).
 - Default hook tables for agents other than Claude Code, Codex and pi
