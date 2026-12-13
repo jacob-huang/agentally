@@ -411,8 +411,31 @@ keys through the Mac mini's daemon (0.2.4), which took control again and
 ended the handback after 7 hours, 2.5 hours before the receiver went back
 to ser9max. Next hypothesis to test: a long handback on one host, not
 interrupted, then a KVM switch, with the Mac mini on agentally 0.3.x.
-Watched from 2026-12-13 by camera only, with nothing sent while the
-receiver is away.
+Watched from 2026-12-13 by camera only; ser9max sends nothing while the
+receiver is away, and the Mac mini's daemon polls as it always does.
+
+Standby and sleep in the 2026-12-13 case. The Mac mini's log has no state
+notice at all from the handback at 01:28:52 to the receiver leaving at
+10:14:34, although a handed-back agentallyd keeps reading the vendor
+channel and logs every `0x0b` and `0x0d` notice. A handed-back host is not
+silent: it still sends the presence query every 5 s and reads the battery
+and the lighting record every 60 s (about 6300 and 525 of each that
+night). The unit was also online the moment ser9max opened the receiver,
+with no key press, where a slept unit stays offline until one (round 2).
+So it did not deep-sleep. No host has ever logged a `0x0d` notice, so its
+absence said nothing about standby until this test:
+
+Standby test (2026-12-13, 10:50 to 11:00, on the cable, charging):
+agentallyd stopped, which hands back (host-online `00`, no heartbeat), and
+a passive capture for 9 minutes with the standby state queried at 0:20,
+6:30 and 8:00 (6 min 10 s with nothing sent between the first two, past
+the 300 s standby delay). Every reply was `81 01 0d 11`, as when driven;
+the unit sent nothing by itself, no notice and no battery broadcast; the
+knob stayed lit with the firmware's own solid effect (camera, about 600
+amber pixels each time). With round 1, this says the unit on the cable
+neither sleeps nor enters standby, so in the 2026-12-13 case the LEDs died
+without either. The reply in standby has never been seen, so the query
+alone does not prove it; the lit knob and the silence do.
 
 Firmware behaviour seen in round 2: when the link is lost the unit breathes the
 knob by itself and goes dark within about a minute, whatever the host had set.
@@ -482,7 +505,7 @@ on, so the receiver never lost power.
 | --- | --- | --- |
 | `0x10` | key event (section 7) | OTHERS |
 | `0x7B` | battery broadcast `0b 7b <mV u16le> <b4> <pct> <b6> 01`, sent with or without heartbeat at irregular intervals (1.7-10 s) | OURS: mV rose 4089 → 4165 while on USB charge. b4 was `08` then `18` on charge (halokey saw `00` on battery): bit 4 or bit 3 is a candidate charging flag (OPEN). b6 fell steadily `df → cb` over ~10 min (OPEN: counter or temperature?) |
-| `0x0D` | standby state, byte 2 | OTHERS (vibekey-elements) |
+| `0x0D` | standby state, byte 2 | OTHERS (vibekey-elements). Never seen by us: none on any host through 2026-12-13, and none in 9 minutes handed back on the cable (section 6, standby test) |
 | `0x0B` | active state, byte 2 bit 0 | OTHERS (vibekey-elements) |
 | `0xF0` | key unit power-on | OTHERS (vibekey-elements) |
 
