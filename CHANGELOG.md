@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.14
 
 - Tray icons bring an agent that is not in Orca to the front too: a left
   click on its icon, or its line in the menu, raises the window it runs in
