@@ -17,6 +17,25 @@ pub type Pattern = [u8; 4];
 /// (verified on our unit), so steady patterns use it.
 pub const WORK_TIME_STEADY: u8 = 255;
 
+/// The record's breathing level for a `speed` in `[lights.<state>]`. The
+/// level is the slowness: 0 breathes every 0.47 s, 1 0.67 s, 2 1.27 s
+/// (the keypad's own), 3 2.3 s, 4 3.3 s, 5 4.3 s; 6 does not breathe, and
+/// the firmware stores anything higher as 6 (camera, 2026-12-12). Speed 1
+/// to 6 is level 5 to 0.
+pub fn breathe_level(speed: u8) -> u8 {
+    agentally_api::SPEED_MAX - speed.clamp(agentally_api::SPEED_MIN, agentally_api::SPEED_MAX)
+}
+
+#[cfg(test)]
+mod speed_tests {
+    #[test]
+    fn speed_1_to_6_is_level_5_to_0() {
+        let l: Vec<u8> = (1..=6).map(super::breathe_level).collect();
+        assert_eq!(l, [5, 4, 3, 2, 1, 0]);
+        assert_eq!(super::breathe_level(4), 2, "the keypad's own");
+    }
+}
+
 /// The user's own LED settings, restored on exit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Original {

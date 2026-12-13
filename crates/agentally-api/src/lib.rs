@@ -181,6 +181,11 @@ pub enum DeviceChange {
 
 /// Limits of [`DeviceChange`] values.
 pub const BRIGHTNESS_MAX: u8 = 20;
+/// Breathing speed per state (`speed` in `[lights.<state>]`): 1 is the
+/// slowest (one breath in 4.3 s), 6 the fastest (0.5 s); the keypad's own
+/// is 4 (1.3 s). docs/LIGHTS.md has the measurements.
+pub const SPEED_MIN: u8 = 1;
+pub const SPEED_MAX: u8 = 6;
 pub const STANDBY_DELAY_RANGE: std::ops::RangeInclusive<u32> = 10..=3600;
 pub const SLEEP_DELAY_RANGE: std::ops::RangeInclusive<u32> = 60..=86_400;
 
@@ -265,6 +270,9 @@ pub struct DeviceSettings {
     pub solid_brightness: Option<[u8; 4]>,
     /// Breathing brightness of key 1, key 2, key 3 and the knob.
     pub breathing_brightness: Option<[u8; 4]>,
+    /// Breathing level of key 1, key 2, key 3 and the knob.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breathing_level: Option<[u8; 4]>,
 }
 
 impl DeviceSettings {

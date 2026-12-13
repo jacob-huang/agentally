@@ -123,6 +123,9 @@ press_right = "PageDown"
 # brightness = 0..20 (optional) for that state, e.g. 3 while working and 20
 # while waiting; without it the keypad's own (`agentally device set
 # brightness`).
+# speed = 1..6 (optional): how fast breathing LEDs breathe in that state,
+# from one breath in 4.3 s (1) to 0.5 s (6); without it the keypad's own (4,
+# 1.3 s).
 # With several sessions the most urgent state wins:
 # listening > waiting > error > working > done > idle.
 # See docs/LIGHTS.md.

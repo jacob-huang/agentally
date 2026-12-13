@@ -102,6 +102,7 @@ impl Job {
                 g.brightness = Some(l.brightness);
                 g.solid_brightness = Some(l.lights.map(|x| x.always_on_brightness));
                 g.breathing_brightness = Some(l.lights.map(|x| x.breathe_brightness));
+                g.breathing_level = Some(l.lights.map(|x| x.breathe_level));
             }
         }
     }

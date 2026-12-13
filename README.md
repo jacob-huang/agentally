@@ -72,7 +72,8 @@ Most urgent first:
 
 With several agents, the most urgent state shows. The top key's light stays
 off while agentally drives the keypad, so "all lights" means the middle key,
-the bottom key and the knob. Every pattern can be changed in the config;
+the bottom key and the knob. Every pattern, and its brightness and
+breathing speed, can be changed in the config;
 details in [docs/LIGHTS.md](docs/LIGHTS.md).
 
 ## Default controls

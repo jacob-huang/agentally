@@ -156,7 +156,7 @@ GET reply layout (OURS matches halokey's parser):
 | 7 | all-on brightness (0-20) | 7 |
 | 8+5i | light i work type: 0 off, 1 solid, 2 breathing | 2, 2, 2, 1 |
 | 9+5i | work time: Active-mode display time after a write; 255 = stays lit (OURS) | 10 |
-| 10+5i | breathing level | 2 |
+| 10+5i | breathing level: the period, higher is slower; 0 to 5 breathe in 0.47, 0.67, 1.27, 2.3, 3.3 and 4.3 s, 6 does not breathe, higher writes read back as 6 (OURS, 2026-12-12, camera; mask `10` writes it) | 2 |
 | 11+5i | breathing brightness | 7 |
 | 12+5i | solid brightness | 7 |
 

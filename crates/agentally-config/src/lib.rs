@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agentally_api::{AgentState, Button, Gesture, BRIGHTNESS_MAX};
+use agentally_api::{AgentState, Button, Gesture, BRIGHTNESS_MAX, SPEED_MAX, SPEED_MIN};
 use serde::Deserialize;
 use toml::{Table, Value};
 
@@ -138,6 +138,8 @@ pub struct StateLights {
     /// LED brightness 0–20 in this state; `None`: the keypad's own (`agentally
     /// device set brightness`).
     pub brightness: Option<u8>,
+    /// Breathing speed in this state; `None`: the keypad's own.
+    pub speed: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -390,6 +392,12 @@ impl Config {
         self.lights.values().any(|l| l.brightness.is_some())
     }
 
+    /// Whether any state sets its own breathing speed: then agentallyd
+    /// also writes the keypad's own speed back in states that do not.
+    pub fn speed_managed(&self) -> bool {
+        self.lights.values().any(|l| l.speed.is_some())
+    }
+
     /// Map an agent hook event. `detail` (e.g. a notification type) is tried
     /// as `"Event:detail"` first. Unknown agents and events are ignored.
     pub fn hook(&self, agent: &str, event: &str, detail: Option<&str>) -> HookOutcome {
@@ -548,6 +556,7 @@ struct RawLights {
     #[serde(default = "yes")]
     steady: bool,
     brightness: Option<u8>,
+    speed: Option<u8>,
 }
 
 fn yes() -> bool {
@@ -671,6 +680,14 @@ fn validate(t: Table) -> Result<Config, String> {
                         ))
                     }
                     b => b,
+                },
+                speed: match l.speed {
+                    Some(v) if !(SPEED_MIN..=SPEED_MAX).contains(&v) => {
+                        return Err(format!(
+                            "lights.{name}.speed = {v} ({SPEED_MIN} to {SPEED_MAX})"
+                        ))
+                    }
+                    v => v,
                 },
             },
         );
@@ -1057,6 +1074,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn state_speed_is_optional_and_checked() {
+        let c = Config::parse(Some("[lights.waiting]\nspeed = 6\n")).unwrap();
+        assert_eq!(c.lights(AgentState::Waiting).speed, Some(6));
+        assert_eq!(c.lights(AgentState::Working).speed, None);
+        assert!(c.speed_managed());
+        assert!(!Config::parse(None).unwrap().speed_managed());
+        for bad in ["0", "7"] {
+            let e = Config::parse(Some(&format!("[lights.idle]\nspeed = {bad}\n"))).unwrap_err();
+            assert!(
+                e.contains(&format!("lights.idle.speed = {bad} (1 to 6)")),
+                "{e}"
+            );
+        }
+    }
+
+    #[test]
     fn state_brightness_is_optional_and_checked() {
         let c = Config::parse(Some("[lights.working]\nbrightness = 3\n")).unwrap();
         assert_eq!(c.lights(AgentState::Working).brightness, Some(3));
@@ -1196,6 +1229,7 @@ mod tests {
                 pattern: [0, 2, 2, 2],
                 steady: true,
                 brightness: None,
+                speed: None,
             }
         );
         assert!(!c.brightness_managed());
@@ -1205,6 +1239,7 @@ mod tests {
                 pattern: [0, 0, 0, 1],
                 steady: false,
                 brightness: None,
+                speed: None,
             }
         );
         assert_eq!(

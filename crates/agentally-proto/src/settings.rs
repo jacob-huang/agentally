@@ -79,10 +79,15 @@ pub fn parse_lighting(frame: &[u8]) -> Result<Lighting, Error> {
     })
 }
 
+/// Highest breathing level written: the firmware stores anything higher as
+/// 6, which does not breathe (OURS, 2026-12-12; 0 to 5 breathe, faster at
+/// lower levels).
+pub const BREATHE_LEVEL_MAX: u8 = 6;
+
 /// Build the write commands that change `expected` into `desired` (each command changes one field but carries the whole record).
 ///
 /// \[CONFIRMED] Mask 1 mode, 2 always-on brightness, 4 effect, 0x20 breathing brightness, 0x40 solid brightness; offset 5 is the light number.
-/// \[INFERRED] Mask 0x08 work time (tested by vibed). Breathing parameters may not be changed.
+/// \[INFERRED] Mask 0x08 work time (tested by vibed). \[OURS] Mask 0x10 breathing level.
 /// One light write: the mask picks the field, `focus` picks the light, and the frame carries the whole desired record.
 pub fn lighting_write_frame(desired: &Lighting, mask: u8, focus: u8) -> Vec<u8> {
     let mut f = vec![
@@ -122,8 +127,12 @@ pub fn lighting_writes(desired: &Lighting, expected: &Lighting) -> Result<Vec<Ve
         .zip(expected.lights.iter())
         .enumerate()
     {
-        if old.breathe_level != new.breathe_level {
-            return Err(Error::InvalidFrame);
+        if new.breathe_level != old.breathe_level {
+            // [OURS] Mask 0x10 = breathing level; see BREATHE_LEVEL_MAX.
+            if new.breathe_level > BREATHE_LEVEL_MAX {
+                return Err(Error::InvalidFrame);
+            }
+            writes.push(frame(0x10, i as u8));
         }
         if new.work_time != old.work_time {
             // [INFERRED] Mask 0x08 = work time (field bit order 0x04 << 1); vibed found it writable on firmware 4.4.2.
@@ -317,7 +326,7 @@ mod tests {
         ack[3] = 0x14;
         assert!(matches_lighting_write_reply(&ack, &w[0]));
         bad = lighting.clone();
-        bad.lights[0].breathe_level = 9;
+        bad.lights[0].breathe_level = BREATHE_LEVEL_MAX + 1;
         assert_eq!(lighting_writes(&bad, &lighting), Err(Error::InvalidFrame));
         assert_eq!(parse_lighting(&frame[..27]), Err(Error::InvalidFrame));
     }

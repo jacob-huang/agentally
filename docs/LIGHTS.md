@@ -39,6 +39,27 @@ vibekey 0.2.x leaves the per-LED values as it finds them, so after the
 receiver moves to one the LEDs keep the last state's brightness until
 agentally drives them again.
 
+Breathing speed is the keypad's own (one breath in 1.3 s) unless a state
+sets its own with `speed = 1..6` in `[lights.<state>]`. The record's
+per-LED breathing level sets it; a higher level is slower. Measured
+2026-12-12 with the camera on the breathing knob (brightness of the ring at
+30 frames a second, the period from its autocorrelation):
+
+| Level | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| One breath | 0.47 s | 0.67 s | 1.27 s | 2.3 s | 3.3 s | 4.3 s | does not breathe |
+| `speed` | 6 | 5 | 4 (keypad's own) | 3 | 2 | 1 | not offered |
+
+Level 6 left the knob lit without change for 20 seconds, and the firmware
+stores any higher value as 6 (8, 12 and 20 read back as 6). A state's
+speed goes to keys 2, 3 and the knob; key 1's level is never written, so it
+keeps the keypad's own (key 1 does not show in Active mode), and agentally
+copies it back to the others when no state sets a speed or when it stops.
+Tested: speed 6, 1 and back, removing `speed` from the config, and
+stopping the daemon at speed 6, which left the knob breathing at 1.27 s
+again. As with brightness, a computer with agentally 0.3.9 or older leaves
+the levels as it finds them.
+
 ## States
 
 With several agent sessions, the lights show the most urgent one (priority 1
@@ -290,7 +311,5 @@ to half a second.
 
 ## Not done yet
 
-- Breathing speed per state (a per-LED field the firmware accepts; unused
-  so far). Brightness per state is done (`brightness` in `[lights.<state>]`).
 - Default hook tables for agents other than Claude Code, Codex and pi
   (add your own `[hooks.<agent>]`, see CONFIG.md).

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.3.10
+
+- Breathing speed per state: `speed = 1..6` in `[lights.<state>]`, from
+  one breath in 4.3 s (1) to 0.5 s (6); the keypad's own is 4 (1.3 s). For
+  example a slow knob while working and a quick pulse while an agent waits.
+  States without one use the keypad's own speed, which agentallyd puts
+  back when it stops or when `speed` leaves the config. Measured with the
+  camera: the record's per-LED "breathing level" is the period
+  ([LIGHTS.md](docs/LIGHTS.md)).
+- `agentally device --json` reports each LED's breathing level.
+
 ## 0.3.9
 
 - "Vibe Key", Ulanzi's trademark, is gone from our own names and messages:

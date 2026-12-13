@@ -196,7 +196,21 @@ e.g. a dim knob while working and full brightness while an agent waits:
 
 States without one use the keypad's own brightness (`agentally device set
 brightness`), which agentallyd also puts back when it stops. With no
-`brightness` anywhere it leaves brightness alone. Patterns, priorities and firmware behaviour are in
+`brightness` anywhere it leaves brightness alone.
+
+Optional `speed` = 1 (slowest) to 6 (fastest) sets how fast breathing LEDs
+breathe in that state, e.g. a slow knob while working and a quick pulse
+while an agent waits:
+
+    [lights.working]
+    speed = 2
+    [lights.waiting]
+    speed = 6
+
+One breath takes 4.3 s at speed 1, 3.3 s at 2, 2.3 s at 3, 1.3 s at 4 (the
+keypad's own), 0.7 s at 5 and 0.5 s at 6. States without one use the
+keypad's own speed, which agentallyd also puts back when it stops; with no
+`speed` anywhere it leaves speed alone. Patterns, priorities and firmware behaviour are in
 [LIGHTS.md](LIGHTS.md). `device.drive_lights = false` stops agentallyd from
 touching the LEDs and puts your own settings back.
 
@@ -335,4 +349,3 @@ A profile changes some bindings while a given application has the focus:
 - App-switch macro steps that wait until the app is in front, and
   olanzi's QMK-style macro text form.
 - Repeat counts (olanzi's "burst" output).
-- LED brightness and breathing speed per state.

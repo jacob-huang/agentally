@@ -102,6 +102,15 @@ pub struct Engine {
     /// Brightness is no longer managed: write the keypad's own once more,
     /// then stop.
     unmanage_pending: bool,
+    /// Breathing level of the desired state, if it sets a speed.
+    level: Option<u8>,
+    /// Some state sets a speed: write the keypad's own level (key 1's,
+    /// which never shows in Active mode and is never written) to keys 2,
+    /// 3 and the knob in the others.
+    manage_level: bool,
+    /// Speed is no longer managed: write the keypad's own level once more,
+    /// then stop.
+    unmanage_level_pending: bool,
     agent_active: bool,
     stopped: bool,
     next_light_write: Instant,
@@ -164,6 +173,9 @@ impl Engine {
             brightness: None,
             manage_brightness: false,
             unmanage_pending: false,
+            level: None,
+            manage_level: false,
+            unmanage_level_pending: false,
             agent_active: false,
             stopped: false,
             next_light_write: now,
@@ -232,11 +244,37 @@ impl Engine {
         }
     }
 
+    /// Breathing speed of the desired state (`None`: the keypad's own), and
+    /// whether speed is managed at all (some state sets one).
+    pub fn set_speed(&mut self, speed: Option<u8>, managed: bool) {
+        self.level = speed.map(crate::lights::breathe_level);
+        if managed {
+            self.manage_level = true;
+            self.unmanage_level_pending = false;
+        } else if self.manage_level {
+            self.unmanage_level_pending = true;
+        }
+    }
+
     /// Stop driving the LEDs: go back to the user's original effects.
     pub fn clear_pattern(&mut self) {
         self.desired = None;
         self.steady = false;
         self.brightness = None;
+        self.level = None;
+    }
+
+    /// Breathing level to write to keys 2, 3 and the knob: the state's own
+    /// while a pattern is shown, else the keypad's own, kept in key 1's
+    /// record (key 1 does not show in Active mode, and agentally never
+    /// writes its level), so any computer can put it back. `None`: leave
+    /// them alone.
+    fn led_level(&self, cur: &Lighting) -> Option<u8> {
+        self.manage_level.then(|| {
+            self.desired
+                .and(self.level)
+                .unwrap_or(cur.lights[0].breathe_level)
+        })
     }
 
     /// Per-LED brightness to write: the state's own while a pattern is
@@ -340,6 +378,10 @@ impl Engine {
                 if self.manage_brightness {
                     l.always_on_brightness = cur.brightness.min(agentally_api::BRIGHTNESS_MAX);
                     l.breathe_brightness = l.always_on_brightness;
+                }
+                // And its own breathing level, kept in key 1's.
+                if self.manage_level {
+                    l.breathe_level = cur.lights[0].breathe_level;
                 }
             }
             if want != cur {
@@ -808,6 +850,15 @@ impl Engine {
             // This write puts the keypad's own brightness back.
             self.manage_brightness = false;
         }
+        if let Some(v) = self.led_level(&cur) {
+            for l in &mut next.lights[1..] {
+                l.breathe_level = v;
+            }
+        }
+        if std::mem::take(&mut self.unmanage_level_pending) {
+            // This write puts the keypad's own level back.
+            self.manage_level = false;
+        }
         let relight = std::mem::take(&mut self.relight) && self.desired.is_some();
         if next == cur && !relight {
             return vec![];
@@ -823,7 +874,8 @@ impl Engine {
                 // written again, after the work time, or it stays dark.
                 for (i, (n, c)) in next.lights.iter().zip(cur.lights.iter()).enumerate() {
                     let dimmed = n.always_on_brightness != c.always_on_brightness
-                        || n.breathe_brightness != c.breathe_brightness;
+                        || n.breathe_brightness != c.breathe_brightness
+                        || n.breathe_level != c.breathe_level;
                     if n.kind != OFF
                         && n.kind == c.kind
                         && (relight || n.work_time != c.work_time || dimmed)
@@ -1296,6 +1348,64 @@ mod tests {
         assert!(l.lights.iter().all(|x| x.always_on_brightness == own));
         // From now on left alone.
         assert!(!e.manage_brightness);
+    }
+
+    #[test]
+    fn state_speed_goes_to_keys_2_3_and_knob_and_key_1_keeps_the_keypads_own() {
+        let (mut e, t0, _) = online_with_lighting(&LIGHTING);
+        let levels = |e: &Engine| e.lighting.clone().unwrap().lights.map(|x| x.breathe_level);
+        let own = levels(&e)[0];
+        let before = levels(&e);
+        // Not managed: levels are left alone.
+        e.set_pattern([0, 2, 2, 2]);
+        e.set_speed(None, false);
+        e.tick(t0 + Duration::from_millis(1));
+        assert_eq!(levels(&e), before);
+        // Fastest: level 0; key 1 keeps the keypad's own.
+        e.set_pattern([0, 0, 0, 2]);
+        e.set_speed(Some(6), true);
+        let w = sends(&e.tick(t0 + Duration::from_secs(1)));
+        assert_eq!(levels(&e), [own, 0, 0, 0]);
+        assert!(w
+            .iter()
+            .any(|f| f.len() > 5 && f[..6] == [0x01, 0x0B, 0x88, 0x04, 0x10, 3]));
+        assert!(!w
+            .iter()
+            .any(|f| f.len() > 5 && f[..6] == [0x01, 0x0B, 0x88, 0x04, 0x10, 0]));
+        // The breathing knob gets its effect written again after the change.
+        assert!(w
+            .iter()
+            .any(|f| f.len() > 5 && f[..6] == [0x01, 0x0B, 0x88, 0x04, 0x04, 3]));
+        // A state without its own speed: the keypad's own.
+        e.set_pattern([0, 2, 2, 2]);
+        e.set_speed(None, true);
+        e.tick(t0 + Duration::from_secs(2));
+        assert_eq!(levels(&e), [own; 4]);
+        // Slowest, then shutdown puts the keypad's own back.
+        e.set_speed(Some(1), true);
+        e.tick(t0 + Duration::from_secs(3));
+        assert_eq!(levels(&e), [own, 5, 5, 5]);
+        let r: Vec<_> = sends(&e.on_shutdown())
+            .into_iter()
+            .filter(|f| f[..5] == [0x01, 0x0B, 0x88, 0x04, 0x10])
+            .collect();
+        assert_eq!(r.len(), 3, "keys 2, 3 and the knob");
+        assert!(r.iter().all(|f| (f[15], f[20], f[25]) == (own, own, own)));
+    }
+
+    #[test]
+    fn dropping_speed_from_the_config_restores_once() {
+        let (mut e, t0, _) = online_with_lighting(&LIGHTING);
+        let own = e.lighting.clone().unwrap().lights[0].breathe_level;
+        e.set_pattern([0, 0, 0, 2]);
+        e.set_speed(Some(3), true);
+        e.tick(t0 + Duration::from_millis(1));
+        assert_eq!(e.lighting.clone().unwrap().lights[3].breathe_level, 3);
+        e.set_speed(None, false);
+        e.tick(t0 + Duration::from_secs(1));
+        let l = e.lighting.clone().unwrap();
+        assert!(l.lights.iter().all(|x| x.breathe_level == own));
+        assert!(!e.manage_level);
     }
 
     #[test]

@@ -694,6 +694,7 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
                 engine.set_pattern(lights.pattern);
                 engine.set_steady(lights.steady);
                 engine.set_brightness(lights.brightness, cfg.brightness_managed());
+                engine.set_speed(lights.speed, cfg.speed_managed());
             } else {
                 engine.clear_pattern();
             }
