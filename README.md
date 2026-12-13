@@ -17,12 +17,10 @@ an M1 Mac mini with macOS 27). An unofficial project, not affiliated with
 Ulanzi; see [Licence and notices](#licence-and-notices). Called vibekey
 before 0.3.0; updating moves everything to the new name.
 
-![The GNOME top bar with four agents: Claude Code waiting (amber circle 1),
-Codex working (blue square 2), Claude Code done (green circle 3) and pi
-working (blue triangle 4); the open menu lists them with their folders and
-the keypad's battery](docs/topbar.png)
-![The macOS menu bar with the same four agents; the open menu lists them with
-their folders, the keypad's battery and the legend](docs/menubar.png)
+<p>
+<img src="docs/topbar.png" width="330" alt="The GNOME top bar with four agents: Claude Code waiting (amber circle 1), Codex working (blue square 2), Claude Code done (green circle 3) and pi working (blue triangle 4); the open menu lists them with their folders and the keypad's battery">
+<img src="docs/menubar.png" width="369" alt="The macOS menu bar with the same four agents; the open menu lists them with their folders, the keypad's battery and the legend">
+</p>
 
 The GNOME top bar (left) and the macOS menu bar (right), with made-up agents.
 
