@@ -272,10 +272,14 @@ pub fn summary(config: &Config, defaults: &Config) -> String {
     let v = &config.voice;
     let d = &defaults.voice;
     let stt = match &v.stt {
-        Stt::Http { url, model, .. } if url.contains("127.0.0.1:8178") => format!(
-            "speech-to-text on this computer (whisper.cpp{})",
-            local_model().map_or(String::new(), |m| format!(", model {m}"))
-        ),
+        // `agentally setup` records the model whenever it installs the
+        // local server, so no model means no server.
+        Stt::Http { url, .. } if url.contains("127.0.0.1:8178") => match local_model() {
+            Some(m) => format!("speech-to-text on this computer (whisper.cpp, model {m})"),
+            None => "speech-to-text on this computer, not set up \
+                     (`agentally setup` installs it)"
+                .to_owned(),
+        },
         Stt::Http { url, model, .. } => format!("speech-to-text service {url} (model {model})"),
         Stt::Command(c) => format!("speech-to-text command `{}`", cut(c, 40)),
     };
