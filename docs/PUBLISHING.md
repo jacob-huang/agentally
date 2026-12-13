@@ -25,7 +25,7 @@ Nothing here is legal advice.
 | Personal email, home paths, private addresses, tokens, keys | None in the tree or anywhere in the history (searched 2026-12-12) |
 | GitHub Actions secrets | None used |
 | Vendor code, binaries, Studio logs | None committed (`refs/`, `build/` ignored) |
-| Screenshots | `docs/screenshots/linux-gnome.png` and `docs/screenshots/macos.png`, example sessions only |
+| Screenshots | `docs/screenshots/`, named `[operating-system]-[desktop].png`; example sessions only (`--demo`); the Mac one has other apps' icons blacked out, the tray one its clock painted over |
 | Install without `gh` | Done: the one-liner uses curl |
 
 ## Switching

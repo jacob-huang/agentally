@@ -1,10 +1,24 @@
 # Changes
 
-## Unreleased
+## 0.3.12
 
+- Tray icons on Linux desktops other than GNOME (KDE Plasma, Cinnamon,
+  XFCE, and others with StatusNotifierItem trays): the new `agentally-tray`
+  shows one icon per agent, up to six, then "+N", with the same marks,
+  menu and legend as the GNOME top bar and the macOS menu bar. A left click
+  brings an agent in Orca to the front; a right click opens the menu. It
+  starts at login from `/etc/xdg/autostart` (not on GNOME, which has the
+  extension); `agentally setup` starts it right away and `agentally check`
+  reports it. Tested on KDE Plasma 6, Cinnamon and XFCE in virtual
+  machines.
+- The package and the Mac app ship the licences of the Rust crates compiled
+  in (`/usr/share/doc/agentally/RUST-DEPENDENCIES`,
+  `Agentally.app/Contents/Resources/RUST-DEPENDENCIES.txt`).
 - macOS 27: the menu bar's menu shows each agent's mark in front of its
   entry again. macOS 27 hides menu item images unless the item asks for
   them.
+- The README shows the KDE Plasma tray under the GNOME and macOS
+  screenshots, which moved to `docs/screenshots/`.
 
 ## 0.3.11
 

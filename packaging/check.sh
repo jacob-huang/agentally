@@ -59,6 +59,15 @@ if [ "$mac" = 0 ] && [ -x /usr/bin/gnome-extensions ] && [ "${XDG_CURRENT_DESKTO
     esac
 fi
 
+if [ "$mac" = 0 ] && command -v agentally-tray >/dev/null && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] \
+    && [ "${XDG_CURRENT_DESKTOP#*GNOME}" = "${XDG_CURRENT_DESKTOP:-}" ]; then
+    if pgrep -u "$(id -u)" -x agentally-tray >/dev/null; then
+        pass "tray icons running"
+    else
+        note "tray icons not running (hidden until the next login, or start agentally-tray)"
+    fi
+fi
+
 # Give a fresh daemon time to connect, read the key table and poll Orca.
 for _ in 1 2 3 4 5 6 7 8 9 10; do
     "$agentally" status 2>/dev/null | grep -q "key unit *online" && break

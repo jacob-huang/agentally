@@ -22,6 +22,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp target/release/agentallyd target/release/agentally target/release/agentally-menubar "$app/Contents/MacOS/"
 cp "$whisper/whisper-server" "$app/Contents/Helpers/"
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+# Licences of the Rust crates compiled in.
+python3 packaging/rust-licenses.py "$app/Contents/Resources/RUST-DEPENDENCIES.txt" \
+    "$(rustc -vV | sed -n 's/^host: //p')" agentallyd agentally agentally-menubar
 cp LICENSE THIRD_PARTY_NOTICES.md "$whisper/LICENSE.whisper.cpp" packaging/setup.sh packaging/check.sh packaging/uninstall.sh \
     packaging/macos/install-app.sh packaging/macos/agent.plist packaging/macos/menubar.plist packaging/macos/whisper.plist "$app/Contents/Resources/"
 echo "$PWD/$app"

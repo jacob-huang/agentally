@@ -108,6 +108,8 @@ else
     rm -rf "$units/agentally-whisper.service.d" "$units/vibekey-whisper.service.d"
     rm -f "$units/default.target.wants/vibekeyd.service" "$units/default.target.wants/vibekey-whisper.service"
     systemctl --user daemon-reload 2>/dev/null || true
+    # The tray icons (other desktops) end with the package's autostart entry.
+    pkill -u "$(id -u)" -x agentally-tray 2>/dev/null && echo "stopped the tray icons" || true
     echo "stopped and disabled"
 fi
 

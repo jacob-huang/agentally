@@ -86,6 +86,9 @@ pub struct Snapshot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
+    /// One mark per agent (up to [`MAX_MARKS`]); otherwise a single overall
+    /// mark (no agents, no receiver, no daemon).
+    pub per_agent: bool,
     pub marks: Vec<Mark>,
     /// Sessions beyond [`MAX_MARKS`].
     pub more: usize,
@@ -195,6 +198,7 @@ pub fn view(snap: &Snapshot) -> View {
         _ => "idle",
     });
     View {
+        per_agent: !shown.is_empty(),
         more: shown.len().saturating_sub(MAX_MARKS),
         marks,
         header: header(snap),
@@ -313,6 +317,7 @@ mod tests {
                 (Shape::Diamond, ""),
             ]
         );
+        assert!(v.per_agent);
         assert_eq!(v.marks[0].color, color("waiting"));
         assert_eq!(v.items[0].title, "claude   proj1   waiting for you");
         assert_eq!(v.summary.as_deref(), Some("Agents: listening"));
@@ -334,6 +339,7 @@ mod tests {
     fn one_overall_mark_without_sessions_receiver_or_daemon() {
         let none = view(&online(vec![]));
         assert_eq!(none.marks.len(), 1);
+        assert!(!none.per_agent);
         assert_eq!(none.marks[0].shape, Shape::Circle);
         assert_eq!(none.summary.as_deref(), Some("No agent sessions"));
         assert!(!none.legend);
@@ -344,6 +350,7 @@ mod tests {
         assert_eq!(v.marks[0].shape, Shape::Ring);
         assert_eq!(v.header, "Keypad: receiver not connected");
         assert_eq!(v.items.len(), 1, "the menu still lists the agents");
+        assert!(!v.per_agent);
 
         let off = view(&Snapshot::default());
         assert_eq!(off.marks[0].shape, Shape::Ring);

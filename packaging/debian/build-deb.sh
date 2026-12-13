@@ -11,18 +11,23 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 arch=$(dpkg --print-architecture)
 whisper=$(packaging/build-whisper.sh)
 cargo build --release --locked -p agentallyd -p agentally
+# Separately: --bin would apply to every package named with it.
+cargo build --release --locked -p agentally-menubar --bin agentally-tray
 
 out=target/debian
 root=$out/agentally_${version}_${arch}
 rm -rf "$root"
 install -d "$root/DEBIAN" "$root/usr/bin" "$root/usr/lib/udev/rules.d" "$root/usr/lib/systemd/user" \
     "$root/usr/lib/agentally/whisper" "$root/usr/share/agentally" "$root/usr/share/doc/agentally" \
-    "$root/usr/share/gnome-shell/extensions/agentally@agentally"
+    "$root/usr/share/gnome-shell/extensions/agentally@agentally" "$root/etc/xdg/autostart"
 
-install -m 0755 -s target/release/agentallyd target/release/agentally "$root/usr/bin/"
+install -m 0755 -s target/release/agentallyd target/release/agentally target/release/agentally-tray "$root/usr/bin/"
 # The command's name before 0.3.0: hooks and scripts written then call it.
 ln -s agentally "$root/usr/bin/vibekey"
 install -m 0644 packaging/linux/70-agentally.rules "$root/usr/lib/udev/rules.d/"
+# Tray icons on desktops other than GNOME, started at login.
+install -m 0644 packaging/linux/agentally-tray.desktop "$root/etc/xdg/autostart/"
+echo /etc/xdg/autostart/agentally-tray.desktop > "$root/DEBIAN/conffiles"
 install -m 0644 packaging/linux/agentallyd.service packaging/linux/agentally-whisper.service "$root/usr/lib/systemd/user/"
 install -m 0755 "$whisper/whisper-server" "$root/usr/lib/agentally/whisper/"
 install -m 0644 "$whisper"/*.so* "$root/usr/lib/agentally/whisper/"
@@ -30,6 +35,10 @@ install -m 0644 packaging/gnome-shell/agentally@agentally/*.json packaging/gnome
     "$root/usr/share/gnome-shell/extensions/agentally@agentally/"
 install -m 0755 packaging/setup.sh packaging/check.sh packaging/uninstall.sh "$root/usr/share/agentally/"
 install -m 0644 README.md docs/CONFIG.md docs/LIGHTS.md docs/VOICE.md docs/PROTOCOL.md "$root/usr/share/doc/agentally/"
+# Licences of the Rust crates compiled in.
+python3 packaging/rust-licenses.py "$root/usr/share/doc/agentally/RUST-DEPENDENCIES" \
+    "$(rustc -vV | sed -n 's/^host: //p')" agentallyd agentally agentally-menubar
+chmod 0644 "$root/usr/share/doc/agentally/RUST-DEPENDENCIES"
 {
     echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
     echo "Upstream-Name: agentally"
@@ -44,6 +53,12 @@ install -m 0644 README.md docs/CONFIG.md docs/LIGHTS.md docs/VOICE.md docs/PROTO
     echo "License: MIT"
     echo
     sed 's/^/ /; s/^ $/ ./' THIRD_PARTY_NOTICES.md
+    echo
+    echo "Files: usr/bin/*"
+    echo "Comment: the programs also contain Rust crates under their own licences"
+    echo " (MIT, Apache-2.0, BSD and others); /usr/share/doc/agentally/RUST-DEPENDENCIES"
+    echo " has each crate and its licence text."
+    echo "License: MIT"
     echo
     echo "Files: usr/lib/agentally/whisper/*"
     echo "Comment: whisper.cpp (https://github.com/ggml-org/whisper.cpp)"
@@ -74,7 +89,8 @@ Priority: optional
 Homepage: https://github.com/jacob-huang/agentally
 Description: your AI coding agents on a keypad
  Agentally shows the state of AI coding agents (Claude Code, Codex, pi,
- Orca) on the LEDs of a Ulanzi AU05 keypad and in the GNOME top bar, lets
+ Orca) on the LEDs of a Ulanzi AU05 keypad, in the GNOME top bar and in
+ the tray of other desktops (KDE Plasma, Cinnamon, XFCE), lets
  the knob pick the agent that needs you, and dictates to it through a
  local whisper.cpp server. A user daemon owns the USB receiver; taps,
  double taps, holds and knob turns run shortcuts, commands and macros,

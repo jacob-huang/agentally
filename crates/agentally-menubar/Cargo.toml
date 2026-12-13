@@ -1,6 +1,6 @@
 [package]
 name = "agentally-menubar"
-description = "macOS menu bar indicator for agentallyd: a mark per agent."
+description = "Desktop indicators for agentallyd: the macOS menu bar and Linux tray icons, a mark per agent."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,11 @@ license.workspace = true
 [dependencies]
 agentally-api.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ab_glyph = "0.2.33"
+ksni = { version = "0.3.9", default-features = false, features = ["blocking", "async-io"] }
+tiny-skia = "0.12"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

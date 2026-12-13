@@ -4,21 +4,22 @@
 //! with the keypad's battery and every agent; clicking an agent in Orca
 //! brings its terminal to the front. It only reads agentallyd's socket.
 
-// The view and the client are tested everywhere but used only on macOS.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#![cfg_attr(not(target_os = "macos"), allow(unused_imports))]
 
-mod client;
-mod front;
+// The shared parts, as `crate::client` and so on for `mac`.
+#[allow(unused_imports)]
+pub(crate) use agentally_menubar::{client, front, view};
 #[cfg(target_os = "macos")]
 mod mac;
-mod view;
 
 fn main() {
     #[cfg(target_os = "macos")]
     std::process::exit(mac::main());
     #[cfg(not(target_os = "macos"))]
     {
-        eprintln!("agentally-menubar is for macOS; on GNOME the top-bar extension shows the same");
+        eprintln!(
+            "agentally-menubar is for macOS; on Linux, agentally-tray (or GNOME's top-bar extension) shows the same"
+        );
         std::process::exit(2);
     }
 }

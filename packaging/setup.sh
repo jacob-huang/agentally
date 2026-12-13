@@ -131,6 +131,19 @@ if [ "$mac" = 0 ] && [ "$gnome" = 1 ] && command -v gnome-shell >/dev/null; then
     fi
 fi
 
+# Tray icons on other desktops start at login (/etc/xdg/autostart); start
+# them now too. GNOME has the extension instead.
+if [ "$mac" = 0 ] && command -v agentally-tray >/dev/null && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] \
+    && [ "${XDG_CURRENT_DESKTOP#*GNOME}" = "${XDG_CURRENT_DESKTOP:-}" ]; then
+    step "tray icons"
+    if pgrep -u "$(id -u)" -x agentally-tray >/dev/null; then
+        echo "running"
+    else
+        (setsid agentally-tray >/dev/null 2>&1 &)
+        echo "started"
+    fi
+fi
+
 if [ "$voice" = 1 ]; then
     model=${model:-small.en}
     step "speech-to-text ($model)"

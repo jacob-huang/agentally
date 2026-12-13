@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Agentally tray icons
+Comment=Your AI coding agents in the tray: one icon per agent
+Exec=agentally-tray
+Icon=input-keyboard
+Terminal=false
+NoDisplay=true
+# GNOME shows the same through the agentally extension in the top bar.
+NotShowIn=GNOME;
+X-KDE-autostart-phase=2

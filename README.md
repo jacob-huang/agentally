@@ -2,8 +2,8 @@
 
 Agentally keeps an eye on your AI coding agents (Claude Code, Codex, pi and
 anything running in Orca) and puts their state where you can see and act on
-it: on the LEDs of a small keypad and in the top bar (GNOME) or menu bar
-(macOS). The knob takes
+it: on the LEDs of a small keypad and in the top bar (GNOME), the tray
+(KDE Plasma, Cinnamon, XFCE) or the menu bar (macOS). The knob takes
 you to the agent that needs you, a key dictates to it, another submits.
 
 It drives the [Ulanzi AU05](https://www.ulanzi.com/products/au05-vibe-key-ai-voice-input-keypad-i018)
@@ -19,10 +19,15 @@ before 0.3.0; updating moves everything to the new name.
 
 <p>
 <img src="docs/screenshots/linux-gnome.png" width="330" alt="The GNOME top bar with four agents: Claude Code waiting (amber circle 1), Codex working (blue square 2), Claude Code done (green circle 3) and pi working (blue triangle 4); the open menu lists them with their folders and the keypad's battery">
-<img src="docs/screenshots/macos.png" width="373" alt="The macOS menu bar with the same four agents; the open menu lists them, each with its mark, with their folders, the keypad's battery and the legend">
+<img src="docs/screenshots/macos-aqua.png" width="373" alt="The macOS menu bar with the same four agents; the open menu lists them, each with its mark, with their folders, the keypad's battery and the legend">
 </p>
 
-The GNOME top bar (left) and the macOS menu bar (right), with made-up agents.
+<p>
+<img src="docs/screenshots/linux-kde.png" width="362" alt="The KDE Plasma tray with the same four agents, one icon each; the menu, opened from an icon, lists them with their folders, the keypad's battery and the legend">
+</p>
+
+The GNOME top bar and the macOS menu bar (top), and the KDE Plasma tray
+(bottom), with made-up agents.
 
 ## What it does
 
@@ -42,7 +47,8 @@ The GNOME top bar (left) and the macOS menu bar (right), with made-up agents.
   the focus, e.g. the knob switches browser tabs in Firefox and scrolls
   elsewhere. macOS needs nothing extra; on GNOME a small Shell extension
   reports the focused app.
-- **Agents in the top bar (GNOME) and menu bar (macOS).** One mark per
+- **Agents in the top bar (GNOME), the tray (other Linux desktops) and the
+  menu bar (macOS).** One mark per
   agent, in fixed order by its ID: the shape says which agent (circle Claude Code, square Codex,
   triangle pi, diamond other), the colour its state (amber waiting, red
   error, blue working, green done, grey idle), and the ID (1–9, then A–Z,
@@ -51,6 +57,11 @@ The GNOME top bar (left) and the macOS menu bar (right), with made-up agents.
   terminal, or else the window it runs in (on macOS, in Terminal and
   iTerm2, also its tab; macOS asks once to let Agentally control them).
   On macOS, "Hide until next login" in the menu removes it for now.
+  Trays fit one square icon per program, so on KDE Plasma, Cinnamon, XFCE
+  and other desktops with tray icons each agent gets its own icon (up to
+  six, then "+N"); a left click brings an agent in Orca to the front, a
+  right click opens the menu (on Xubuntu, whose tray is set to open menus
+  first, a left click opens it).
 - **Moves between computers.** Put the receiver on a KVM switch and run
   agentally on each machine: the one that gets it takes over by itself.
 - **Keypad settings.** Noise reduction, standby and sleep delays, lights
@@ -195,11 +206,12 @@ the keys back to the firmware (after 5 idle minutes).
 | `crates/agentally-config` | Config file: built-in defaults (`default.toml`), parsing and validation |
 | `crates/agentallyd` | Daemon: owns the receiver, vendor mode, idle handoff, gestures, key actions, voice input, agent sessions, LEDs, socket server |
 | `crates/agentally` | CLI client: `status`, `monitor`, `sessions`, `keys`, `voice`, `hooks`, `config` and more (`agentally --help`) |
-| `crates/agentally-menubar` | macOS menu bar indicator (AppKit); `packaging/gnome-shell` is the GNOME one |
+| `crates/agentally-menubar` | Desktop indicators: the macOS menu bar (`agentally-menubar`, AppKit) and the Linux tray icons (`agentally-tray`, StatusNotifierItem); `packaging/gnome-shell` is the GNOME one |
 | `tools/` | Python capture and test tools used for protocol discovery |
 | `fixtures/` | Decrypted captures from our unit, replayed by the tests |
 | `install.sh` | The one-line installer |
 | `packaging/` | `.deb` and `Agentally.app` builds, the speech-to-text server build, services, `agentally setup` and `agentally check` |
+| `tools/vm/` | Virtual machines (KDE Plasma, Cinnamon, XFCE) for testing the tray icons |
 
 ## Socket protocol
 
