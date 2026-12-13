@@ -1,6 +1,6 @@
 [package]
 name = "agentally-hid"
-description = "hidapi transport for the Ulanzi Vibe Key (AU05) vendor channel."
+description = "hidapi transport for the Ulanzi AU05 keypad's vendor channel."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "agentally-proto"
-description = "Ulanzi Vibe Key (AU05) vendor protocol: TEA, frames, key table, status and events. Pure logic, no I/O."
+description = "Ulanzi AU05 keypad vendor protocol: TEA, frames, key table, status and events. Pure logic, no I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

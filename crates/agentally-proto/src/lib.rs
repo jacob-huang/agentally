@@ -1,4 +1,4 @@
-//! Pure-logic implementation of the AU05 (Ulanzi Vibe Key) vendor-channel protocol.
+//! Pure-logic implementation of the Ulanzi AU05 keypad's vendor-channel protocol.
 //!
 //! This crate does no I/O and has no platform code; it only encodes requests into 64-byte
 //! wire reports, decodes device replies into plaintext, and interprets the frame types confirmed on hardware.

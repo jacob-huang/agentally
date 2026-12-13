@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 const PROCESS: &[u8] = b"UlanziDeck";
 pub const CONFLICT: &str = "Ulanzi Studio is running; quit it so agentally can use the receiver";
 const MESSAGE: &str =
-    "Ulanzi Studio is running, and only one program can use the Vibe Key at a time.\n\n\
+    "Ulanzi Studio is running, and only one program can use the keypad at a time.\n\n\
     Please quit Ulanzi Studio. agentally starts by itself as soon as it has closed.";
 
 /// Whether Ulanzi Studio is running.

@@ -8,6 +8,12 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
 whisper=$(packaging/build-whisper.sh)
 export MACOSX_DEPLOYMENT_TARGET=13.3
+# The linker in the Command Line Tools for macOS 27 (ld-27106) writes
+# libraries with chained fixups, the default from macOS 12 on, that dyld
+# refuses to load ("mis-aligned LINKEDIT string pool"); Rust's compile-time
+# plugins are such libraries, so the build stops. Older linkers take the
+# option too.
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-no_fixup_chains"
 cargo build --release --locked -p agentallyd -p agentally -p agentally-menubar
 
 app=target/macos/Agentally.app

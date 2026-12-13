@@ -1,5 +1,18 @@
 # Changes
 
+## 0.3.9
+
+- "Vibe Key", Ulanzi's trademark, is gone from our own names and messages:
+  the service is "Agentally daemon for the Ulanzi AU05 keypad", and the
+  receiver error, the Ulanzi Studio warning and the crate descriptions say
+  "AU05" or "the keypad". The dictation prompt keeps the word so it is
+  spelled right when you say it.
+- Building from source on macOS 27 works again (`install.sh --build`,
+  `packaging/macos/build-app.sh`). Its linker (ld-27106) writes libraries
+  with chained fixups that dyld refuses to load, which stopped the build at
+  Rust's compile-time plugins; the build now links without them. Release
+  builds still run on macOS 13.3 and later.
+
 ## 0.3.8
 
 - Clicking any agent in the top-bar or menu-bar menu brings it to the

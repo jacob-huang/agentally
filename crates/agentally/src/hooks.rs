@@ -268,7 +268,7 @@ pub fn pi_extension(exe: &Path) -> String {
     let exe = serde_json::to_string(&exe.display().to_string()).unwrap_or_default();
     format!(
         r#"{PI_MARKER}; `agentally hooks uninstall pi` removes it.
-// Reports this pi session's state to agentallyd for the Vibe Key keypad's LEDs.
+// Reports this pi session's state to agentallyd for the AU05 keypad's LEDs.
 // Rewritten by every install: edit the daemon's [hooks.pi] table instead.
 import {{ spawn }} from "node:child_process";
 

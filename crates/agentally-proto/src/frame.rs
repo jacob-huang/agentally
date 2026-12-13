@@ -47,7 +47,7 @@ pub fn decode_report(bytes: &[u8]) -> Result<Plaintext, Error> {
     Ok(plaintext)
 }
 
-/// Frame command number: `frame[0] & 0x1F`. `0x06` is handled by the receiver, `0x01` by the Vibe Key unit itself.
+/// Frame command number: `frame[0] & 0x1F`. `0x06` is handled by the receiver, `0x01` by the key unit itself.
 pub fn cmd(frame: &[u8]) -> Option<u8> {
     frame.first().map(|b| b & 0x1F)
 }

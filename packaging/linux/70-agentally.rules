@@ -1,4 +1,4 @@
-# Ulanzi AU05 Vibe Key receiver (fff1:00dd): let the logged-in user open its
+# Ulanzi AU05 keypad receiver (fff1:00dd): let the logged-in user open its
 # hidraw nodes (standard input interface 2 and vendor channel interface 3).
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="fff1", ATTRS{idProduct}=="00dd", MODE="0660", TAG+="uaccess"
 

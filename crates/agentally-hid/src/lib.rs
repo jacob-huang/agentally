@@ -43,7 +43,7 @@ impl fmt::Display for Error {
         match self {
             Error::Hid(e) => f.write_str(&format!("HID error: {e}")),
             Error::NoDevice => {
-                f.write_str("Vibe Key receiver not found (no vendor-channel interface)")
+                f.write_str("AU05 receiver not found (no vendor-channel interface)")
             }
             Error::Timeout => f.write_str("The device did not reply in time"),
             Error::Protocol(e) => f.write_str(&format!("Protocol error: {e}")),
