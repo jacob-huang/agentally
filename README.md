@@ -161,7 +161,7 @@ the keys back to the firmware (after 5 idle minutes).
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): the vendor protocol, with the evidence for each claim
 - [docs/PLAN.md](docs/PLAN.md): design and phased plan, with status
 - [docs/COMPARISON.md](docs/COMPARISON.md): agentally next to HaloKey and the other AU05 projects
-- [docs/PUBLISHING.md](docs/PUBLISHING.md), [docs/phase0-report.md](docs/phase0-report.md)
+- [docs/PUBLISHING.md](docs/PUBLISHING.md): what was checked before the repository went public
 
 ## Layout
 

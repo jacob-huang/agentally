@@ -51,8 +51,8 @@ Nothing here is legal advice.
   They need your login to open but show that sessions exist. Kept (decision
   2026-12-09); removing them would need a history rewrite before the switch.
 - **Hostname** `ser9max` in the docs, as the test machine.
-- **Device serial** `202609081030` in `docs/PROTOCOL.md`,
-  `docs/phase0-report.md` and two descriptor dumps. It looks like a build
+- **Device serial** `202609081030` in `docs/PROTOCOL.md` and two descriptor
+  dumps. It looks like a build
   timestamp; it identifies only this unit.
 
 ## The TEA key (decided: option A)
