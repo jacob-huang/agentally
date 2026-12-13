@@ -16,7 +16,7 @@ port 2222, so run one at a time.
 | `vm.sh` | Creates, starts, stops and deletes the machines: Ubuntu's cloud image (checked against its signed checksums) plus a desktop, logged in automatically, with screen locking and blanking off. `vm.sh ssh`, `vm.sh shot` (screenshot) and `vm.sh qmp` (QEMU monitor) work on a running one. |
 | `click.sh` | Clicks at a screen position (1280 × 800) through QEMU's virtual tablet. |
 | `fakedaemon.py` | Stands in for agentallyd's socket: always connected, sessions from a JSON file, every request logged. |
-| `sessions.py` | Writes that JSON file: `1:claude:waiting:orca` is agent 1, Claude Code, waiting, in Orca. |
+| `sessions.py` | Writes that JSON file: `1:claude:waiting:orca` is agent 1, Claude Code, waiting, in Orca; `2:codex:working:pids=4242,4200:cwd=/tmp/web-shop` gives agent 2 processes and a folder, for bring-to-front. |
 
 ## A test run
 
@@ -53,4 +53,13 @@ second. A click on an agent in Orca shows up in `/tmp/fake.log` as
 - The ID cut out of each mark, readable on light and dark panels.
 - Right click (or, on Xubuntu, left click): the menu lists every agent.
 - Left click on an agent in Orca, or its line in the menu: `orca.show`.
+- Bring-to-front outside Orca: open two terminal windows in different
+  folders, each starting with `bash -c 'echo $$ > /tmp/a.pid; exec bash'`,
+  give an agent `pids=SHELL,TERMINAL` (the terminal is the shell's parent)
+  and its folder, put the other window in front, and click the agent. The
+  terminal often runs both windows from one process, so this also checks the
+  choice by folder. `agentally-tray --raise PIDS FOLDER` does the same from
+  SSH and says which window it chose. Stop the machine's own agentallyd
+  first (`systemctl --user stop agentallyd`): an update dialog of its own
+  can take the focus mid-test.
 - After a reboot, the tray starts by itself (XDG autostart).

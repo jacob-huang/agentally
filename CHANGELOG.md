@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- Tray icons bring an agent that is not in Orca to the front too: a left
+  click on its icon, or its line in the menu, raises the window it runs in
+  (its terminal or editor), as on GNOME and macOS. Of several windows of
+  one process (a terminal that runs all its windows from one process), the
+  one whose title has the agent's folder. On KDE Plasma (Wayland or X11)
+  through a KWin script, on X11 desktops (Cinnamon, XFCE, MATE...) through
+  the window manager; minimised windows come back. Not yet on other Wayland
+  desktops. `agentally-tray --raise PID[,PID...] [FOLDER]` does the same
+  from a terminal, to try it out.
+
 ## 0.3.13
 
 - Tray menus show every agent's mark in its state's colour. An agent that

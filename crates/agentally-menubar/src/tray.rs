@@ -6,9 +6,11 @@
 //! XFCE orders them by its list of items seen, newest first; the tray sorts
 //! its own entries in that list (see `xfce_order`).
 //!
-//! Left click on an agent in Orca brings its terminal to the front; on the
-//! others, and on the overall and "+N" icons, it opens the menu. The menu is
-//! the same on every icon: the keypad's battery, every agent, the legend.
+//! Left click on an agent brings it to the front: its Orca terminal, or
+//! else the window it runs in (see [`raise`]; where windows cannot be raised,
+//! and on the overall and "+N" icons, the click opens the menu). The menu is
+//! the same on every icon: the keypad's battery, every agent (each line
+//! brings it to the front, as the click does), the legend.
 
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc};
@@ -19,8 +21,8 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::StandardItem;
 use ksni::MenuItem;
 
-use crate::view::{self, Mark, View};
-use crate::{client, draw};
+use crate::view::{self, Item, Mark, View};
+use crate::{client, draw, raise};
 
 /// Icon sizes offered; the host picks one.
 const SIZES: [u32; 4] = [22, 32, 44, 64];
@@ -45,18 +47,50 @@ struct Want {
     key: String,
     face: Face,
     tip: String,
-    /// Orca terminal to bring to the front on a left click; `None`: the
-    /// click opens the menu.
-    orca: Option<String>,
+    /// What a left click brings to the front; `None`: the click opens the
+    /// menu.
+    front: Option<Front>,
 }
 
-fn wants(v: &View) -> Vec<Want> {
+/// What clicking an agent brings to the front.
+#[derive(Debug, Clone, PartialEq)]
+enum Front {
+    /// Its Orca terminal, through agentallyd.
+    Orca(String),
+    /// The window of the nearest of these processes ([`raise`]).
+    Window { pids: Vec<u32>, place: String },
+}
+
+impl Front {
+    fn of(item: &Item, raise_works: bool) -> Option<Front> {
+        if let Some(h) = &item.orca {
+            return Some(Front::Orca(h.clone()));
+        }
+        (raise_works && !item.pids.is_empty()).then(|| Front::Window {
+            pids: item.pids.clone(),
+            place: item.place.clone(),
+        })
+    }
+
+    fn bring(&self) {
+        match self.clone() {
+            Front::Orca(handle) => {
+                std::thread::spawn(move || {
+                    let _ = client::request(&Request::OrcaShow { handle });
+                });
+            }
+            Front::Window { pids, place } => raise::raise(pids, place),
+        }
+    }
+}
+
+fn wants(v: &View, raise_works: bool) -> Vec<Want> {
     if !v.per_agent {
         return vec![Want {
             key: String::new(),
             face: Face::Mark(v.marks[0].clone()),
             tip: v.accessible.clone(),
-            orca: None,
+            front: None,
         }];
     }
     let mut out: Vec<Want> = v
@@ -72,7 +106,7 @@ fn wants(v: &View) -> Vec<Want> {
             },
             face: Face::Mark(mark.clone()),
             tip: item.title.clone(),
-            orca: item.orca.clone(),
+            front: Front::of(item, raise_works),
         })
         .collect();
     if v.more > 0 {
@@ -80,7 +114,7 @@ fn wants(v: &View) -> Vec<Want> {
             key: "~~".into(),
             face: Face::More(v.more),
             tip: format!("{} more agents", v.more),
-            orca: None,
+            front: None,
         });
     }
     out
@@ -90,12 +124,6 @@ fn wants(v: &View) -> Vec<Want> {
 /// `my_project` needs its underscores doubled.
 fn label(s: &str) -> String {
     s.replace('_', "__")
-}
-
-fn show_orca(handle: String) {
-    std::thread::spawn(move || {
-        let _ = client::request(&Request::OrcaShow { handle });
-    });
 }
 
 /// The menu every icon shares.
@@ -114,8 +142,9 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
     }
     if !v.items.is_empty() {
         m.push(MenuItem::Separator);
+        let raise_works = raise::way().is_some();
         for item in &v.items {
-            let orca = item.orca.clone();
+            let front = Front::of(item, raise_works);
             m.push(
                 StandardItem {
                     label: label(&item.title),
@@ -125,8 +154,8 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
                     enabled: true,
                     icon_data: draw::png(&draw::mark(&item.mark, MENU_MARK, font)),
                     activate: Box::new(move |_: &mut T| {
-                        if let Some(h) = orca.clone() {
-                            show_orca(h);
+                        if let Some(f) = &front {
+                            f.bring();
                         }
                     }),
                     ..Default::default()
@@ -196,8 +225,8 @@ impl<const MENU: bool> ksni::Tray for Icon<MENU> {
         }
     }
     fn activate(&mut self, _x: i32, _y: i32) {
-        if let Some(h) = self.want.orca.clone() {
-            show_orca(h);
+        if let Some(f) = &self.want.front {
+            f.bring();
         }
     }
     fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -212,7 +241,7 @@ enum Live {
 
 impl Live {
     fn spawn(want: Want, view: Arc<View>, font: Arc<Option<FontVec>>) -> Result<Live, String> {
-        Ok(if want.orca.is_some() {
+        Ok(if want.front.is_some() {
             Live::Click(
                 Icon { want, view, font }
                     .spawn()
@@ -249,7 +278,7 @@ struct Icons(HashMap<String, Live>);
 
 impl Icons {
     fn apply(&mut self, v: &Arc<View>, font: &Arc<Option<FontVec>>) {
-        let wanted = wants(v);
+        let wanted = wants(v, raise::way().is_some());
         let keep: Vec<&str> = wanted.iter().map(|w| w.key.as_str()).collect();
         let gone: Vec<String> = self
             .0
@@ -265,7 +294,7 @@ impl Icons {
         let mut added = false;
         for w in wanted {
             match self.0.remove(&w.key) {
-                Some(l) if l.click() == w.orca.is_some() => {
+                Some(l) if l.click() == w.front.is_some() => {
                     l.set(w.clone(), v.clone());
                     self.0.insert(w.key, l);
                 }
@@ -386,13 +415,37 @@ pub fn main() -> i32 {
                 "agentally-tray: tray icons for agentallyd on Linux desktops other than GNOME.\n\
                  One per agent (shape = which agent, colour = its state, ID inside), up to\n\
                  six, then \"+N\". Started at login (XDG autostart). `--demo` shows made-up\n\
-                 agents instead of the daemon's."
+                 agents instead of the daemon's. `--raise PID[,PID...] [FOLDER]` brings the\n\
+                 window of the first of those processes that has one to the front, as a\n\
+                 click on an agent does."
             );
             return 0;
         }
         Some("-V" | "--version") => {
             println!("agentally-tray {}", env!("CARGO_PKG_VERSION"));
             return 0;
+        }
+        // What a click on an agent does, for trying it out.
+        Some("--raise") => {
+            let pids: Vec<u32> = args
+                .get(1)
+                .map(|p| p.split(',').filter_map(|p| p.trim().parse().ok()).collect())
+                .unwrap_or_default();
+            let place = args.get(2).cloned().unwrap_or_default();
+            if pids.is_empty() {
+                eprintln!("usage: agentally-tray --raise PID[,PID...] [FOLDER]");
+                return 2;
+            }
+            return match raise::raise_now(&pids, &place) {
+                Ok(done) => {
+                    println!("{done}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("agentally-tray: {e}");
+                    1
+                }
+            };
         }
         _ => {}
     }
@@ -485,7 +538,7 @@ mod tests {
             state: AgentState::Working,
             cwd: Some(format!("/p/my_proj{n}")),
             orca: orca.then(|| format!("term-{n}")),
-            pids: vec![],
+            pids: if n == 3 { vec![300, 30] } else { vec![] },
             tty: None,
             updated_ms_ago: 0,
         }
@@ -508,21 +561,33 @@ mod tests {
         let v = view::view(&online(
             (1..=8).map(|n| session(n, "claude", n == 2)).collect(),
         ));
-        let w = wants(&v);
+        let w = wants(&v, true);
         let keys: Vec<&str> = w.iter().map(|w| w.key.as_str()).collect();
         assert_eq!(keys, ["1", "2", "3", "4", "5", "6", "~~"]);
-        assert_eq!(w[1].orca.as_deref(), Some("term-2"));
-        assert_eq!(w[0].orca, None);
+        assert_eq!(w[1].front, Some(Front::Orca("term-2".into())));
+        assert_eq!(w[0].front, None, "no Orca terminal, no processes");
+        assert_eq!(
+            w[2].front,
+            Some(Front::Window {
+                pids: vec![300, 30],
+                place: "my_proj3".into()
+            })
+        );
+        assert_eq!(w[6].front, None);
+        // Where windows cannot be raised, only Orca's terminals.
+        let w = wants(&v, false);
+        assert_eq!(w[2].front, None);
+        assert_eq!(w[1].front, Some(Front::Orca("term-2".into())));
         assert_eq!(w[6].face, Face::More(2));
         assert_eq!(w[0].tip, "claude   my_proj1   working");
     }
 
     #[test]
     fn one_overall_icon_without_agents() {
-        let w = wants(&view::view(&online(vec![])));
+        let w = wants(&view::view(&online(vec![])), true);
         assert_eq!(w.len(), 1);
         assert_eq!(w[0].key, "");
-        let w = wants(&view::view(&view::Snapshot::default()));
+        let w = wants(&view::view(&view::Snapshot::default()), true);
         assert_eq!(w.len(), 1);
     }
 

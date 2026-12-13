@@ -73,6 +73,9 @@ pub struct Item {
     /// in Terminal or iTerm2 the tab on this terminal.
     pub pids: Vec<u32>,
     pub tty: Option<String>,
+    /// The last part of its folder: of several windows of one process, the
+    /// one whose title has it.
+    pub place: String,
 }
 
 /// agentallyd as last read.
@@ -222,6 +225,7 @@ pub fn view(snap: &Snapshot) -> View {
                 orca: s.orca.clone(),
                 pids: s.pids.clone(),
                 tty: s.tty.clone(),
+                place: place(s),
             })
             .collect(),
         legend: !list.is_empty(),
