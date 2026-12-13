@@ -20,16 +20,11 @@ before 0.3.0; updating moves everything to the new name.
 
 <p>
 <img src="docs/screenshots/linux-gnome.png" width="330" alt="The GNOME top bar with four agents: Claude Code waiting (amber circle 1), Codex working (blue square 2), Claude Code done (green circle 3) and pi working (blue triangle 4); the open menu lists them with their folders, the keypad's battery and the legend, then agentally's version, Configure with Claude Code…, the Coding agent submenu open with Claude Code checked over Codex and pi, Show settings… and Quit agentally">
-<img src="docs/screenshots/macos-aqua.png" width="373" alt="The macOS menu bar with the same four agents; the open menu lists them, each with its mark, with their folders, the keypad's battery and the legend">
 </p>
 
-<p>
-<img src="docs/screenshots/linux-kde.png" width="362" alt="The KDE Plasma tray with the same four agents, one icon each; the menu, opened from an icon, lists them with their folders, the keypad's battery and the legend">
-</p>
-
-The GNOME top bar, its menu showing the version and the configuration
-items, and the macOS menu bar (top), and the KDE Plasma tray (bottom), with
-made-up agents.
+The GNOME top bar with made-up agents. The macOS menu bar and the tray on
+KDE Plasma, Cinnamon, XFCE and other Linux desktops show the same marks and
+menu.
 
 ## What it does
 
