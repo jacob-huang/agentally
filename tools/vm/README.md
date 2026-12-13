@@ -3,7 +3,9 @@
 `agentally-tray` shows agents in the tray of Linux desktops other than GNOME.
 These scripts test it on KDE Plasma, Cinnamon, XFCE, Sway (with swaybar)
 and Hyprland (with Waybar) in QEMU virtual
-machines, with no keypad and no real agents.
+machines, with no keypad and no real agents. The same machines also run real
+coding agents against a fake model, to test their hooks
+([below](#real-agents-against-a-fake-model)).
 
 Needs QEMU with KVM (`qemu-system-x86`, `qemu-utils`, `cloud-image-utils` on
 Ubuntu, and membership of the `kvm` group), Python 3 with Pillow for
@@ -18,6 +20,8 @@ port 2222, so run one at a time.
 | `click.sh` | Clicks at a screen position (1280 × 800) through QEMU's virtual tablet. |
 | `fakedaemon.py` | Stands in for agentallyd's socket: always connected, sessions from a JSON file, every request logged. |
 | `sessions.py` | Writes that JSON file: `1:claude:waiting:orca` is agent 1, Claude Code, waiting, in Orca; `2:codex:working:pids=4242,4200:cwd=/tmp/web-shop` gives agent 2 processes and a folder, for bring-to-front. |
+| `fakemodel.py` | A fake model (OpenAI and Gemini APIs) for real agents: made-up words in the prompt ask for a tool call, a slow answer or an error. |
+| `agents.sh` | Runs in the machine: starts a daemon and the fake model, points Qwen Code, Gemini CLI and opencode at it, installs their hooks, types into the agents through tmux and shows the states the hooks gave. |
 
 ## A test run
 
@@ -78,3 +82,66 @@ click switches to the agent's workspace.
   first (`systemctl --user stop agentallyd`): an update dialog of its own
   can take the focus mid-test.
 - After a reboot, the tray starts by itself (XDG autostart).
+
+## Real agents against a fake model
+
+`agents.sh` checks that an agent's hooks give the right states: idle,
+working, waiting on a permission prompt, done, error, and the session's
+end. The agents talk to `fakemodel.py` in the machine instead of a real
+model, so no account or network is needed once they are installed, and the
+answers are the same every run. Any of the machines will do. Install the
+agents once:
+
+```sh
+tools/vm/vm.sh ssh sway 'sudo apt-get install -y nodejs npm tmux
+  npm config set prefix ~/.npm-global
+  npm install -g @qwen-code/qwen-code @google/gemini-cli opencode-ai'
+```
+
+opencode 2 is not on npm; to test it, unpack `opencode-linux-x64.tar.gz`
+from its GitHub release into `~/oc2` in the machine (`agents.sh` puts that
+folder on the PATH after `~/.npm-global/bin`, so start it as
+`~/oc2/opencode`).
+
+Then build agentally, copy it in with the scripts, and set up. `setup`
+starts a daemon of its own on `/tmp/ag/d.sock` (it stops the machine's
+installed one), overwrites the three agents' settings to use the fake
+model, and installs their hooks. It routes the hooks through
+`agents.sh hook` so that each payload is logged:
+
+```sh
+cargo build --release -p agentally -p agentallyd
+tools/vm/vm.sh ssh sway 'mkdir -p /tmp/ag'
+scp -P 2222 target/release/agentally target/release/agentallyd \
+    tools/vm/fakemodel.py tools/vm/agents.sh tester@127.0.0.1:/tmp/ag/
+tools/vm/vm.sh ssh sway 'sh /tmp/ag/agents.sh setup'
+```
+
+Each agent runs in a tmux session in `~/work/web-shop`. `say` types a
+prompt and shows the screen a few seconds later; `key` sends one key:
+
+```sh
+tools/vm/vm.sh ssh sway 'A=/tmp/ag/agents.sh
+  sh $A start q qwen
+  sh $A say q hello                # idle -> working -> done
+  sh $A say q "zzshell please"     # a tool call: working -> waiting
+  sh $A key q Enter                # allow it: working -> done
+  sh $A say q "zzslow please" 2; sh $A key q Escape
+  sh $A logs'
+```
+
+`logs` shows every change in `agentally sessions`, each hook event with its
+detail, and the daemon's own lines (old state → new state, and the event
+that caused it). `clear` empties the logs between tests, and `stop` ends the
+agents and everything `setup` started, and removes the hooks. The fake model
+answers:
+
+| The prompt has | The model |
+| --- | --- |
+| `zzshell` | asks to run `touch made-by-test.txt`, then says "Ran it." |
+| `zzslow` | waits 15 seconds first (time to press Escape mid-turn) |
+| `zzfail` | answers with an error (OpenAI API only: Qwen Code, opencode) |
+| anything else | says "Done." |
+
+Factory Droid and Copilot CLI need their makers' accounts, so this does not
+cover them.
