@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- macOS 27: the menu bar's menu shows each agent's mark in front of its
+  entry again. macOS 27 hides menu item images unless the item asks for
+  them.
+
 ## 0.3.11
 
 - `agentally device` shows the breathing speed: the current state's and,

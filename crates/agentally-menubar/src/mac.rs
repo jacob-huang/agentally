@@ -281,6 +281,15 @@ fn mark_image(mark: &Mark) -> Retained<NSImage> {
     image
 }
 
+/// macOS 27 hides menu item images unless the item asks for them
+/// (`preferredImageVisibility = .visible`, not yet in objc2-app-kit).
+fn show_image(item: &NSMenuItem) {
+    if item.respondsToSelector(sel!(setPreferredImageVisibility:)) {
+        // NSMenuItemImageVisibilityVisible
+        let () = unsafe { msg_send![item, setPreferredImageVisibility: 1isize] };
+    }
+}
+
 fn text_item(mtm: MainThreadMarker, title: &str) -> Retained<NSMenuItem> {
     let item = NSMenuItem::new(mtm);
     item.setTitle(&NSString::from_str(title));
@@ -311,6 +320,7 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
         let m = NSMenuItem::new(mtm);
         m.setTitle(&NSString::from_str(&it.title));
         m.setImage(Some(&mark_image(&it.mark)));
+        show_image(&m);
         m.setTag(i as isize);
         let front = match &it.orca {
             Some(h) => Some((
