@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.17
 
 - **Quit agentally** in the top-bar, tray and menu-bar menus, and
   `agentally stop`: stops agentallyd and the speech-to-text server until
