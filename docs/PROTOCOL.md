@@ -200,8 +200,43 @@ decoded log (`tools/xlog_decode.py`).
   notion of agent state; Work Mode lighting is entirely host-driven through
   the per-LED fields above, so a host can do more than Studio (per-LED type,
   brightness, breathing level, work time on all four LEDs).
-- Studio writes the record on every tool call. Flash wear and whether these
-  writes persist across a power cycle are OPEN.
+- Studio writes the record on every tool call. The record survives a power
+  cycle, and a write is saved about 1 to 2 seconds after it is made, not
+  when the unit is switched off (OURS, below).
+
+### Lighting writes are saved within seconds (OURS, 2026-12-12)
+
+The key unit keeps the lighting record across a power cycle (key unit
+switched off for about 5 seconds and on again, receiver left plugged in).
+Tested with agentallyd stopped and a throwaway program that wrote only key
+1's breathing level (mask `10`, light 0; key 1 does not show in Active
+mode) and read the record back after each write. In native mode the unit
+sends no acknowledgement for the write, but the read-back shows it.
+
+| Run | Writes | Read after power-on |
+| --- | --- | --- |
+| 1 | level 5, then about 75 s until switched off | 5 |
+| 2 | 0 to 5 in turn once a second; 4 read back at 16.6 s, 5 sent at 17.6 s without a read-back, offline at 19.4 s | 5 (also run 1's value, so ambiguous) |
+| 3 | 0 to 4 in turn once a second; 0 at 26.0 s, 1 at 27.0 s (read back), 2 sent at 28.0 s without a read-back, offline at 29.9 s | 0 |
+
+Run 3 decides it. The 1 was in effect (it read back) yet was lost, so the
+unit does not save when switched off. The 0, written about 2 s before power
+went, was kept, so writes are saved a second or two after they are made.
+Writes kept coming every second and one was still saved, so saving does not
+wait for writes to stop. Whether writes less than the save delay apart
+share one save is OPEN, as are the flash's endurance and whether the
+firmware spreads its saves over the flash.
+
+So most lighting changes probably cost one flash write. agentallyd's
+several frames for one change arrive within a fraction of a second and
+probably share a save. On 2026-12-12, a day with LED tests, agentallyd
+changed the lights 173 times in 5.2 hours, about 33 an hour. Replaying that
+log, holding back working, done and idle until they had lasted 2 seconds
+would have cut it by a quarter (130); 5 seconds by a third (117). Nearly
+all of the gain is 22 changes that lasted under a second (working → done →
+working between tool calls), which the unit may already merge. Not done:
+the lights would lag for a gain that may be small, and Studio writes more
+often still. If a unit ever starts losing its record, this is where to look.
 
 - Visually confirmed (2026-12-08, `fixtures/2026-12-08-studio-contrast-*`,
   idle/notification alternating every 15 s): keys 2 and 3 breathe on
