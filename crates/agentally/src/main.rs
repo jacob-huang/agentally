@@ -142,7 +142,7 @@ enum Cmd {
     /// For lights that stay dark although the keypad works: tries the known
     /// software fixes one at a time, asking after each whether the lights
     /// are back, and saves what the keypad reported. Run this before
-    /// turning the keypad off and on.
+    /// turning the keypad off and on (with its charging cable unplugged).
     FixLights,
     /// Show or change the settings stored on the keypad: noise reduction,
     /// standby and sleep delays, lights mode and brightness. They go with

@@ -304,6 +304,11 @@ writing from Linux):
   dark in the evening after the receiver had been without power for hours (see
   the test plan below); power-cycling fixed it. While stuck, the record read mode 2, knob
   breathing, work time 255, brightness 7: all correct.
+- **A fourth time** (2026-12-13, morning): dark after a night with the
+  receiver powered on the Mac mini and the key unit on the cable. No
+  fix-lights step helped; power-cycling with the cable unplugged fixed it.
+  With the cable in, the switch did not turn the unit off (details in the
+  test plan below).
 - Work time 255 keeps the LED lit: keys 3 and knob at 255 kept breathing
   while key 2 at 10 went dark. agentallyd uses 255 on lit LEDs while an agent
   is active and the user's own value otherwise, restoring it on exit.
@@ -344,6 +349,13 @@ for 1.5 s, then the record's mode and a rewrite), online cycle (host-online
 healthy unit on 2026-12-11: every write acknowledged, lights lit afterwards
 (camera). The restart is acknowledged with `81 01 0c 10` but nothing restarts:
 the knob stayed lit throughout and the unit never went offline.
+First run on a stuck unit, 2026-12-13: none of the five brought the lights
+back (camera after each step, the listening pattern set: 0 to 10 amber
+pixels, against about 1000 on the knob after the fix). The snapshot
+matched the healthy baseline except for the battery, the per-LED
+brightness and breathing level of the config's working state, and the
+noise-reduction parameters changed on 2026-12-12
+(`fixtures/2026-12-13-fix-lights-stuck.txt`).
 
 Results so far (2026-12-10 to 2026-12-12):
 
@@ -368,6 +380,7 @@ so far did:
 | round 3, lights fine | never | on the cable |
 | round 4, lights fine | 08:40 to 14:21 | on the cable |
 | round 5, lights fine | 14:53 to 09:44 the next day | on battery |
+| 2026-12-13, noticed in the morning | never | on the cable |
 
 Round 4 (2026-12-11): receiver unplugged 08:40 to 14:21 (5 h 41 min), the
 key unit on the cable, sleep delay 3600 s. The lights went dark within 90 s of
@@ -390,6 +403,17 @@ it either. Hours without receiver power is no longer a sufficient cause; it
 may still be needed, together with something not yet found (what the KVM
 switch or the other hosts sent, the unit's state when the receiver left).
 
+The 2026-12-13 case rules it out as needed: the receiver had power all
+night. What it shares with the 2026-12-10 case is hours handed back on the
+Mac mini (host-online `00` after its idle timeout) followed by a KVM switch
+to ser9max. Round 3 came close but not all the way: at 06:00 it lit the
+keys through the Mac mini's daemon (0.2.4), which took control again and
+ended the handback after 7 hours, 2.5 hours before the receiver went back
+to ser9max. Next hypothesis to test: a long handback on one host, not
+interrupted, then a KVM switch, with the Mac mini on agentally 0.3.x.
+Watched from 2026-12-13 by camera only, with nothing sent while the
+receiver is away.
+
 Firmware behaviour seen in round 2: when the link is lost the unit breathes the
 knob by itself and goes dark within about a minute, whatever the host had set.
 On the cable it goes dark as well (2026-12-11, dark 90 s after the receiver left).
@@ -407,6 +431,31 @@ History of the 2026-12-10 case, from the ser9max log and the user's account
 - 10:05: to a MacBook Pro without agentally; undocked about 10:15 (U), docked
   again about 15:00 (U).
 - 18:48: back on ser9max; the user noticed that all lights were off (U).
+
+History of the 2026-12-13 case, from the ser9max and Mac mini logs and the
+camera. The key unit was on its cable all night (U), and both hosts stay
+on, so the receiver never lost power.
+
+- 22:10 the evening before: KVM to the Mac mini (agentally 0.3.14); handed
+  back at 22:15.
+- 00:21: KVM to ser9max; agentallyd upgraded to 0.3.15 at 00:22 (stopped,
+  restored the original effects and handed back, then started and took
+  control again). In use until 01:23 with agents working; whether the
+  lights showed is not known.
+- 01:23: KVM to the Mac mini; handed back at 01:28 after 300 s idle, and
+  stayed handed back until 10:14 (8 h 46 min).
+- 10:14: KVM to ser9max. The receiver reported the unit online, the battery
+  read 100 % charging, heartbeats echoed, and a key-1 tap arrived as vendor
+  events, but no LED lit: the user saw it dark, and the camera found no
+  amber on the knob at brightness 20 (waiting) or in the listening pattern.
+- 10:20: `agentally fix-lights`, all five steps, still dark.
+- 10:25 and 10:27: the user power-cycled the unit with the cable in. Neither
+  time did the receiver report it offline (no `state notice 0x0b`), and it
+  went on answering queries, so it never turned off. The two cycles that
+  fixed it before logged `0x0b = 0`, then `1` about 13 s later (2026-12-09
+  09:29, 2026-12-10 21:26).
+- 10:28:11: cable unplugged, switched off: `0x0b = 0`. On again at
+  10:28:36: `0x0b = 1`, and the knob lit at once (camera, waiting pattern).
 
 ## 7. Host-online mode, heartbeat and key events
 

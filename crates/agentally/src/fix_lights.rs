@@ -92,7 +92,7 @@ pub fn run(path: &PathBuf) -> Result<(), String> {
         None if report.said_lit_first => println!("The lights work; nothing was changed."),
         None => {
             report.line("NOT FIXED");
-            println!("No step brought the lights back. Turn the keypad off and on; that has always worked so far.");
+            println!("No step brought the lights back. Unplug the keypad's charging cable, turn the keypad off, wait 15 seconds and turn it on again; that has always worked so far. With the cable in, the switch does not turn it off.");
         }
     }
     println!("Report: {}", file.display());

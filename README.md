@@ -177,7 +177,8 @@ in `~/.local/share/agentally` unless you add `--all`.
 Everyday commands: `agentally status`, `agentally check`, `agentally monitor` (live events),
 `agentally sessions`, `agentally keys`, `agentally device`, `agentally voice deliver [type|orca]`.
 If the keypad's lights stay dark while it works otherwise, run
-`agentally fix-lights` before turning it off and on.
+`agentally fix-lights` before turning it off and on. Unplug its charging
+cable first: with the cable in, the power switch does not turn it off.
 
 ### Keypad settings
 

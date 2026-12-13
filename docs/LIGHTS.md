@@ -279,17 +279,24 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   (Ulanzi Studio), and that becomes what is restored on exit. While the marker
   is there, changes by Studio's Agent Sync are ignored: it only writes its own
   status patterns.
-- **Stuck lights.** Seen three times (noticed on the evening of 2026-12-08, the
-  morning of 2026-12-09 and the evening of 2026-12-10): the unit shows no light at all while it
+- **Stuck lights.** Seen four times (noticed on the evening of 2026-12-08, the
+  morning of 2026-12-09, the evening of 2026-12-10 and the morning of
+  2026-12-13): the unit shows no light at all while it
   acknowledges every write and reads back the right record (mode, brightness,
   work time), so the daemon cannot detect it. Keys, knob and microphone keep
   working. Run `agentally fix-lights` first: it tries the software fixes we
-  know one at a time and saves a report. If none works, turn the key unit off
-  and on; the daemon lights it again by itself. Cause not known yet. Not the charger (the second time the unit was
-  on battery) and not our light writes (the first time, agentally had never sent
-  one). A short deep sleep does not cause it either (tested 2026-12-10). In the
-  last two cases the receiver had no power for hours first, but repeating that
-  (on the cable and on battery, 2026-12-11 and 2026-12-12) did not reproduce it.
+  know one at a time and saves a report. None has worked yet (2026-12-13:
+  all five tried, lights still dark on camera). Then unplug the charging
+  cable, turn the key unit off, wait 15 seconds and turn it on; the daemon
+  lights it again by itself. With the cable in, the switch does not turn
+  the unit off: twice on 2026-12-13 the receiver never saw it go offline
+  and it went on answering queries. Cause not known yet. Not the charger (the
+  second time the unit was on battery) and not our light writes (the first
+  time, agentally had never sent one). A short deep sleep does not cause it
+  either (tested 2026-12-10), nor does the receiver losing power (it had
+  power all night on 2026-12-13). The 2026-12-10 and 2026-12-13 cases both
+  followed hours with the receiver on the Mac mini, handed back after its
+  idle timeout.
   Tests so far and plan in [PROTOCOL.md](PROTOCOL.md#stuck-lights-test-plan).
 
 ## Checking what the daemon thinks

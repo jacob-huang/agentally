@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- `agentally fix-lights`, when no step helps, now says to unplug the
+  charging cable before turning the keypad off and on: with the cable in,
+  the power switch does not turn it off (seen twice on 2026-12-13, when the
+  receiver never saw it go offline and the lights stayed dark).
+
 ## 0.3.15
 
 - Hooks for five more agents: Gemini CLI, Qwen Code, Factory Droid, GitHub
