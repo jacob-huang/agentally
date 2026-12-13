@@ -5,11 +5,17 @@ knob turn does, the LED pattern for each agent state, how agent hook events
 map to states, and the timings. agentally works without the file: the built-in
 defaults apply.
 
+The easiest way is to ask your coding agent:
+
+    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.
+
 | Command | What it does |
 | --- | --- |
+| `agentally config guide` | How to configure agentally, written for coding agents (rules, checks, recipes), with this computer's setup and your current settings |
+| `agentally config edit` | Open the file in the desktop's text editor, creating it with only comments if there is none (also **Edit config…** in the menus) |
 | `agentally config path` | Where the file lives: `$XDG_CONFIG_HOME/agentally/config.toml` (default `~/.config/agentally/`) |
 | `agentally config init` | Write the commented defaults there to start from (`--force` overwrites, keeping `config.toml.bak`) |
-| `agentally config check` | Validate your file without touching the daemon |
+| `agentally config check` | Validate your file without touching the daemon; `--json` also says whether the running agentallyd applied it, and exits 1 if the file is invalid |
 | `agentally config show` | Print the effective config: defaults plus your file |
 | `agentally config defaults` | Print the commented built-in defaults |
 
@@ -32,7 +38,8 @@ The full reference is the commented default file,
   at once: bindings, gestures, LED patterns, hook mapping, session timeouts
   and the idle handoff. Deleting the file goes back to the defaults.
 - **Mistakes never break the device.** An invalid file is reported in
-  `agentally status` (`config ERROR, previous config in effect: …`) and the
+  `agentally status` (`config ERROR, previous config in effect: …`), in the
+  top-bar, tray and menu-bar menus (`Config not applied: …`) and the
   journal, with the location (`bindings.key2.tap: unknown modifier "ctlr"`),
   and the last good config stays in effect. At startup a broken file means
   built-in defaults. Unknown sections or keys are errors, so typos show up.

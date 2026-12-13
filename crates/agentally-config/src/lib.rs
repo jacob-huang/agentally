@@ -16,6 +16,54 @@ pub use keys::Combo;
 /// The built-in defaults, with comments: also the template for `config init`.
 pub const DEFAULT_TOML: &str = include_str!("../default.toml");
 
+/// The one line a user gives their coding agent to get started (README,
+/// `agentally setup`, the starter file).
+pub const AGENT_PROMPT: &str =
+    "Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.";
+
+/// A new config file with no settings: everything left out keeps the
+/// built-in default. `agentally config edit` and the menus create it.
+pub fn starter_toml() -> String {
+    format!(
+        "# agentally configuration. Put only the settings you change here;
+# everything left out keeps the built-in default. agentallyd applies a change
+# within a second of saving.
+#
+# Easiest: ask your coding agent, for example
+#   {AGENT_PROMPT}
+# and add what you want, such as \"Make the bottom key press Ctrl+C.\"
+#
+# Every setting, with comments: agentally config defaults
+# Check this file:              agentally config check
+"
+    )
+}
+
+/// Create the config file with [`starter_toml`] if there is none. `true` if
+/// it was created.
+pub fn create_starter(path: &Path) -> std::io::Result<bool> {
+    if path.exists() {
+        return Ok(false);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // create_new: never overwrite a file that appeared meanwhile.
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut f) => {
+            use std::io::Write;
+            f.write_all(starter_toml().as_bytes())?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// `$XDG_CONFIG_HOME/agentally/config.toml` (default `~/.config`).
 pub fn default_path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
@@ -1079,6 +1127,30 @@ fn parse_action(v: &Value, macros: &HashMap<String, Vec<Step>>) -> Result<Action
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_starter_file_is_the_defaults_and_is_never_overwritten() {
+        let text = starter_toml();
+        assert!(text.contains(AGENT_PROMPT));
+        let c = Config::parse(Some(&text)).unwrap();
+        assert_eq!(
+            Config::effective_toml(Some(&text)).unwrap(),
+            Config::effective_toml(None).unwrap()
+        );
+        assert!(c.lights(AgentState::Working).speed.is_none());
+
+        let dir = std::env::temp_dir().join(format!("agentally-starter-{}", std::process::id()));
+        let path = dir.join("sub").join("config.toml");
+        assert!(create_starter(&path).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::write(&path, "[gestures]\nhold_ms = 600\n").unwrap();
+        assert!(!create_starter(&path).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[gestures]\nhold_ms = 600\n"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn state_speed_is_optional_and_checked() {

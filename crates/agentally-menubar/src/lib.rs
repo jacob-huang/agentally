@@ -13,6 +13,8 @@
 pub mod client;
 #[cfg(target_os = "linux")]
 pub mod draw;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod edit;
 pub mod front;
 #[cfg(target_os = "linux")]
 pub mod raise;

@@ -60,7 +60,11 @@ pub fn snapshot() -> Snapshot {
 fn matters(e: &Event) -> bool {
     matches!(
         e,
-        Event::Agent { .. } | Event::Sessions { .. } | Event::Device { .. } | Event::Battery { .. }
+        Event::Agent { .. }
+            | Event::Sessions { .. }
+            | Event::Device { .. }
+            | Event::Battery { .. }
+            | Event::Config { .. }
     )
 }
 
@@ -105,6 +109,10 @@ fn subscribe(tx: &Sender<Snapshot>) -> Result<(), ()> {
             {
                 true
             }
+            // A line that is not a message we know (an event from a newer
+            // agentallyd): read status again rather than drop the
+            // subscription and show the daemon as gone.
+            Err(e) if e.kind() == io::ErrorKind::Other => true,
             Err(_) => return Ok(()),
         };
         if fresh {
@@ -131,6 +139,7 @@ mod tests {
                 charging: None
             }
         }));
+        assert!(matters(&Event::Config { error: None }));
         assert!(!matters(&Event::Knob { delta: 1 }));
     }
 }

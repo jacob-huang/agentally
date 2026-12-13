@@ -587,6 +587,9 @@ pub enum Event {
         key_unit_online: Option<bool>,
         mode: Option<Mode>,
     },
+    /// The config file was read again (it changed): `error` is why it was
+    /// not applied (the previous config stays in effect), `None` if it was.
+    Config { error: Option<String> },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,6 @@
 //! `agentally`: command-line client for `agentallyd`.
 
+mod config_guide;
 mod device;
 mod fix_lights;
 mod hooks;
@@ -205,9 +206,22 @@ enum ConfigAction {
     /// Print the effective config: built-in defaults plus your file.
     Show,
     /// Validate your file without touching the daemon.
-    Check,
+    Check {
+        /// Print the result as JSON (for scripts and coding agents), with
+        /// whether the running agentallyd applied the file. Exits 1 if the
+        /// file is invalid.
+        #[arg(long)]
+        json: bool,
+    },
     /// Print the commented built-in defaults.
     Defaults,
+    /// How to configure agentally, written for coding agents, with this
+    /// computer's current setup. Start with: "Run `agentally config guide`
+    /// and help me set up my Ulanzi AU05 keypad."
+    Guide,
+    /// Open the config file in the desktop's text editor, creating it (with
+    /// no settings, only comments) if there is none.
+    Edit,
 }
 
 #[derive(Subcommand)]
@@ -353,7 +367,7 @@ pub(crate) fn simple(path: &PathBuf, req: &Request) -> Result<Message, String> {
 fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
     match cmd {
         Cmd::Hook { .. } => unreachable!("handled in main"),
-        Cmd::Config { action } => config_cmd(action)?,
+        Cmd::Config { action } => config_cmd(path, action)?,
         Cmd::Keys { refresh } => keys_cmd(path, refresh)?,
         Cmd::Focus { app, names } => {
             match simple(
@@ -513,33 +527,7 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                     }
                 }
                 HooksAction::Status => {
-                    for agent in hooks::AGENTS {
-                        let path = agent.settings_path();
-                        if !agent.home_dir().is_dir() {
-                            continue;
-                        }
-                        // Its folder alone (Orca makes one) is not opencode.
-                        if agent == hooks::Agent::Opencode
-                            && !hooks::plugin_installed(agent, &path)
-                            && hooks::opencode_version().is_none()
-                        {
-                            continue;
-                        }
-                        let state = match std::fs::read_to_string(&path) {
-                            _ if agent.plugin() => {
-                                if hooks::plugin_installed(agent, &path) {
-                                    "installed"
-                                } else {
-                                    "missing"
-                                }
-                            }
-                            Err(_) => "missing",
-                            Ok(t) => match serde_json::from_str(&t) {
-                                Ok(v) if hooks::installed(agent, &v) => "installed",
-                                Ok(_) => "missing",
-                                Err(_) => "unreadable",
-                            },
-                        };
+                    for (agent, state, path) in hooks::states() {
                         println!("{} {state} {}", agent.name(), path.display());
                     }
                 }
@@ -644,10 +632,16 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             }
             let t0 = Instant::now();
             loop {
-                let (line, msg) = read_msg(&mut r)?;
+                let mut line = String::new();
+                if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+                    return Err("daemon closed the connection".into());
+                }
+                let line = line.trim_end();
                 if json {
                     println!("{line}");
-                } else if let Message::Event { event, .. } = msg {
+                // An event this version does not know (a newer daemon) is
+                // skipped.
+                } else if let Ok(Message::Event { event, .. }) = serde_json::from_str(line) {
                     println!("{:9.3}  {}", t0.elapsed().as_secs_f64(), describe(&event));
                 }
             }
@@ -693,6 +687,10 @@ fn describe(e: &Event) -> String {
             }
         ),
         Event::Sessions { count } => format!("sessions changed ({count})"),
+        Event::Config { error: None } => "config applied".into(),
+        Event::Config { error: Some(e) } => {
+            format!("config not applied, previous config in effect: {e}")
+        }
         Event::Device {
             connected,
             key_unit_online,
@@ -829,7 +827,7 @@ fn print_device(s: &Status) {
     }
 }
 
-fn config_cmd(action: ConfigAction) -> Result<(), String> {
+fn config_cmd(socket: &PathBuf, action: ConfigAction) -> Result<(), String> {
     use agentally_config::{default_path, Config, DEFAULT_TOML};
     let path = default_path().ok_or("cannot work out the config location (no HOME)")?;
     let read = || match std::fs::read_to_string(&path) {
@@ -862,13 +860,33 @@ fn config_cmd(action: ConfigAction) -> Result<(), String> {
             );
         }
         ConfigAction::Show => print!("{}", Config::effective_toml(read()?.as_deref())?),
-        ConfigAction::Check => match read()? {
+        ConfigAction::Check { json: false } => match read()? {
             None => println!("no file at {}: built-in defaults apply", path.display()),
             Some(text) => {
                 Config::parse(Some(&text)).map_err(|e| format!("{}: {e}", path.display()))?;
                 println!("{}: OK", path.display());
             }
         },
+        ConfigAction::Check { json: true } => {
+            let report = config_guide::check(socket, &path);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).unwrap_or_default()
+            );
+            if report["ok"] != serde_json::Value::Bool(true) {
+                std::process::exit(1);
+            }
+        }
+        ConfigAction::Guide => print!("{}", config_guide::guide(socket, &path)),
+        ConfigAction::Edit => {
+            if agentally_config::create_starter(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?
+            {
+                println!("created {}", path.display());
+            }
+            config_guide::open_in_editor(&path)?;
+            println!("opened {}", path.display());
+        }
     }
     Ok(())
 }

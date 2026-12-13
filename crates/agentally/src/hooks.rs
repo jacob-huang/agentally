@@ -376,6 +376,42 @@ impl Agent {
 }
 
 /// The `hooks` object our install adds, for printing.
+/// Each agent found on this computer with whether it has our hooks:
+/// "installed", "missing" or "unreadable", and its settings file.
+pub fn states() -> Vec<(Agent, &'static str, PathBuf)> {
+    let mut out = vec![];
+    for agent in AGENTS {
+        let path = agent.settings_path();
+        if !agent.home_dir().is_dir() {
+            continue;
+        }
+        // Its folder alone (Orca makes one) is not opencode.
+        if agent == Agent::Opencode
+            && !plugin_installed(agent, &path)
+            && opencode_version().is_none()
+        {
+            continue;
+        }
+        let state = match std::fs::read_to_string(&path) {
+            _ if agent.plugin() => {
+                if plugin_installed(agent, &path) {
+                    "installed"
+                } else {
+                    "missing"
+                }
+            }
+            Err(_) => "missing",
+            Ok(t) => match serde_json::from_str(&t) {
+                Ok(v) if installed(agent, &v) => "installed",
+                Ok(_) => "missing",
+                Err(_) => "unreadable",
+            },
+        };
+        out.push((agent, state, path));
+    }
+    out
+}
+
 pub fn snippet(agent: Agent, exe: &Path) -> Value {
     let mut v = json!({});
     let _ = install(agent, &mut v, exe);

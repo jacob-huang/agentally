@@ -127,6 +127,10 @@ impl Controls {
                 self.config_error = Some(e);
             }
         }
+        // The menus show a config error; they read status again on this.
+        hub.publish(Event::Config {
+            error: self.config_error.clone(),
+        });
     }
 
     /// Feed one engine event through the recognizer and act on gestures.

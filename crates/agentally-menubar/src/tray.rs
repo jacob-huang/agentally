@@ -22,7 +22,7 @@ use ksni::menu::StandardItem;
 use ksni::MenuItem;
 
 use crate::view::{self, Item, Mark, View};
-use crate::{client, draw, raise};
+use crate::{client, draw, edit, raise};
 
 /// Icon sizes offered; the host picks one.
 const SIZES: [u32; 4] = [22, 32, 44, 64];
@@ -140,6 +140,9 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
     if let Some(s) = &v.summary {
         m.push(text(s));
     }
+    if let Some(e) = &v.config_error {
+        m.push(text(e));
+    }
     if !v.items.is_empty() {
         m.push(MenuItem::Separator);
         let raise_works = raise::way().is_some();
@@ -169,6 +172,14 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
         m.push(text(LEGEND));
     }
     m.push(MenuItem::Separator);
+    m.push(
+        StandardItem {
+            label: view::EDIT_CONFIG.into(),
+            activate: Box::new(|_: &mut T| edit::open_config()),
+            ..Default::default()
+        }
+        .into(),
+    );
     m.push(
         StandardItem {
             label: "Hide until next login".into(),

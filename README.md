@@ -110,6 +110,22 @@ details in [docs/LIGHTS.md](docs/LIGHTS.md).
 
 Any key press also marks finished turns as seen.
 
+## Change it by asking your agent
+
+Everything above can be changed: what each key, gesture and knob turn does,
+the light patterns, voice input, bindings per application. Paste this into
+Claude Code, Codex or any other coding agent, and add what you want:
+
+    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.
+
+For example "…: make the bottom key press Ctrl+C" or "…: dim the lights
+while agents work". `agentally config guide` tells the agent how
+agentally's config works, how to check its edits and when to ask you
+first, and shows your current setup. The agent edits one file,
+`~/.config/agentally/config.toml`, which agentallyd applies within a second;
+a mistake is reported and changes nothing. By hand: **Edit config…** in the
+top-bar, tray or menu-bar menu, and [docs/CONFIG.md](docs/CONFIG.md).
+
 ## Install
 
 On Ubuntu/Debian (x86-64) or macOS (Apple silicon), in a terminal on the
@@ -247,8 +263,12 @@ Events after `subscribe` (preceded by the current device and battery state):
     {"type":"event","t_ms":…,"event":{"kind":"gesture","control":"key2","gesture":"tap"}}
     {"type":"event","t_ms":…,"event":{"kind":"voice","state":"delivered","detail":"run the tests"}}
     {"type":"event","t_ms":…,"event":{"kind":"voice_deliver","mode":"orca"}}
+    {"type":"event","t_ms":…,"event":{"kind":"config","error":null}}
 
 Buttons: `key1` (top), `key2` (middle), `key3` (bottom), `knob` (press).
+`config` comes each time the config file is read again; `error` says why it
+was not applied (the previous config stays in effect). New event kinds may
+be added: a client should skip a `kind` it does not know.
 
 ## Licence and notices
 

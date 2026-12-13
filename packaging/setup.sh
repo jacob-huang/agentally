@@ -205,4 +205,12 @@ fi
 
 step "checks"
 [ "$mac" = 0 ] || echo "macOS asks for the microphone at the first dictation; allow it."
-"$here/check.sh"
+checks=0
+"$here/check.sh" || checks=$?
+
+step "make it yours"
+echo "To change what the keys, knob and lights do, paste this into your coding agent"
+echo "and add what you want:"
+echo
+echo '    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.'
+exit "$checks"

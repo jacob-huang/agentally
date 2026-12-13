@@ -12,6 +12,7 @@
 
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -39,6 +40,38 @@ const WORDS = {
     idle: 'idle',
 };
 const SHAPES = {claude: 'circle', codex: 'square', pi: 'triangle'};
+/// Longest config error shown in the menu, in characters.
+const CONFIG_ERROR_MAX = 70;
+
+/// The menu's line for a config error: without the file's path (agentallyd
+/// puts it first), cut to fit. As in the menu bar's view.rs.
+function configErrorLine(st) {
+    let e = st?.config_error;
+    if (!e)
+        return null;
+    const path = st.config_path;
+    if (path && e.startsWith(`${path}: `))
+        e = e.slice(path.length + 2);
+    e = e.split('\n')[0];
+    const chars = [...e];
+    if (chars.length > CONFIG_ERROR_MAX)
+        e = `${chars.slice(0, CONFIG_ERROR_MAX - 1).join('')}…`;
+    return `Config not applied: ${e}`;
+}
+
+/// `agentally config edit`: creates the config file if there is none and
+/// opens it in the desktop's text editor.
+function editConfig() {
+    const cli = GLib.find_program_in_path('agentally') ??
+        GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agentally']);
+    try {
+        const proc = Gio.Subprocess.new([cli, 'config', 'edit'],
+            Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+        proc.wait_async(null, () => {});
+    } catch (e) {
+        console.error(`agentally: cannot run ${cli} config edit: ${e.message}`);
+    }
+}
 
 function dirName(cwd) {
     return cwd ? GLib.path_get_basename(cwd) : '';
@@ -172,9 +205,12 @@ class AgentallyIndicator extends PanelMenu.Button {
 
         this._header = new PopupMenu.PopupMenuItem('', {reactive: false});
         this._summary = new PopupMenu.PopupMenuItem('', {reactive: false});
+        this._configError = new PopupMenu.PopupMenuItem('', {reactive: false});
+        this._configError.label.add_style_class_name('agentally-error');
         this._sessions = new PopupMenu.PopupMenuSection();
         this.menu.addMenuItem(this._header);
         this.menu.addMenuItem(this._summary);
+        this.menu.addMenuItem(this._configError);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this.menu.addMenuItem(this._sessions);
         this._legend = new PopupMenu.PopupBaseMenuItem({reactive: false});
@@ -188,6 +224,8 @@ class AgentallyIndicator extends PanelMenu.Button {
             row.add_child(new St.Label({text: name, style_class: 'agentally-legend-name', y_align: Clutter.ActorAlign.CENTER}));
         }
         this._legend.add_child(row);
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this.menu.addAction('Edit config…', () => editConfig());
         this.menu.connect('open-state-changed', (_m, open) => {
             if (open)
                 this._refresh();
@@ -223,7 +261,7 @@ class AgentallyIndicator extends PanelMenu.Button {
 
     _onMessage(m) {
         if (m.type === 'subscribed' ||
-            (m.type === 'event' && ['agent', 'sessions', 'device', 'battery'].includes(m.event?.kind)))
+            (m.type === 'event' && ['agent', 'sessions', 'device', 'battery', 'config'].includes(m.event?.kind)))
             this._refresh();
     }
 
@@ -300,10 +338,14 @@ class AgentallyIndicator extends PanelMenu.Button {
         const list = byNumber(this._list);
         this._renderBar(state, list);
         const urgent = [...list].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))[0];
-        this.accessible_name = `Agentally: ${list.length} agents, ${WORDS[urgent?.state ?? state] ?? state}`;
+        this.accessible_name = `Agentally: ${list.length} agents, ${WORDS[urgent?.state ?? state] ?? state}` +
+            (this._running && this._status?.config_error ? '; config not applied' : '');
         this._header.label.text = this._headerText();
 
         this._summary.visible = this._running;
+        const configError = this._running ? configErrorLine(this._status) : null;
+        this._configError.visible = configError !== null;
+        this._configError.label.text = configError ?? '';
         this._summary.label.text = list.length
             ? `Agents: ${WORDS[this._status?.agent_state] ?? 'idle'}`
             : 'No agent sessions';

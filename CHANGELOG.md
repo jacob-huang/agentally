@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Configure agentally by asking your coding agent. Paste
+  ``Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.``
+  into Claude Code, Codex or any other agent and say what you want. `agentally config
+  guide` is written for agents: the rules (only the settings that change,
+  check every edit, ask before changing the keypad or the hooks), how to
+  check their work, recipes, and this computer's setup with your current
+  settings. Every recipe in it is tested against the config parser.
+  `agentally setup` ends with the prompt.
+- `agentally config check --json`: whether the file is valid and whether
+  the running agentallyd applied it (it waits for the daemon's reload after
+  a fresh save); exits 1 if the file is invalid.
+- `agentally config edit` opens the config file in the desktop's text
+  editor, first creating it with comments only (no settings, so later
+  default changes still reach you). The top-bar, tray and menu-bar menus
+  have **Edit config…** for it.
+- The menus show a config file that was not applied (`Config not applied:
+  …`, the setting and the problem); agentallyd now sends a `config` event
+  each time it reads the file, so they update at once.
+- Clients skip events they do not know (`agentally monitor`, the tray and
+  the menu bar), instead of the tray showing agentallyd as gone. A tray
+  started before this update still does that, for a few seconds after each
+  config change, until the next login.
+- The commented defaults (`agentally config defaults`) had the macro example
+  under the profiles section; it is back under `[macros]`.
 - `agentally fix-lights`, when no step helps, now says to unplug the
   charging cable before turning the keypad off and on: with the cable in,
   the power switch does not turn it off (seen twice on 2026-12-13, when the

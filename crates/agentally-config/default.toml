@@ -310,6 +310,12 @@ command = ""
 #   { wait_ms = 300 }       pause (1-10000 ms; at most 10 s per macro)
 # Example:
 #   [macros]
+#   clear_and_ask = ["Ctrl+U", { text = "/clear" }, "Return", { wait_ms = 500 }, { text = "status?" }, "Return"]
+#   [bindings.key3]
+#   double = { macro = "clear_and_ask" }
+# ---------------------------------------------------------------------------
+
+[macros]
 
 # ---------------------------------------------------------------------------
 # Updates: look for a new release on GitHub and offer it. Nothing is
@@ -335,12 +341,6 @@ every_h = 24
 #   left = "Ctrl+Shift+Tab"
 #   right = "Ctrl+Tab"
 # ---------------------------------------------------------------------------
-#   clear_and_ask = ["Ctrl+U", { text = "/clear" }, "Return", { wait_ms = 500 }, { text = "status?" }, "Return"]
-#   [bindings.key3]
-#   double = { macro = "clear_and_ask" }
-# ---------------------------------------------------------------------------
-
-[macros]
 
 # ---------------------------------------------------------------------------
 # Agent hooks: event name -> session state

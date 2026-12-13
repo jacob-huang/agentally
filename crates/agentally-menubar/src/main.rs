@@ -7,6 +7,8 @@
 #![cfg_attr(not(target_os = "macos"), allow(unused_imports))]
 
 // The shared parts, as `crate::client` and so on for `mac`.
+#[cfg(target_os = "macos")]
+pub(crate) use agentally_menubar::edit;
 #[allow(unused_imports)]
 pub(crate) use agentally_menubar::{client, front, view};
 #[cfg(target_os = "macos")]

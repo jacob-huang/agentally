@@ -100,8 +100,36 @@ pub struct View {
     pub summary: Option<String>,
     pub items: Vec<Item>,
     pub legend: bool,
+    /// Why the config file was not applied (the previous config is in
+    /// effect), for a line in the menu.
+    pub config_error: Option<String>,
     /// For VoiceOver and the tooltip.
     pub accessible: String,
+}
+
+/// The menu item that opens the config file.
+pub const EDIT_CONFIG: &str = "Edit config…";
+
+/// Longest config error shown in the menu, in characters.
+const CONFIG_ERROR_MAX: usize = 70;
+
+/// The menu's line for a config error: without the file's path (agentallyd
+/// puts it first), cut to fit.
+fn config_error_line(st: &Status) -> Option<String> {
+    let e = st.config_error.as_deref()?;
+    let e = st
+        .config_path
+        .as_deref()
+        .and_then(|p| e.strip_prefix(p))
+        .and_then(|r| r.strip_prefix(": "))
+        .unwrap_or(e);
+    let e = e.lines().next().unwrap_or("");
+    let short: String = if e.chars().count() > CONFIG_ERROR_MAX {
+        e.chars().take(CONFIG_ERROR_MAX - 1).chain(['…']).collect()
+    } else {
+        e.to_owned()
+    };
+    Some(format!("Config not applied: {short}"))
 }
 
 fn mark_text(s: &SessionInfo) -> String {
@@ -229,7 +257,25 @@ pub fn view(snap: &Snapshot) -> View {
             })
             .collect(),
         legend: !list.is_empty(),
-        accessible: format!("Agentally: {} agents, {urgent_words}", list.len()),
+        config_error: snap
+            .status
+            .as_ref()
+            .filter(|_| snap.running)
+            .and_then(config_error_line),
+        accessible: format!(
+            "Agentally: {} agents, {urgent_words}{}",
+            list.len(),
+            if snap.running
+                && snap
+                    .status
+                    .as_ref()
+                    .is_some_and(|s| s.config_error.is_some())
+            {
+                "; config not applied"
+            } else {
+                ""
+            }
+        ),
     }
 }
 
@@ -361,6 +407,38 @@ mod tests {
         assert_eq!(off.marks[0].color, color("offline"));
         assert_eq!(off.header, "agentallyd is not running");
         assert_eq!(off.summary, None);
+    }
+
+    #[test]
+    fn a_config_error_shows_without_the_path_and_cut_to_fit() {
+        let mut s = online(vec![]);
+        assert_eq!(view(&s).config_error, None);
+        let st = s.status.as_mut().unwrap();
+        st.config_path = Some("/home/u/.config/agentally/config.toml".into());
+        st.config_error = Some(
+            "/home/u/.config/agentally/config.toml: bindings.key2.tap: unknown modifier \"ctlr\""
+                .into(),
+        );
+        let v = view(&s);
+        assert_eq!(
+            v.config_error.as_deref(),
+            Some("Config not applied: bindings.key2.tap: unknown modifier \"ctlr\"")
+        );
+        assert_eq!(
+            v.accessible,
+            "Agentally: 0 agents, idle; config not applied"
+        );
+
+        s.status.as_mut().unwrap().config_error = Some("x".repeat(200));
+        let line = view(&s).config_error.unwrap();
+        assert!(line.ends_with('…'));
+        assert_eq!(
+            line.chars().count(),
+            "Config not applied: ".len() + CONFIG_ERROR_MAX
+        );
+
+        s.running = false;
+        assert_eq!(view(&s).config_error, None);
     }
 
     #[test]

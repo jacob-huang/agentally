@@ -112,6 +112,12 @@ define_class!(
             }
         }
 
+        /// Open the config file.
+        #[unsafe(method(editConfig:))]
+        fn edit_config(&self, _sender: &NSMenuItem) {
+            crate::edit::open_config();
+        }
+
         /// Quit until the next login.
         #[unsafe(method(quit:))]
         fn quit(&self, _sender: &NSMenuItem) {
@@ -312,6 +318,9 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
     if let Some(s) = &v.summary {
         menu.addItem(&text_item(mtm, s));
     }
+    if let Some(e) = &v.config_error {
+        menu.addItem(&text_item(mtm, e));
+    }
     if !v.items.is_empty() {
         menu.addItem(&NSMenuItem::separatorItem(mtm));
     }
@@ -363,6 +372,13 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
         ));
     }
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    let edit = NSMenuItem::new(mtm);
+    edit.setTitle(&NSString::from_str(view::EDIT_CONFIG));
+    unsafe {
+        edit.setTarget(Some(target));
+        edit.setAction(Some(sel!(editConfig:)));
+    }
+    menu.addItem(&edit);
     let quit = NSMenuItem::new(mtm);
     quit.setTitle(&NSString::from_str("Hide until next login"));
     unsafe {
