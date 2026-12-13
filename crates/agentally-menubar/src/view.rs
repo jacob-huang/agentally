@@ -247,6 +247,11 @@ pub fn demo() -> Snapshot {
             connected: true,
             key_unit_online: Some(true),
             agent_state: Some(AgentState::Waiting),
+            battery: Some(agentally_api::Battery {
+                millivolts: 4000,
+                percent: Some(80),
+                charging: Some(false),
+            }),
             ..Status::default()
         }),
         sessions: vec![

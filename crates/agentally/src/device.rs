@@ -154,6 +154,44 @@ fn print(s: &DeviceSettings) {
             _ => unknown(),
         },
     );
+    row(
+        "breathing speed",
+        s.breathing_level.map_or_else(unknown, breathing),
+    );
+}
+
+/// One LED's breathing level as a speed.
+fn speed_text(level: u8) -> String {
+    match agentally_api::speed_of_level(level) {
+        Some(v) => format!(
+            "{v} of {}, {} s per breath",
+            agentally_api::SPEED_MAX,
+            agentally_api::BREATH_SECONDS[usize::from(v - 1)]
+        ),
+        None => format!("no breathing (level {level})"),
+    }
+}
+
+/// Breathing levels of key 1, 2, 3 and the knob. Key 1 does not show in
+/// Active mode and holds the keypad's own speed while agentally sets the
+/// others for the current state.
+fn breathing(l: [u8; 4]) -> String {
+    let [own, rest @ ..] = l;
+    if rest.iter().all(|x| *x == own) {
+        speed_text(own)
+    } else if rest.iter().all(|x| *x == rest[0]) {
+        format!(
+            "{} now; the keypad's own {}",
+            speed_text(rest[0]),
+            speed_text(own)
+        )
+    } else {
+        let speeds: Vec<String> = l
+            .iter()
+            .map(|x| agentally_api::speed_of_level(*x).map_or("none".into(), |v| v.to_string()))
+            .collect();
+        format!("per LED (key 1, 2, 3, knob) {}", speeds.join(", "))
+    }
 }
 
 #[cfg(test)]
@@ -178,5 +216,19 @@ mod tests {
         assert!(parse(Setting::Brightness, "21").is_err());
         assert_eq!(duration(3600), "1 h");
         assert_eq!(duration(300), "5 min");
+    }
+
+    #[test]
+    fn breathing_levels_read_as_speeds() {
+        assert_eq!(breathing([2; 4]), "4 of 6, 1.3 s per breath");
+        assert_eq!(
+            breathing([2, 4, 4, 4]),
+            "2 of 6, 3.3 s per breath now; the keypad's own 4 of 6, 1.3 s per breath"
+        );
+        assert_eq!(
+            breathing([2, 0, 5, 6]),
+            "per LED (key 1, 2, 3, knob) 4, 6, 1, none"
+        );
+        assert_eq!(speed_text(6), "no breathing (level 6)");
     }
 }

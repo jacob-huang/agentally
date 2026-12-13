@@ -186,6 +186,15 @@ pub const BRIGHTNESS_MAX: u8 = 20;
 /// is 4 (1.3 s). docs/LIGHTS.md has the measurements.
 pub const SPEED_MIN: u8 = 1;
 pub const SPEED_MAX: u8 = 6;
+
+/// Seconds per breath at speed 1 to 6 (camera, 2026-12-12).
+pub const BREATH_SECONDS: [f32; 6] = [4.3, 3.3, 2.3, 1.3, 0.7, 0.5];
+
+/// The `speed` a lighting record's breathing level stands for: level 5 to
+/// 0 is speed 1 to 6; `None` for level 6 and up, which do not breathe.
+pub fn speed_of_level(level: u8) -> Option<u8> {
+    (level < SPEED_MAX).then(|| SPEED_MAX - level)
+}
 pub const STANDBY_DELAY_RANGE: std::ops::RangeInclusive<u32> = 10..=3600;
 pub const SLEEP_DELAY_RANGE: std::ops::RangeInclusive<u32> = 60..=86_400;
 

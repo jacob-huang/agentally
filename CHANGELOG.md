@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.11
+
+- `agentally device` shows the breathing speed: the current state's and,
+  when a state sets its own, the keypad's own (`2 of 6, 3.3 s per breath
+  now; the keypad's own 4 of 6, 1.3 s per breath`).
+- `agentally-menubar --demo` shows made-up agents instead of the daemon's,
+  for screenshots. The README now has the macOS menu bar next to the GNOME
+  top bar.
+
 ## 0.3.10
 
 - Breathing speed per state: `speed = 1..6` in `[lights.<state>]`, from

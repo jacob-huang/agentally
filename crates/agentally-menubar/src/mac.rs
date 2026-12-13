@@ -430,11 +430,13 @@ pub fn main() -> i32 {
     };
     match args.first().map(String::as_str) {
         Some("--render") => return render(&args[1..]),
+        Some("--demo") => {}
         Some("-h" | "--help") => {
             println!(
                 "agentally-menubar: the Agentally menu bar indicator (macOS). A mark per agent:\n\
                  shape = which agent, colour = its state, ID inside. Started at login by\n\
-                 Agentally.app; `--render FILE.png [demo]` writes the bar as a picture."
+                 Agentally.app; `--render FILE.png [demo]` writes the bar as a picture;\n\
+                 `--demo` shows made-up agents (for screenshots) instead of the daemon's."
             );
             return 0;
         }
@@ -452,6 +454,12 @@ pub fn main() -> i32 {
     menu.setAutoenablesItems(false);
     item.setMenu(Some(&menu));
     let target = Target::new(mtm);
+    if args.first().map(String::as_str) == Some("--demo") {
+        // Made-up agents for screenshots; the daemon is not asked.
+        apply(&item, &menu, &target, &view::view(&view::demo()), mtm);
+        app.run();
+        return 0;
+    }
     apply(
         &item,
         &menu,

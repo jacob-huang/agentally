@@ -21,6 +21,10 @@ before 0.3.0; updating moves everything to the new name.
 Codex working (blue square 2), Claude Code done (green circle 3) and pi
 working (blue triangle 4); the open menu lists them with their folders and
 the keypad's battery](docs/topbar.png)
+![The macOS menu bar with the same four agents; the open menu lists them with
+their folders, the keypad's battery and the legend](docs/menubar.png)
+
+The GNOME top bar (left) and the macOS menu bar (right), with made-up agents.
 
 ## What it does
 

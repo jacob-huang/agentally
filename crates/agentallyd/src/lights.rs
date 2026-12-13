@@ -33,6 +33,13 @@ mod speed_tests {
         let l: Vec<u8> = (1..=6).map(super::breathe_level).collect();
         assert_eq!(l, [5, 4, 3, 2, 1, 0]);
         assert_eq!(super::breathe_level(4), 2, "the keypad's own");
+        for v in 1..=6 {
+            assert_eq!(
+                agentally_api::speed_of_level(super::breathe_level(v)),
+                Some(v)
+            );
+        }
+        assert_eq!(agentally_api::speed_of_level(6), None);
     }
 }
 
