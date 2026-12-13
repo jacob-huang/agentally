@@ -27,7 +27,8 @@ the keypad's battery](docs/topbar.png)
 - **Agent state on the LEDs.** Claude Code and Codex hooks, a pi extension (and any agent running in
   [Orca](https://github.com/stablyai/orca),
   polled through its CLI) report working, waiting, done and error; the LEDs
-  show the most urgent state across all sessions ([docs/LIGHTS.md](docs/LIGHTS.md)).
+  show the most urgent state across all sessions ([what the lights
+  mean](#what-the-lights-mean)).
 - **Voice input.** Hold the top key and speak; local whisper.cpp transcribes
   and the text is typed at the cursor, pasted, or sent straight to the waiting
   agent's Orca terminal ([docs/VOICE.md](docs/VOICE.md)).
@@ -55,6 +56,24 @@ the keypad's battery](docs/topbar.png)
 - **Plays nice with the firmware.** After 5 idle minutes the keys go back to
   the firmware so the key unit can sleep; the next press wakes agentally and
   still counts. Stopping the daemon restores your own LED settings.
+
+## What the lights mean
+
+Most urgent first:
+
+| What you see | Meaning |
+| --- | --- |
+| All lights solid | Listening: voice input is recording or transcribing |
+| Middle and bottom keys and knob breathing | Waiting: an agent needs approval or an answer |
+| Bottom key solid, knob breathing | Error: a turn failed |
+| Knob breathing | Working |
+| Middle key and knob solid | Done, and you haven't looked yet |
+| Knob solid, then dark after a few seconds | Idle |
+
+With several agents, the most urgent state shows. The top key's light stays
+off while agentally drives the keypad, so "all lights" means the middle key,
+the bottom key and the knob. Every pattern can be changed in the config;
+details in [docs/LIGHTS.md](docs/LIGHTS.md).
 
 ## Default controls
 
