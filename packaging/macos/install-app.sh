@@ -22,6 +22,24 @@ for d in "$HOME/Library/Application Support" "$HOME/Library/Logs" "$HOME/.config
         mv "$d/vibekey" "$d/agentally" && ln -s agentally "$d/vibekey"
     fi
 done
+# One install at a time: two at once (an update and a reinstall) leave the
+# app's files and the running programs from different versions.
+lock="$HOME/Library/Application Support/agentally/install.lock"
+mkdir -p "$(dirname "$lock")"
+if ! mkdir "$lock" 2>/dev/null; then
+    pid=$(cat "$lock/pid" 2>/dev/null || true)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        echo "another agentally install is running (process $pid); try again when it has finished" >&2
+        exit 1
+    fi
+    # Left behind by an install that was killed.
+    rm -rf "$lock"
+    mkdir "$lock"
+fi
+echo $$ > "$lock/pid"
+unlock() { rm -rf "$lock"; }
+trap unlock EXIT
+trap 'exit 1' HUP INT TERM
 sign="$HOME/Library/Application Support/agentally/signing"
 kc="$sign/agentally.keychain-db"
 [ ! -f "$sign/vibekey.keychain-db" ] || [ -e "$kc" ] || mv "$sign/vibekey.keychain-db" "$kc"
@@ -59,8 +77,7 @@ search() (
     # shellcheck disable=SC2086 # one keychain per line
     security list-keychains -d user -s "$@" $searched
 )
-trap search EXIT
-trap 'exit 1' HUP INT TERM
+trap 'search; unlock' EXIT
 search "$kc"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.whisper" "$app/Contents/Helpers/whisper-server"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.cli" "$app/Contents/MacOS/agentally"
@@ -68,7 +85,7 @@ codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.menubar" "$ap
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id" "$app"
 codesign --verify --strict "$app"
 search
-trap - EXIT HUP INT TERM
+trap unlock EXIT
 
 # Stop the running programs first; the daemon hands the keys and lights back.
 stop() {

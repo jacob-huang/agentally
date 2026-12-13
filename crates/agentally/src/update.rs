@@ -233,6 +233,14 @@ fn run_update(yes: bool) -> Result<Option<Version>, String> {
             return Ok(None);
         }
     }
+    // Something else may have installed while the question waited (a
+    // reinstall, another update): never put an older release over it.
+    if let Some(now) = installed_version(&install) {
+        if now >= r.version {
+            println!("agentally {now} was installed in the meantime; nothing to do.");
+            return Ok(None);
+        }
+    }
     let tmp = TempDir::new()?;
     let file = asset(&install, r.version);
     for f in [file.as_str(), "SHA256SUMS"] {
@@ -257,6 +265,27 @@ fn run_update(yes: bool) -> Result<Option<Version>, String> {
     }
     println!("agentally {} is installed.", r.version);
     Ok(Some(r.version))
+}
+
+/// The installed copy's version as it is on disk now; this process may be
+/// older.
+fn installed_version(install: &Install) -> Option<Version> {
+    let exe = match install {
+        Install::Deb => PathBuf::from("/usr/bin/agentally"),
+        Install::App(app) => app.join("Contents/MacOS/agentally"),
+    };
+    let out = Command::new(exe)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    // `agentally 0.3.17`
+    Version::parse(
+        String::from_utf8_lossy(&out.stdout)
+            .split_whitespace()
+            .nth(1)?,
+    )
 }
 
 fn asset(install: &Install, v: Version) -> String {
@@ -474,6 +503,21 @@ mod tests {
             install_of(Path::new("/home/a/agentally/target/release/agentally")),
             None
         );
+    }
+
+    #[test]
+    fn the_version_on_disk_is_read_from_the_installed_command() {
+        let d = TempDir::new().unwrap();
+        let macos = d.0.join("Agentally.app/Contents/MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        let exe = macos.join("agentally");
+        std::fs::write(&exe, "#!/bin/sh\necho agentally 0.9.1\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let app = Install::App(d.0.join("Agentally.app"));
+        assert_eq!(installed_version(&app), Version::parse("0.9.1"));
+        std::fs::remove_file(&exe).unwrap();
+        assert_eq!(installed_version(&app), None);
     }
 
     #[test]

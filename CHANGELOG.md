@@ -29,6 +29,12 @@
   and timing, in words, with your own settings marked "(yours)".
 - The menus show agentally's version, note a menu older than agentallyd
   ("log in again to update it"), and show an available update.
+- Two installs at once no longer mix versions. On macOS the install
+  (`agentally update`, install.sh) refuses to run while another is running;
+  and `agentally update` checks the installed version again after you
+  answer, so a question left waiting does not put an older release over a
+  newer one installed meanwhile (seen on 2026-12-13: the app's files were
+  0.3.16 while the 0.3.17 programs ran).
 
 ## 0.3.16
 
