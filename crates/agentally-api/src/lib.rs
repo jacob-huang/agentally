@@ -37,6 +37,14 @@ pub fn socket_path() -> PathBuf {
         .join("agentallyd.sock")
 }
 
+/// Present while agentally is quit (`agentally stop`, "Quit agentally" in a
+/// menu): the menus hide instead of showing agentallyd as missing.
+/// agentallyd removes it when it starts. Next to the socket, so on Linux it
+/// is gone at logout with the rest of the runtime directory.
+pub fn quit_marker(socket: &std::path::Path) -> PathBuf {
+    socket.with_file_name("quit")
+}
+
 /// Agent state, most urgent first: the derived `Ord` is the LED priority
 /// (`Listening < Waiting < …`), so the minimum across sessions wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

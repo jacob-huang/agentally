@@ -182,8 +182,16 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
     );
     m.push(
         StandardItem {
-            label: "Hide until next login".into(),
+            label: view::HIDE.into(),
             activate: Box::new(|_: &mut T| std::process::exit(0)),
+            ..Default::default()
+        }
+        .into(),
+    );
+    m.push(
+        StandardItem {
+            label: view::QUIT.into(),
+            activate: Box::new(|_: &mut T| edit::quit()),
             ..Default::default()
         }
         .into(),
@@ -529,7 +537,12 @@ pub fn main() -> i32 {
     let mut icons = Icons::default();
     let mut last: Option<View> = None;
     // The demo sends one snapshot and is done; the icons stay up.
+    let quit = agentally_api::quit_marker(&agentally_api::socket_path());
     while let Ok(snap) = rx.recv() {
+        // Quit (`agentally stop`, here or from a terminal): leave with it.
+        if !demo && !snap.running && quit.exists() {
+            return 0;
+        }
         let v = view::view(&snap);
         if last.as_ref() == Some(&v) {
             continue;
@@ -665,6 +678,9 @@ mod tests {
             .collect();
         assert_eq!(labels[0], "Keypad: connected");
         assert!(labels.contains(&"claude   my__proj1   working".to_string()));
-        assert_eq!(labels.last().unwrap(), "Hide until next login");
+        assert_eq!(
+            labels[labels.len() - 3..],
+            [view::EDIT_CONFIG, view::HIDE, view::QUIT]
+        );
     }
 }

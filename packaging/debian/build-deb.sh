@@ -19,7 +19,8 @@ root=$out/agentally_${version}_${arch}
 rm -rf "$root"
 install -d "$root/DEBIAN" "$root/usr/bin" "$root/usr/lib/udev/rules.d" "$root/usr/lib/systemd/user" \
     "$root/usr/lib/agentally/whisper" "$root/usr/share/agentally" "$root/usr/share/doc/agentally" \
-    "$root/usr/share/gnome-shell/extensions/agentally@agentally" "$root/etc/xdg/autostart"
+    "$root/usr/share/gnome-shell/extensions/agentally@agentally" "$root/etc/xdg/autostart" \
+    "$root/usr/share/applications"
 
 install -m 0755 -s target/release/agentallyd target/release/agentally target/release/agentally-tray "$root/usr/bin/"
 # The command's name before 0.3.0: hooks and scripts written then call it.
@@ -28,6 +29,11 @@ install -m 0644 packaging/linux/70-agentally.rules "$root/usr/lib/udev/rules.d/"
 # Tray icons on desktops other than GNOME, started at login.
 install -m 0644 packaging/linux/agentally-tray.desktop "$root/etc/xdg/autostart/"
 echo /etc/xdg/autostart/agentally-tray.desktop > "$root/DEBIAN/conffiles"
+# "Agentally" in the app list: `agentally start`, after a quit. Not named
+# agentally.desktop: GNOME Shell would then file agentally's notifications
+# (notify-send -a agentally) under this app and drop each one as soon as
+# notify-send exits.
+install -m 0644 packaging/linux/io.github.jacob_huang.agentally.desktop "$root/usr/share/applications/"
 install -m 0644 packaging/linux/agentallyd.service packaging/linux/agentally-whisper.service "$root/usr/lib/systemd/user/"
 install -m 0755 "$whisper/whisper-server" "$root/usr/lib/agentally/whisper/"
 install -m 0644 "$whisper"/*.so* "$root/usr/lib/agentally/whisper/"
@@ -131,6 +137,11 @@ if [ "$1" = configure ]; then
     for user in $(loginctl list-users --no-legend 2>/dev/null | awk '$1 >= 1000 {print $2}'); do
         as() { timeout 20 systemctl --user --machine="$user@.host" "$@" >/dev/null 2>&1; }
         as daemon-reload || true
+        # Since 0.3.17 speech-to-text is wanted by agentallyd.service, not at
+        # login on its own: move an enabled one over.
+        if as is-enabled agentally-whisper.service; then
+            as reenable agentally-whisper.service || true
+        fi
         for unit in agentallyd.service agentally-whisper.service; do
             if [ -n "$2" ]; then
                 as try-restart "$unit" || true

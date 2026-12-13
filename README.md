@@ -59,7 +59,11 @@ The GNOME top bar and the macOS menu bar (top), and the KDE Plasma tray
   battery and every agent; a click brings the agent to the front: its Orca
   terminal, or else the window it runs in (on macOS, in Terminal and
   iTerm2, also its tab; macOS asks once to let Agentally control them).
-  On macOS, "Hide until next login" in the menu removes it for now.
+  "Hide until next login" in the tray and menu-bar menus removes the icons
+  and leaves agentally running; "Quit agentally" in every menu (or
+  `agentally stop`) stops agentallyd and the speech-to-text server until
+  the next login, and the keypad goes back to its own keys. `agentally
+  start` or, on Linux, "Agentally" in the app list starts it again.
   Trays fit one square icon per program, so on KDE Plasma, Cinnamon, XFCE
   and other desktops with tray icons each agent gets its own icon (up to
   six, then "+N"); a left click brings the agent to the front, as its line

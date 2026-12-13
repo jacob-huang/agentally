@@ -9,6 +9,12 @@ export function socketPath() {
     return GLib.build_filenamev([GLib.get_user_runtime_dir(), 'agentally', 'agentallyd.sock']);
 }
 
+/// Present while agentally is quit (`agentally stop`); agentallyd removes it
+/// when it starts.
+export function quitMarkerPath() {
+    return GLib.build_filenamev([GLib.get_user_runtime_dir(), 'agentally', 'quit']);
+}
+
 function connect(cancellable) {
     return new Promise((resolve, reject) => {
         new Gio.SocketClient().connect_async(

@@ -59,6 +59,8 @@ fn main() -> ExitCode {
         }
     };
     log!("listening on {}", path.display());
+    // Started again after a quit: the menus show again.
+    let _ = std::fs::remove_file(agentally_api::quit_marker(&path));
 
     let stop = Arc::new(AtomicBool::new(false));
     for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {

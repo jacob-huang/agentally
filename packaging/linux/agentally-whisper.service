@@ -1,6 +1,10 @@
 [Unit]
 Description=Local speech-to-text for agentally voice input (whisper.cpp server)
 Documentation=https://github.com/jacob-huang/agentally/blob/main/docs/VOICE.md
+# Lives as long as agentallyd: started with it (enabled into
+# agentallyd.service.wants, see [Install]), stopped and restarted with it.
+PartOf=agentallyd.service
+After=agentallyd.service
 
 [Service]
 Type=simple
@@ -20,4 +24,4 @@ RestartSec=5
 Nice=5
 
 [Install]
-WantedBy=default.target
+WantedBy=agentallyd.service

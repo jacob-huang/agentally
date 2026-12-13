@@ -34,7 +34,10 @@ The server is part of the package (on macOS it uses the GPU). Setup downloads
 the model to `~/.local/share/agentally/models/` and starts the user service
 `agentally-whisper` (on macOS a login agent), which listens on
 `127.0.0.1:8178`. agentallyd itself needs
-no restart; it talks to whatever answers at `voice.stt.url`.
+no restart; it talks to whatever answers at `voice.stt.url`. The server
+lives as long as agentallyd: on Linux it starts, stops and restarts with
+`agentallyd.service`; on both, "Quit agentally" (`agentally stop`) stops it
+and `agentally start` starts it again.
 
 | Model | Size | 11 s clip on a Ryzen 7 255, 8 threads | Notes |
 | --- | --- | --- | --- |

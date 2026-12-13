@@ -1,5 +1,20 @@
 # Changes
 
+## Unreleased
+
+- **Quit agentally** in the top-bar, tray and menu-bar menus, and
+  `agentally stop`: stops agentallyd and the speech-to-text server until
+  the next login (freeing the speech model's ~500 MB) and closes the menus;
+  the keypad goes back to its own keys. `agentally start` starts everything
+  again without logging in again, and on Linux so does **Agentally** in the
+  app list. "Hide until next login" stays, for hiding the icons only.
+- The speech-to-text server lives as long as agentallyd: on Linux
+  `agentally-whisper.service` is now part of `agentallyd.service` and
+  wanted by it, so it starts, stops and restarts with the daemon instead
+  of on its own at login (the package moves an enabled one over).
+- The config guide tells coding agents how to change the speech model
+  (`agentally setup --model …`).
+
 ## 0.3.16
 
 - The socket API is documented and versioned: [docs/API.md](docs/API.md)

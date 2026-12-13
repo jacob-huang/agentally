@@ -4,6 +4,7 @@ mod config_guide;
 mod device;
 mod fix_lights;
 mod hooks;
+mod lifecycle;
 mod update;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -128,6 +129,14 @@ enum Cmd {
     },
     /// Check an installed agentally: services, keypad, hooks, voice.
     Check,
+    /// Quit agentally until the next login, as "Quit agentally" in the
+    /// menus does: stops agentallyd and the speech-to-text server and closes
+    /// the menus. The keypad keeps working with its own keys.
+    Stop,
+    /// Start agentally again after a quit without logging in again; also
+    /// brings back tray icons hidden until the next login. On Linux the
+    /// "Agentally" entry in the app list does the same.
+    Start,
     /// Remove agentally from this computer: its hooks in Claude Code, Codex
     /// and pi (other hooks stay, each file backed up), the GNOME extension,
     /// the services, on macOS the app with its login agents, signing keychain
@@ -585,6 +594,8 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             return update::script("setup.sh", &args);
         }
         Cmd::Check => return update::script("check.sh", &[]),
+        Cmd::Stop => return lifecycle::stop(path),
+        Cmd::Start => return lifecycle::start(path),
         Cmd::Uninstall { all, yes } => {
             let args: Vec<String> = [(all, "--all"), (yes, "--yes")]
                 .into_iter()

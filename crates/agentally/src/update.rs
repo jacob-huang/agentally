@@ -372,7 +372,7 @@ fn install_deb(deb: &Path) -> Result<(), String> {
     }
 }
 
-fn desktop_notify(text: &str) {
+pub(crate) fn desktop_notify(text: &str) {
     let mut cmd = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/osascript");
         // The text is an argument, never part of the script.

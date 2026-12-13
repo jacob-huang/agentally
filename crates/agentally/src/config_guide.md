@@ -116,7 +116,12 @@ Voice input (`[voice]`): `language` ("en", "de", "auto"), `prompt` (names
 and jargon to recognise), `[voice.replace]` (fix words the model keeps
 getting wrong), `deliver` ("type", "orca" or "command"), `submit` (press
 Return after the text). The speech-to-text service is `[voice.stt]`; the
-default is a local server that `agentally setup` installs.
+default is a local server that `agentally setup` installs. Its model is not
+in the config file: `agentally setup --model base.en` switches to a smaller,
+faster one (142 MB in memory instead of about 500 for the default
+`small.en`), `--model large-v3-turbo` to a more accurate one; a model
+without `.en` in its name understands other languages (then set
+`language`). Setup downloads the model; ask first, as with the hooks.
 
 Timing: `[gestures]` hold_ms and double_tap_ms; `[sessions]` done_decay_s;
 `[device]` idle_handoff_s (hand the keys back to the keypad after this

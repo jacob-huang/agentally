@@ -109,6 +109,10 @@ pub struct View {
 
 /// The menu item that opens the config file.
 pub const EDIT_CONFIG: &str = "Edit config…";
+/// Removes the icons, agentally keeps running.
+pub const HIDE: &str = "Hide until next login";
+/// Stops agentally (`agentally stop`) until the next login.
+pub const QUIT: &str = "Quit agentally";
 
 /// Longest config error shown in the menu, in characters.
 const CONFIG_ERROR_MAX: usize = 70;

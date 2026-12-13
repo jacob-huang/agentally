@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Agentally
+GenericName=Keypad for AI coding agents
+Comment=Start agentally again after "Quit agentally", without logging in again
+Exec=agentally start
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;
+Keywords=keypad;ulanzi;au05;agents;claude;codex;

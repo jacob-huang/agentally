@@ -118,10 +118,16 @@ define_class!(
             crate::edit::open_config();
         }
 
-        /// Quit until the next login.
+        /// Hide until the next login; agentally keeps running.
+        #[unsafe(method(hide:))]
+        fn hide(&self, _sender: &NSMenuItem) {
+            std::process::exit(0);
+        }
+
+        /// Quit agentally until the next login.
         #[unsafe(method(quit:))]
         fn quit(&self, _sender: &NSMenuItem) {
-            std::process::exit(0);
+            crate::edit::quit();
         }
     }
 
@@ -379,8 +385,15 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
         edit.setAction(Some(sel!(editConfig:)));
     }
     menu.addItem(&edit);
+    let hide = NSMenuItem::new(mtm);
+    hide.setTitle(&NSString::from_str(view::HIDE));
+    unsafe {
+        hide.setTarget(Some(target));
+        hide.setAction(Some(sel!(hide:)));
+    }
+    menu.addItem(&hide);
     let quit = NSMenuItem::new(mtm);
-    quit.setTitle(&NSString::from_str("Hide until next login"));
+    quit.setTitle(&NSString::from_str(view::QUIT));
     unsafe {
         quit.setTarget(Some(target));
         quit.setAction(Some(sel!(quit:)));

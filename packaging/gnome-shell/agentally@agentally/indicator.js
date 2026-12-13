@@ -23,7 +23,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {request, subscribe} from './daemon.js';
+import {quitMarkerPath, request, subscribe} from './daemon.js';
 
 const RECONNECT_S = 5;
 const REFRESH_S = 30;
@@ -59,17 +59,18 @@ function configErrorLine(st) {
     return `Config not applied: ${e}`;
 }
 
-/// `agentally config edit`: creates the config file if there is none and
-/// opens it in the desktop's text editor.
-function editConfig() {
+/// Run the agentally command: `config edit` (creates the config file if
+/// there is none and opens it in the desktop's text editor) or `stop` (quit
+/// until the next login). `done` runs when it has finished.
+function runAgentally(args, done = () => {}) {
     const cli = GLib.find_program_in_path('agentally') ??
         GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agentally']);
     try {
-        const proc = Gio.Subprocess.new([cli, 'config', 'edit'],
+        const proc = Gio.Subprocess.new([cli, ...args],
             Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
-        proc.wait_async(null, () => {});
+        proc.wait_async(null, () => done());
     } catch (e) {
-        console.error(`agentally: cannot run ${cli} config edit: ${e.message}`);
+        console.error(`agentally: cannot run ${cli} ${args.join(' ')}: ${e.message}`);
     }
 }
 
@@ -225,7 +226,8 @@ class AgentallyIndicator extends PanelMenu.Button {
         }
         this._legend.add_child(row);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this.menu.addAction('Edit config…', () => editConfig());
+        this.menu.addAction('Edit config…', () => runAgentally(['config', 'edit']));
+        this.menu.addAction('Quit agentally', () => runAgentally(['stop'], () => this._refresh()));
         this.menu.connect('open-state-changed', (_m, open) => {
             if (open)
                 this._refresh();
@@ -334,6 +336,10 @@ class AgentallyIndicator extends PanelMenu.Button {
     }
 
     _render() {
+        // Quit: no icon until agentallyd runs again (it removes the marker;
+        // the reconnect every few seconds then finds it).
+        this.container.visible = this._running ||
+            !GLib.file_test(quitMarkerPath(), GLib.FileTest.EXISTS);
         const state = this._state();
         const list = byNumber(this._list);
         this._renderBar(state, list);

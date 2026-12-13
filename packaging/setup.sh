@@ -177,7 +177,8 @@ if [ "$voice" = 1 ]; then
         mkdir -p "$(dirname "$conf")"
         printf '[Service]\nEnvironment=MODEL=%s\nEnvironment=THREADS=%s\n' "$model" "$threads" > "$conf"
         systemctl --user daemon-reload
-        systemctl --user enable -q agentally-whisper.service
+        # reenable: one set up before 0.3.17 was wanted at login, not by agentallyd.
+        systemctl --user reenable -q agentally-whisper.service
         systemctl --user restart agentally-whisper.service
     fi
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
