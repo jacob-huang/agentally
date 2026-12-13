@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.13
 
 - Tray menus show every agent's mark in its state's colour. An agent that
   cannot be brought to the front (not in Orca) had its line disabled, and
