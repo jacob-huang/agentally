@@ -377,8 +377,10 @@ impl Agent {
 
 /// The `hooks` object our install adds, for printing.
 /// Each agent found on this computer with whether it has our hooks:
-/// "installed", "missing" or "unreadable", and its settings file.
+/// "installed", "outdated" (a plugin from another version), "missing" or
+/// "unreadable", and its settings file.
 pub fn states() -> Vec<(Agent, &'static str, PathBuf)> {
+    let exe = std::env::current_exe().ok();
     let mut out = vec![];
     for agent in AGENTS {
         let path = agent.settings_path();
@@ -394,7 +396,12 @@ pub fn states() -> Vec<(Agent, &'static str, PathBuf)> {
         }
         let state = match std::fs::read_to_string(&path) {
             _ if agent.plugin() => {
-                if plugin_installed(agent, &path) {
+                if exe
+                    .as_deref()
+                    .is_some_and(|e| plugin_outdated(agent, &path, e))
+                {
+                    "outdated"
+                } else if plugin_installed(agent, &path) {
                     "installed"
                 } else {
                     "missing"
@@ -682,6 +689,24 @@ pub fn plugin_installed(agent: Agent, path: &Path) -> bool {
     fs::read_to_string(path).is_ok_and(|t| t.starts_with(plugin_marker(agent)))
 }
 
+/// Ours, but not what this agentally writes: from another version, or
+/// calling another copy of agentally.
+pub fn plugin_outdated(agent: Agent, path: &Path, exe: &Path) -> bool {
+    fs::read_to_string(path)
+        .is_ok_and(|t| t.starts_with(plugin_marker(agent)) && t != plugin_text(agent, exe))
+}
+
+/// At the start of a pi or opencode session (from `agentally hook`):
+/// rewrite our plugin if it is outdated, so an update reaches it without
+/// `agentally hooks install`. The agent loads it at its next start. True
+/// when it was rewritten.
+pub fn refresh_plugin(agent: Agent, exe: &Path) -> bool {
+    let path = agent.settings_path();
+    agent.plugin()
+        && plugin_outdated(agent, &path, exe)
+        && install_plugin(agent, &path, exe).is_ok()
+}
+
 /// Read, edit and write the settings file, keeping a timestamped backup.
 pub fn edit_settings(
     path: &Path,
@@ -804,6 +829,33 @@ mod tests {
         fs::write(ext.join("vibekey.ts"), "// mine\n").unwrap();
         assert!(!install_plugin(Agent::Pi, &path, exe).unwrap());
         assert!(ext.join("vibekey.ts").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_plugin_from_another_version_is_outdated_until_rewritten() {
+        let dir =
+            std::env::temp_dir().join(format!("agentally-pi-outdated-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("agentally.ts");
+        let exe = Path::new("/usr/bin/agentally");
+        assert!(!plugin_outdated(Agent::Pi, &path, exe));
+        install_plugin(Agent::Pi, &path, exe).unwrap();
+        assert!(!plugin_outdated(Agent::Pi, &path, exe));
+        // An older agentally's text, or one calling another copy.
+        let old = fs::read_to_string(&path).unwrap().replace("queue", "q");
+        fs::write(&path, old).unwrap();
+        assert!(plugin_outdated(Agent::Pi, &path, exe));
+        assert!(plugin_outdated(
+            Agent::Pi,
+            &path,
+            Path::new("/opt/agentally")
+        ));
+        install_plugin(Agent::Pi, &path, exe).unwrap();
+        assert!(!plugin_outdated(Agent::Pi, &path, exe));
+        // Someone else's file is never ours to rewrite.
+        fs::write(&path, "// mine\n").unwrap();
+        assert!(!plugin_outdated(Agent::Pi, &path, exe));
         fs::remove_dir_all(&dir).unwrap();
     }
 

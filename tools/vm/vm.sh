@@ -1,11 +1,11 @@
 #!/bin/bash
-# Test machines for agentally's tray icons on desktops other than GNOME
-# (see README.md here).
+# Test machines for agentally's tray icons on desktops other than GNOME,
+# and for the GNOME extension on a real GNOME session (see README.md here).
 # QEMU + KVM, no libvirt. Each machine is a disk layered on the Ubuntu cloud
 # image, set up by cloud-init with a desktop, auto-login, SSH and the guest
 # agent. One machine at a time.
 #
-#   vm.sh create NAME DESKTOP   DESKTOP: kde | cinnamon | xfce | sway | hyprland
+#   vm.sh create NAME DESKTOP   DESKTOP: gnome | kde | cinnamon | xfce | sway | hyprland
 #   vm.sh start NAME            boots headless; SSH on localhost:2222
 #   vm.sh ssh NAME [CMD...]     runs as the test user
 #   vm.sh shot NAME FILE.png    screenshot of the virtual screen
@@ -24,13 +24,14 @@ die() { echo "vm.sh: $*" >&2; exit 1; }
 
 packages() {
     case $1 in
+        gnome) echo "ubuntu-desktop-minimal" ;;
         kde) echo "kde-plasma-desktop sddm" ;;
         cinnamon) echo "cinnamon-desktop-environment lightdm slick-greeter" ;;
         xfce) echo "xubuntu-core lightdm" ;;
         # swaybar (Sway's own) has a tray; Hyprland gets Waybar.
         sway) echo "sway foot" ;;
         hyprland) echo "hyprland waybar foot fonts-font-awesome" ;;
-        *) die "unknown desktop $1 (kde, cinnamon, xfce, sway, hyprland)" ;;
+        *) die "unknown desktop $1 (gnome, kde, cinnamon, xfce, sway, hyprland)" ;;
     esac
 }
 
@@ -38,6 +39,8 @@ autologin() {
     # cloud-init write_files entry for the display manager's auto-login.
     local path body
     case $1 in
+        gnome) path=/etc/gdm3/custom.conf
+             body=$'[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=tester' ;;
         kde) path=/etc/sddm.conf.d/autologin.conf
              body=$'[Autologin]\nUser=tester\nSession=plasma' ;;
         cinnamon) path=/etc/lightdm/lightdm.conf.d/50-autologin.conf
@@ -75,6 +78,12 @@ nolock() {
     # A script, run as the test user at login, that stops screen locking
     # and blanking: nobody watches these screens.
     case $1 in
+        gnome) cat <<'EOS'
+gsettings set org.gnome.desktop.screensaver lock-enabled false
+gsettings set org.gnome.desktop.session idle-delay 0
+gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing
+EOS
+        ;;
         kde) cat <<'EOS'
 kwriteconfig6 --file kscreenlockerrc --group Daemon --key Autolock false
 kwriteconfig6 --file kscreenlockerrc --group Daemon --key LockOnResume false
@@ -150,8 +159,11 @@ $(nolock "$desktop" | sed 's/^/      /')
       Name=No screen locking (test machine)
       Exec=/usr/local/bin/vm-nolock
 runcmd:
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y $(packages "$desktop")
+  # Keep the auto-login file written above when the package brings its own.
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $(packages "$desktop")
   - systemctl set-default graphical.target
+  # GNOME's first-login wizard would sit over the desktop.
+  - apt-get purge -y gnome-initial-setup 2>/dev/null || true
   - [sh, -c, "if [ -x /usr/sbin/lightdm ]; then echo /usr/sbin/lightdm > /etc/X11/default-display-manager; systemctl disable gdm3 2>/dev/null; systemctl enable --force lightdm; fi"]
   - systemctl enable --now qemu-guest-agent
 power_state:

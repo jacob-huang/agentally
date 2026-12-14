@@ -78,6 +78,10 @@ own state; check there before you look for a fault.
   - Claude Code: `disableAllHooks` in the user's or the project's settings
     turns all hooks off.
 - "not installed": `agentally hooks install <agent>` (ask first).
+- "outdated" (pi, opencode): the plugin file is from another agentally
+  version, or calls another copy of agentally. It rewrites itself when the
+  agent next starts a session, and the agent loads it at the start after
+  that; `agentally hooks install <agent>` does it now.
 - "the last report found agentallyd not running": it was stopped then.
   Nothing to fix if it runs now.
 

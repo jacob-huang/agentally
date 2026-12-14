@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- pi's and opencode's agentally plugins keep up with updates: when one is
+  from another agentally version, `agentally hook` rewrites it at the
+  agent's next session start (the agent loads it at the start after that).
+  Until then `agentally hooks status` and `agentally check` call it
+  "outdated" and say so; `agentally hooks install <agent>` does it at
+  once. Before, only `agentally setup` rewrote them, so the 0.3.18 pi fix
+  did not reach existing installs.
+- `tools/vm/vm.sh create NAME gnome`: a GNOME test machine (Ubuntu's
+  minimal desktop, auto-login), for the top-bar extension.
+
 ## 0.3.18
 
 - Each agent in the top-bar, tray and menu-bar menus says why it is in its

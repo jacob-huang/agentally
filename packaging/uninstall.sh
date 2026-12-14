@@ -75,7 +75,7 @@ echo "$hooks" | while read -r agent st file; do
     [ -n "$agent" ] || continue
     case "$agent:$st" in
         # pi also to remove its extension from before 0.3.0.
-        *:installed|pi:*) "$agentally" hooks uninstall "$agent" ;;
+        *:installed|*:outdated|pi:*) "$agentally" hooks uninstall "$agent" ;;
         *:unreadable) echo "$file is unreadable; check it for agentally hooks by hand" ;;
     esac
 done

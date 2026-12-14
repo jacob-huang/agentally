@@ -179,6 +179,11 @@ pub fn check(
                  session started before the install may need restarting)",
                 file.display()
             )),
+            ("outdated", _) => Line::Note(format!(
+                "{name} plugin in {} is from another agentally version: it updates itself \
+                 when {name} next starts a session, or now with agentally hooks install {name}",
+                file.display()
+            )),
             ("missing", _) => Line::Note(format!(
                 "{name} hooks not installed: agentally hooks install {name} (agents in Orca \
                  still show, up to 5 s late)"
@@ -259,6 +264,11 @@ mod tests {
                 PathBuf::from("/h/.codex/hooks.json"),
             ),
             (Agent::Pi, "missing", PathBuf::from("/h/.pi/x.ts")),
+            (
+                Agent::Opencode,
+                "outdated",
+                PathBuf::from("/h/.config/opencode/plugins/agentally.ts"),
+            ),
         ];
         let last = |a: &str| {
             (a == "claude").then(|| Report {
@@ -281,6 +291,8 @@ mod tests {
         assert!(matches!(&lines[1], Line::Note(t) if t.contains("no report yet")));
         assert!(matches!(&lines[2], Line::Note(t) if t.contains("/hooks")));
         assert!(matches!(&lines[3], Line::Note(t) if t.contains("hooks install pi")));
-        assert_eq!(lines[4], Line::Fail(problems[0].text.clone()));
+        assert!(matches!(&lines[4], Line::Note(t)
+            if t.contains("updates itself") && t.contains("hooks install opencode")));
+        assert_eq!(lines[5], Line::Fail(problems[0].text.clone()));
     }
 }

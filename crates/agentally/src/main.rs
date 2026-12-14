@@ -434,6 +434,15 @@ fn run_hook(path: &PathBuf, agent: &str, event: Option<&str>) {
     // For `agentally hooks status`: installed hooks that never run are
     // invisible otherwise.
     hookreport::record(agent, &noted, delivered);
+    // An update reaches pi's and opencode's plugin files this way.
+    if noted == "session_start" {
+        if let (Ok(a), Ok(exe)) = (
+            <hooks::Agent as clap::ValueEnum>::from_str(agent, true),
+            std::env::current_exe(),
+        ) {
+            hooks::refresh_plugin(a, &exe);
+        }
+    }
 }
 
 pub(crate) fn simple(path: &PathBuf, req: &Request) -> Result<Message, String> {

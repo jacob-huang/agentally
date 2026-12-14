@@ -1,9 +1,10 @@
-# Test machines for the tray icons
+# Test machines for the tray icons and the GNOME top bar
 
 `agentally-tray` shows agents in the tray of Linux desktops other than GNOME.
 These scripts test it on KDE Plasma, Cinnamon, XFCE, Sway (with swaybar)
 and Hyprland (with Waybar) in QEMU virtual
-machines, with no keypad and no real agents. The same machines also run real
+machines, with no keypad and no real agents. A GNOME machine tests the
+top-bar extension on a real session ([below](#gnome)). The same machines also run real
 coding agents against a fake model, to test their hooks
 ([below](#real-agents-against-a-fake-model)).
 
@@ -82,6 +83,17 @@ click switches to the agent's workspace.
   first (`systemctl --user stop agentallyd`): an update dialog of its own
   can take the focus mid-test.
 - After a reboot, the tray starts by itself (XDG autostart).
+
+## GNOME
+
+`vm.sh create gnome gnome` installs Ubuntu's minimal GNOME desktop, logged
+in automatically on Wayland (rendered in software). After a package
+install, `agentally setup --no-voice --no-hooks` enables the extension; log
+out and back in once (`sudo -A systemctl restart gdm3` logs in again by
+itself) to load its loader. From then on the extension reloads its menu
+within seconds of a package install, so a test of an update is: install one
+version, then another, and take a screenshot with the menu open
+(`click.sh gnome X 15` on the top-bar icon) after each.
 
 ## Real agents against a fake model
 
