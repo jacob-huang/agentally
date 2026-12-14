@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.20
 
 - The menus say where dictation goes (**Dictation: types at the cursor**,
   **…goes to the waiting agent in Orca**) and switch it in a submenu,
