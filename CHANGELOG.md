@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.18
 
 - Each agent in the top-bar, tray and menu-bar menus says why it is in its
   state and how long ago: "asks to run Bash · just now", "running Read ·
