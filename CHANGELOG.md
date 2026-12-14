@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.19
 
 - pi's and opencode's agentally plugins keep up with updates: when one is
   from another agentally version, `agentally hook` rewrites it at the
