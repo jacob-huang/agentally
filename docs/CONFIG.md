@@ -336,6 +336,27 @@ You are asked at most once a day, and not again about a version you skip.
 Nothing is installed without your answer. `agentally status` shows a waiting
 update, `agentally update` installs it.
 
+## Coding agents
+
+The model each coding agent runs with when agentally opens it. Any name
+the agent's `--model` takes; `""` (the default) leaves the agent's own
+choice. Agents: `claude`, `codex`, `pi`, `gemini`, `qwen`.
+
+| Table | Used by |
+| --- | --- |
+| `coding_agents.configure` | **Configure with …**, `agentally config agent`, setup's offer to make the keys yours |
+| `coding_agents.fix` | **Fix with …**, `agentally fix`, `config agent --fix`; unset: the configure model |
+
+    [coding_agents.configure]
+    claude = "sonnet"                    # sonnet, opus, haiku or a full id
+    pi = "area51/qwen3.8-flash-next"     # pi: provider/id
+
+    [coding_agents.fix]
+    claude = "opus"                      # finding a cause pays off a stronger model
+
+A mistake elsewhere in the file does not cost the fix model: `agentally fix`
+reads only this table.
+
 ## Per-application profiles
 
 A profile changes some bindings while a given application has the focus:

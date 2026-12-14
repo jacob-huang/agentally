@@ -99,9 +99,11 @@ Three levels, the most specific wins:
        hold = { voice = "hold", deliver = "orca" }
        double = { voice = "toggle", deliver = "type" }
 
-2. **Runtime switch** (until agentallyd restarts): double-tap the knob
-   (`voice_deliver_toggle`, flips between typing and Orca with a desktop
-   notification), or
+2. **Runtime switch** (until agentallyd restarts): the **Dictation**
+   submenu in the top-bar, tray and menu-bar menus (it says where
+   dictation goes now, and offers the config's choice back after a
+   switch), double-tap the knob (`voice_deliver_toggle`, flips between
+   typing and Orca with a desktop notification), or
 
        agentally voice deliver orca       # type, orca, command
        agentally voice deliver default    # back to the config

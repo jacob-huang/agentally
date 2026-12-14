@@ -16,6 +16,18 @@ pub const MESSAGE: &str = "Run `agentally config guide`, then help me configure 
 keypad. Start with a short list of what I can change (keys and knob gestures, lights, voice \
 input, per-application profiles, timings) and what I have set now, then ask me what I would like.";
 
+/// The model `[coding_agents]` sets for `agent` (`fixing`: for `agentally
+/// fix`), if any. Only that table is read, so a mistake elsewhere in the file
+/// (often the reason for a fix) does not cost the choice.
+pub(crate) fn model(config: &Path, agent: &CodingAgent, fixing: bool) -> Option<String> {
+    let text = std::fs::read_to_string(config).ok()?;
+    let table: toml::Table = text.parse().ok()?;
+    let mut only = toml::Table::new();
+    only.insert("coding_agents".into(), table.get("coding_agents")?.clone());
+    let c = agentally_config::Config::parse(Some(&only.to_string())).ok()?;
+    c.coding_agents.model(agent.id, fixing).map(str::to_owned)
+}
+
 /// Commands Claude Code may run without asking: the guide's first step,
 /// and checking its edits.
 const ALLOWED: &[&str] = &["Bash(agentally config:*)"];
@@ -108,7 +120,7 @@ pub fn run(socket: &PathBuf, path: &Path, a: Args) -> Result<(), String> {
         Some(agent) => Run {
             dir: dir.to_owned(),
             program: agents::find(agent).ok_or("the agent's command went away")?,
-            args: agent.args(MESSAGE, ALLOWED),
+            args: agent.args(MESSAGE, ALLOWED, model(path, agent, false).as_deref()),
             login: true,
         },
         // No agent here: the settings in words, which end with how to change

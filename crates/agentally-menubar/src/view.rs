@@ -101,6 +101,20 @@ pub struct AgentChoice {
     pub picked: bool,
 }
 
+/// Where dictation goes, for the "Dictation" submenu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dictation {
+    /// "Dictation: types at the cursor".
+    pub title: String,
+    /// The choices: label, and the mode `agentally voice deliver` takes.
+    pub options: Vec<(&'static str, &'static str)>,
+    /// The one in effect, if it is among them.
+    pub selected: Option<usize>,
+    /// Switched in the menu, by the knob or by `agentally voice deliver`
+    /// (until agentallyd restarts): offer "Back to the config's choice".
+    pub switched: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
     /// One mark per agent (up to [`MAX_MARKS`]); otherwise a single overall
@@ -125,6 +139,40 @@ pub struct View {
     pub update: Option<String>,
     /// Installed coding agents; empty: none.
     pub agents: Vec<AgentChoice>,
+    /// `None` while the daemon is not running.
+    pub dictation: Option<Dictation>,
+}
+
+/// Goes back to the config's delivery, in the "Dictation" submenu.
+pub const DICTATION_DEFAULT: &str = "Back to the config's choice";
+
+/// Where dictation goes, in words, from `status.voice_deliver`.
+pub fn dictation_words(mode: &str) -> &str {
+    match mode {
+        "type" => "types at the cursor",
+        "orca" => "goes to the waiting agent in Orca",
+        "command" => "goes to your command",
+        other => other,
+    }
+}
+
+fn dictation(snap: &Snapshot) -> Option<Dictation> {
+    let st = snap.status.as_ref().filter(|_| snap.running)?;
+    let mode = st.voice_deliver.as_deref()?;
+    let mut options = vec![
+        ("Type at the cursor", "type"),
+        ("Send to the waiting agent in Orca", "orca"),
+    ];
+    // Only for those who set up a command (it needs voice.deliver_command).
+    if mode == "command" {
+        options.push(("Run my command", "command"));
+    }
+    Some(Dictation {
+        title: format!("Dictation: {}", dictation_words(mode)),
+        selected: options.iter().position(|(_, m)| *m == mode),
+        options,
+        switched: st.voice_deliver_switched,
+    })
 }
 
 /// Opens the settings, in words, in a terminal.
@@ -308,6 +356,7 @@ pub fn view(snap: &Snapshot) -> View {
             .and_then(|s| s.update.as_ref())
             .map(|u| format!("Update available: {u} (agentally update)")),
         agents: agent_choices(snap),
+        dictation: dictation(snap),
     }
 }
 
@@ -592,6 +641,39 @@ mod tests {
                 "pi   proj3   done · just now",
             ]
         );
+    }
+
+    #[test]
+    fn dictation_says_where_it_goes_and_offers_the_rest() {
+        let mut s = online(vec![]);
+        assert_eq!(view(&s).dictation, None, "no delivery reported");
+        let st = s.status.as_mut().unwrap();
+        st.voice_deliver = Some("type".into());
+        let d = view(&s).dictation.unwrap();
+        assert_eq!(d.title, "Dictation: types at the cursor");
+        assert_eq!(
+            d.options.iter().map(|(_, m)| *m).collect::<Vec<_>>(),
+            ["type", "orca"]
+        );
+        assert_eq!(d.selected, Some(0));
+        assert!(!d.switched);
+
+        let st = s.status.as_mut().unwrap();
+        st.voice_deliver = Some("orca".into());
+        st.voice_deliver_switched = true;
+        let d = view(&s).dictation.unwrap();
+        assert_eq!(d.title, "Dictation: goes to the waiting agent in Orca");
+        assert_eq!(d.selected, Some(1));
+        assert!(d.switched, "offers the config's choice back");
+
+        // A command only shows for those who set one up.
+        s.status.as_mut().unwrap().voice_deliver = Some("command".into());
+        let d = view(&s).dictation.unwrap();
+        assert_eq!(d.options[2], ("Run my command", "command"));
+        assert_eq!(d.selected, Some(2));
+
+        s.running = false;
+        assert_eq!(view(&s).dictation, None);
     }
 
     #[test]

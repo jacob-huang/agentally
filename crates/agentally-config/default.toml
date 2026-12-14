@@ -327,6 +327,32 @@ check = true
 every_h = 24
 
 # ---------------------------------------------------------------------------
+# Coding agents: the model each one runs with when agentally opens it.
+# "" = the agent's own default. Any name the agent's --model takes, e.g.
+#   claude = "sonnet"                  (Claude Code: sonnet, opus, haiku, a full id)
+#   codex = "gpt-5-codex"
+#   pi = "area51/qwen3.8-flash-next"   (pi: provider/id)
+# [coding_agents.configure]: "Configure with …", `agentally config agent`
+# and setup's offer to make the keys yours.
+# [coding_agents.fix]: "Fix with …" and `agentally fix`; "" = the configure
+# model. A stronger model here pays off: fixing means finding a cause.
+# ---------------------------------------------------------------------------
+
+[coding_agents.configure]
+claude = ""
+codex = ""
+pi = ""
+gemini = ""
+qwen = ""
+
+[coding_agents.fix]
+claude = ""
+codex = ""
+pi = ""
+gemini = ""
+qwen = ""
+
+# ---------------------------------------------------------------------------
 # Per-application profiles: bindings that apply while a matching application
 # has the focus, laid over [bindings] (gestures a profile leaves out keep
 # their usual binding). `match` lists application ids or window classes, any

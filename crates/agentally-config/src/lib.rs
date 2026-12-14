@@ -226,6 +226,24 @@ pub struct Updates {
     pub check: Option<Duration>,
 }
 
+/// `[coding_agents]`: the model each coding agent runs with when agentally
+/// opens it, by agent id; absent: the agent's own default.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CodingAgents {
+    configure: HashMap<String, String>,
+    fix: HashMap<String, String>,
+}
+
+impl CodingAgents {
+    /// The model for `agent` (an id from `agentally_api::agents`): for
+    /// fixing, its fix model if set, else its configure model.
+    pub fn model(&self, agent: &str, fixing: bool) -> Option<&str> {
+        let fix = fixing.then(|| self.fix.get(agent)).flatten();
+        fix.or_else(|| self.configure.get(agent))
+            .map(String::as_str)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Device {
     pub idle_handoff: Option<Duration>,
@@ -361,6 +379,7 @@ pub struct Config {
     pub voice: Voice,
     pub orca: Orca,
     pub updates: Updates,
+    pub coding_agents: CodingAgents,
     hooks: HashMap<String, HashMap<String, HookOutcome>>,
 }
 
@@ -563,6 +582,7 @@ struct Raw {
     voice: RawVoice,
     orca: RawOrca,
     updates: RawUpdates,
+    coding_agents: RawCodingAgents,
     hooks: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     macros: BTreeMap<String, Value>,
@@ -644,6 +664,37 @@ fn yes() -> bool {
 struct RawUpdates {
     check: bool,
     every_h: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCodingAgents {
+    configure: BTreeMap<String, String>,
+    fix: BTreeMap<String, String>,
+}
+
+/// One `[coding_agents.<table>]`: known agents only, blanks dropped.
+fn models(table: &str, raw: BTreeMap<String, String>) -> Result<HashMap<String, String>, String> {
+    let mut out = HashMap::new();
+    for (agent, model) in raw {
+        if agentally_api::agents::by_id(&agent).is_none() {
+            let known: Vec<&str> = agentally_api::agents::AGENTS.iter().map(|a| a.id).collect();
+            return Err(format!(
+                "coding_agents.{table}.{agent}: unknown coding agent ({})",
+                known.join(", ")
+            ));
+        }
+        let model = model.trim();
+        if model.starts_with('-') {
+            return Err(format!(
+                "coding_agents.{table}.{agent}: {model:?} is not a model name"
+            ));
+        }
+        if !model.is_empty() {
+            out.insert(agent, model.to_owned());
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -844,6 +895,10 @@ fn validate(t: Table) -> Result<Config, String> {
                 .updates
                 .check
                 .then(|| secs(raw.updates.every_h.clamp(1, 24 * 365) * 3600)),
+        },
+        coding_agents: CodingAgents {
+            configure: models("configure", raw.coding_agents.configure)?,
+            fix: models("fix", raw.coding_agents.fix)?,
         },
         voice,
         hooks,
@@ -1151,6 +1206,36 @@ fn parse_action(v: &Value, macros: &HashMap<String, Vec<Step>>) -> Result<Action
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_per_coding_agent_with_one_for_fixing() {
+        let c = Config::builtin();
+        assert_eq!(c.coding_agents.model("claude", false), None);
+        assert_eq!(c.coding_agents.model("claude", true), None);
+        let c = Config::parse(Some(
+            "[coding_agents.configure]\nclaude = \"sonnet\"\npi = \"area51/qwen3.8-flash-next\"\n\
+             [coding_agents.fix]\nclaude = \" opus \"\n",
+        ))
+        .unwrap();
+        assert_eq!(c.coding_agents.model("claude", false), Some("sonnet"));
+        assert_eq!(c.coding_agents.model("claude", true), Some("opus"));
+        // No fix model: the configure one.
+        assert_eq!(
+            c.coding_agents.model("pi", true),
+            Some("area51/qwen3.8-flash-next")
+        );
+        assert_eq!(c.coding_agents.model("codex", true), None);
+        let e = Config::parse(Some("[coding_agents.fix]\nclaud = \"opus\"\n")).unwrap_err();
+        assert!(
+            e.contains("coding_agents.fix.claud: unknown coding agent (claude, codex"),
+            "{e}"
+        );
+        let e = Config::parse(Some(
+            "[coding_agents.configure]\nclaude = \"--dangerously\"\n",
+        ))
+        .unwrap_err();
+        assert!(e.contains("is not a model name"), "{e}");
+    }
 
     #[test]
     fn the_starter_file_is_the_defaults_and_is_never_overwritten() {

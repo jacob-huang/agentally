@@ -78,6 +78,7 @@ fn matters(e: &Event) -> bool {
             | Event::Device { .. }
             | Event::Battery { .. }
             | Event::Config { .. }
+            | Event::VoiceDeliver { .. }
     )
 }
 

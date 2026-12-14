@@ -231,6 +231,46 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
             .into(),
         );
     }
+    if let Some(d) = &v.dictation {
+        let modes: Vec<&'static str> = d.options.iter().map(|(_, m)| *m).collect();
+        let mut submenu: Vec<MenuItem<T>> = vec![RadioGroup {
+            // None selected: past the end.
+            selected: d.selected.unwrap_or(usize::MAX),
+            select: Box::new(move |_: &mut T, i: usize| {
+                if let Some(m) = modes.get(i) {
+                    edit::deliver(m);
+                }
+            }),
+            options: d
+                .options
+                .iter()
+                .map(|(l, _)| RadioItem {
+                    label: label(l),
+                    ..Default::default()
+                })
+                .collect(),
+        }
+        .into()];
+        if d.switched {
+            submenu.push(MenuItem::Separator);
+            submenu.push(
+                StandardItem {
+                    label: view::DICTATION_DEFAULT.into(),
+                    activate: Box::new(|_: &mut T| edit::deliver("default")),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
+        m.push(
+            SubMenu {
+                label: label(&d.title),
+                submenu,
+                ..Default::default()
+            }
+            .into(),
+        );
+    }
     if !no_agent {
         m.push(
             StandardItem {

@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- The menus say where dictation goes (**Dictation: types at the cursor**,
+  **…goes to the waiting agent in Orca**) and switch it in a submenu,
+  with the config's choice offered back after a switch. Before, only the
+  knob's double-tap and `agentally voice deliver` did, out of sight.
+- A model per coding agent: `[coding_agents.configure]` sets the model
+  Configure opens each agent with, `[coding_agents.fix]` the one Fix uses
+  (unset: the configure model), e.g. `claude = "opus"` for fixing. Any
+  name the agent's `--model` takes; "" keeps the agent's own default.
+- docs/COMPARISON.md is gone.
+
 ## 0.3.19
 
 - pi's and opencode's agentally plugins keep up with updates: when one is

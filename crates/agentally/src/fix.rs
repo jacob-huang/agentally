@@ -173,7 +173,11 @@ pub fn run(socket: &PathBuf, config: &Path, said: Option<&str>) -> Result<(), St
     let run = Run {
         dir: dir.to_owned(),
         program: agentally_api::agents::find(agent).ok_or("the agent's command went away")?,
-        args: agent.args(&message, ALLOWED),
+        args: agent.args(
+            &message,
+            ALLOWED,
+            crate::configure::model(config, agent, true).as_deref(),
+        ),
         login: true,
     };
     // Typed in a terminal: there. From a menu: a new one.

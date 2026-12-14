@@ -30,9 +30,12 @@ impl CodingAgent {
     /// The command line, after the program, that opens an interactive
     /// session with `message` as its first message; `allowed` are Claude
     /// Code permission rules (`Bash(agentally check)`), for agents that take
-    /// them.
-    pub fn args(&self, message: &str, allowed: &[&str]) -> Vec<String> {
+    /// them; `model` goes to `--model`, which all of them take.
+    pub fn args(&self, message: &str, allowed: &[&str], model: Option<&str>) -> Vec<String> {
         let mut v = Vec::new();
+        if let Some(m) = model {
+            v.extend(["--model".to_owned(), m.to_owned()]);
+        }
         if let PromptArg::Flag(f) = self.prompt {
             v.push(f.to_owned());
         }
@@ -240,19 +243,27 @@ mod tests {
     fn the_message_goes_where_each_agent_reads_it() {
         let claude = by_id("claude").unwrap();
         assert_eq!(
-            claude.args("hi", &["Bash(agentally config:*)", "Bash(agentally check)"]),
+            claude.args(
+                "hi",
+                &["Bash(agentally config:*)", "Bash(agentally check)"],
+                Some("opus")
+            ),
             [
+                "--model",
+                "opus",
                 "hi",
                 "--allowedTools",
                 "Bash(agentally config:*)",
                 "Bash(agentally check)"
             ]
         );
-        assert_eq!(claude.args("hi", &[]), ["hi"]);
-        assert_eq!(by_id("codex").unwrap().args("hi", &["Read"]), ["hi"]);
+        assert_eq!(claude.args("hi", &[], None), ["hi"]);
+        assert_eq!(by_id("codex").unwrap().args("hi", &["Read"], None), ["hi"]);
         assert_eq!(
-            by_id("gemini").unwrap().args("hi", &[]),
-            ["--prompt-interactive", "hi"]
+            by_id("gemini")
+                .unwrap()
+                .args("hi", &[], Some("gemini-3-pro")),
+            ["--model", "gemini-3-pro", "--prompt-interactive", "hi"]
         );
         assert_eq!(display_name("droid"), "Factory Droid");
         assert_eq!(display_name("qwen"), "Qwen Code");

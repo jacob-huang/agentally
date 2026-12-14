@@ -54,6 +54,13 @@ function problemLine(text) {
         : chars.join('');
 }
 
+/// Where dictation goes, in words: as the menu bar's view.rs.
+const DICTATION = {
+    type: 'types at the cursor',
+    orca: 'goes to the waiting agent in Orca',
+    command: 'goes to your command',
+};
+
 /// How long ago, in words: as agentally_api::ago.
 function ago(ms) {
     const s = Math.floor((ms ?? 0) / 1000);
@@ -277,6 +284,9 @@ export const Indicator = GObject.registerClass({
             this._agents.length ? ['config', 'agent'] : ['config', 'summary', '--window']));
         this._agentMenu = new PopupMenu.PopupSubMenuMenuItem('Coding agent');
         this.menu.addMenuItem(this._agentMenu);
+        this._dictation = new PopupMenu.PopupSubMenuMenuItem('Dictation');
+        this._dictationKey = null;
+        this.menu.addMenuItem(this._dictation);
         this._showSettings = this.menu.addAction('Show settings…',
             () => runAgentally(['config', 'summary', '--window']));
         this.menu.addAction('Quit agentally', () => runAgentally(['stop'], () => this._refresh()));
@@ -328,6 +338,38 @@ export const Indicator = GObject.registerClass({
         this._renderProblems();
     }
 
+    /// Where dictation goes, and the choices: switches with `agentally voice
+    /// deliver` until agentallyd restarts.
+    _renderDictation() {
+        const mode = this._running ? this._status?.voice_deliver : null;
+        const switched = Boolean(this._status?.voice_deliver_switched);
+        this._dictation.visible = Boolean(mode);
+        if (!mode)
+            return;
+        this._dictation.label.text = `Dictation: ${DICTATION[mode] ?? mode}`;
+        // Rebuilt only on a change: an open submenu would close.
+        const key = `${mode} ${switched}`;
+        if (key === this._dictationKey)
+            return;
+        this._dictationKey = key;
+        const options = [['Type at the cursor', 'type'], ['Send to the waiting agent in Orca', 'orca']];
+        // Only for those who set up a command (voice.deliver_command).
+        if (mode === 'command')
+            options.push(['Run my command', 'command']);
+        this._dictation.menu.removeAll();
+        for (const [label, m] of options) {
+            const item = new PopupMenu.PopupMenuItem(label);
+            item.setOrnament(m === mode ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+            item.connect('activate', () => runAgentally(['voice', 'deliver', m]));
+            this._dictation.menu.addMenuItem(item);
+        }
+        if (switched) {
+            this._dictation.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            this._dictation.menu.addAction("Back to the config's choice",
+                () => runAgentally(['voice', 'deliver', 'default']));
+        }
+    }
+
     _problemList() {
         return this._running ? this._status?.problems ?? [] : [];
     }
@@ -371,7 +413,7 @@ export const Indicator = GObject.registerClass({
 
     _onMessage(m) {
         if (m.type === 'subscribed' ||
-            (m.type === 'event' && ['agent', 'sessions', 'device', 'battery', 'config'].includes(m.event?.kind)))
+            (m.type === 'event' && ['agent', 'sessions', 'device', 'battery', 'config', 'voice_deliver'].includes(m.event?.kind)))
             this._refresh();
     }
 
@@ -460,6 +502,7 @@ export const Indicator = GObject.registerClass({
 
         this._summary.visible = this._running;
         this._renderProblems();
+        this._renderDictation();
         this._version.label.text = this._versionText();
         const update = this._running ? this._status?.update : null;
         this._update.visible = Boolean(update);

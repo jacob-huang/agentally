@@ -129,7 +129,10 @@ The top-bar, tray and menu-bar menus do this for you: **Configure with
 Claude Code…** opens your coding agent in a terminal with a first message
 that has it list what you can change and ask what you want (**Coding
 agent** picks Claude Code, Codex, pi, Gemini CLI or Qwen Code; without
-one, the default is the agent you used last). **Show settings…** shows
+one, the default is the agent you used last; `[coding_agents]` in the
+config picks the model it runs with, and a stronger one for fixing).
+**Dictation: …** says where dictation goes and switches it between typing
+at the cursor and the waiting agent in Orca. **Show settings…** shows
 what every key, gesture, light and voice setting does now, in words, with
 your own changes marked; so does `agentally config summary`. By hand:
 `agentally config edit` and [docs/CONFIG.md](docs/CONFIG.md).
@@ -217,7 +220,7 @@ in `~/.local/share/agentally` unless you add `--all`.
 ## Everyday use
 
 Everyday commands: `agentally status`, `agentally check`, `agentally fix`, `agentally monitor` (live events),
-`agentally sessions`, `agentally keys`, `agentally device`, `agentally voice deliver [type|orca]`.
+`agentally sessions`, `agentally keys`, `agentally device`, `agentally voice deliver [type|orca]` (or **Dictation** in the menus).
 If the keypad's lights stay dark while it works otherwise, run
 `agentally fix-lights` before turning it off and on. Unplug its charging
 cable first: with the cable in, the power switch does not turn it off.

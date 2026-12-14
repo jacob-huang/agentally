@@ -44,6 +44,8 @@ struct Ivars {
     fronts: RefCell<Vec<Option<Front>>>,
     /// The coding agents' ids, by tag in the "Coding agent" submenu.
     agents: RefCell<Vec<&'static str>>,
+    /// The delivery modes, by tag in the "Dictation" submenu.
+    deliver: RefCell<Vec<&'static str>>,
 }
 
 /// The app an agent runs in: the nearest of its processes that is a
@@ -143,6 +145,23 @@ define_class!(
             }
         }
 
+        /// Send dictation there (`agentally voice deliver`).
+        #[unsafe(method(deliver:))]
+        fn deliver(&self, sender: &NSMenuItem) {
+            let mode = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|i| self.ivars().deliver.borrow().get(i).copied());
+            if let Some(mode) = mode {
+                crate::edit::deliver(mode);
+            }
+        }
+
+        /// Back to the config's delivery.
+        #[unsafe(method(deliverDefault:))]
+        fn deliver_default(&self, _sender: &NSMenuItem) {
+            crate::edit::deliver("default");
+        }
+
         /// Hide until the next login; agentally keeps running.
         #[unsafe(method(hide:))]
         fn hide(&self, _sender: &NSMenuItem) {
@@ -164,6 +183,7 @@ impl Target {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             fronts: RefCell::new(vec![]),
             agents: RefCell::new(vec![]),
+            deliver: RefCell::new(vec![]),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -453,6 +473,31 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
         }
         let holder = NSMenuItem::new(mtm);
         holder.setTitle(&NSString::from_str(view::CODING_AGENT));
+        holder.setSubmenu(Some(&sub));
+        menu.addItem(&holder);
+    }
+    if let Some(d) = &v.dictation {
+        *target.ivars().deliver.borrow_mut() = d.options.iter().map(|(_, m)| *m).collect();
+        let sub = NSMenu::new(mtm);
+        for (i, (l, _)) in d.options.iter().enumerate() {
+            let m = action_item(mtm, target, l, sel!(deliver:));
+            m.setTag(i as isize);
+            if d.selected == Some(i) {
+                m.setState(objc2_app_kit::NSControlStateValueOn);
+            }
+            sub.addItem(&m);
+        }
+        if d.switched {
+            sub.addItem(&NSMenuItem::separatorItem(mtm));
+            sub.addItem(&action_item(
+                mtm,
+                target,
+                view::DICTATION_DEFAULT,
+                sel!(deliverDefault:),
+            ));
+        }
+        let holder = NSMenuItem::new(mtm);
+        holder.setTitle(&NSString::from_str(&d.title));
         holder.setSubmenu(Some(&sub));
         menu.addItem(&holder);
     }

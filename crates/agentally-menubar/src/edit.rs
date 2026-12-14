@@ -84,6 +84,12 @@ pub fn choose(id: &str) {
     });
 }
 
+/// Switch where dictation goes (`agentally voice deliver MODE`; "default"
+/// goes back to the config). agentallyd announces it, and the menus follow.
+pub fn deliver(mode: &str) {
+    run(&["voice", "deliver", mode]);
+}
+
 /// Quit agentally until the next login: stop agentallyd and the
 /// speech-to-text server, then exit. (On macOS `agentally stop` ends the menu
 /// bar itself, last.)

@@ -129,6 +129,16 @@ Timing: `[gestures]` hold_ms and double_tap_ms; `[sessions]` done_decay_s;
 `[device]` idle_handoff_s (hand the keys back to the keypad after this
 long idle).
 
+The model a coding agent runs with when agentally opens it (Configure,
+Fix); any name the agent's `--model` takes, "" for its own default:
+
+    [coding_agents.configure]
+    claude = "sonnet"
+    pi = "area51/qwen3.8-flash-next"     # pi: provider/id
+
+    [coding_agents.fix]                  # unset: the configure model
+    claude = "opus"
+
 Another agent's hooks: `agentally hooks install <agent>` (claude, codex,
 pi, gemini, qwen, droid, copilot, opencode); `[hooks.<agent>]` maps its
 events to states.

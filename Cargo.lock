@@ -32,6 +32,7 @@ dependencies = [
  "agentally-config",
  "clap",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

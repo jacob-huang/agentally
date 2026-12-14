@@ -361,6 +361,28 @@ pub fn summary(config: &Config, defaults: &Config) -> String {
         },
         mine(config.device.idle_handoff != defaults.device.idle_handoff)
     );
+    // Only when set: by default every agent runs with its own model.
+    let models: Vec<String> = agentally_api::agents::AGENTS
+        .iter()
+        .filter_map(|a| {
+            let m = &config.coding_agents;
+            let (cfg, fix) = (m.model(a.id, false), m.model(a.id, true));
+            let words = match (cfg, fix) {
+                (None, None) => return None,
+                (Some(c), Some(f)) if c == f => format!("runs with {c}"),
+                (c, f) => format!(
+                    "configures with {}, fixes with {}",
+                    c.unwrap_or("its own default"),
+                    f.unwrap_or("its own default")
+                ),
+            };
+            Some(format!("  {} {words}{YOURS}\n", a.name))
+        })
+        .collect();
+    if !models.is_empty() {
+        out.push_str("\nCODING AGENTS (when agentally opens them)\n");
+        out.extend(models);
+    }
     out
 }
 
@@ -405,6 +427,31 @@ pub fn run(socket: &PathBuf, path: &Path, pause: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coding_agent_models_show_only_when_set() {
+        let d = Config::builtin();
+        assert!(!summary(&d, &d).contains("CODING AGENTS"));
+        let c = Config::parse(Some(
+            "[coding_agents.configure]\nclaude = \"sonnet\"\npi = \"local/qwen\"\n\
+             [coding_agents.fix]\nclaude = \"opus\"\ncodex = \"gpt-5-codex\"\n",
+        ))
+        .unwrap();
+        let s = summary(&c, &d);
+        assert!(
+            s.contains("CODING AGENTS (when agentally opens them)\n"),
+            "{s}"
+        );
+        assert!(
+            s.contains("  Claude Code configures with sonnet, fixes with opus (yours)\n"),
+            "{s}"
+        );
+        assert!(
+            s.contains("  Codex configures with its own default, fixes with gpt-5-codex (yours)\n"),
+            "{s}"
+        );
+        assert!(s.contains("  pi runs with local/qwen (yours)\n"), "{s}");
+    }
 
     #[test]
     fn the_defaults_read_as_sentences_with_nothing_marked_yours() {
