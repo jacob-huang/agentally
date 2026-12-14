@@ -166,7 +166,8 @@ Running it again is safe.
   `/hooks` in Codex and trust the agentally entries (once).
 
 **Linux** asks for your password once, for the package. After the first
-install on GNOME, log out and back in to start the extension.
+install on GNOME, log out and back in to start the extension; updates
+show in the top bar by themselves.
 
 **macOS** asks for two permissions, both for Agentally:
 

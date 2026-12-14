@@ -12,7 +12,8 @@
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 
-import {request} from './daemon.js';
+// Loaded by extension.js under a `?v=` path: daemon.js from the same one.
+const {request} = await import(`./daemon.js${import.meta.url.match(/\?.*$/)?.[0] ?? ''}`);
 
 const RETRY_S = 5;
 const REFRESH_S = 60;

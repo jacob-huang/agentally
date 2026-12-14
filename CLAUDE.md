@@ -35,8 +35,10 @@ python3 -m unittest discover -s examples/waybar -v
 - From source onto this machine: `./install.sh --build`.
 - The GNOME extension (`packaging/gnome-shell/agentally@agentally/`) is
   plain GJS, not built by cargo; `node --check` catches syntax errors.
-  GNOME caches extension modules, so a changed extension needs a log out
-  and back in.
+  GJS keeps a module by its URL until logout, so `extension.js` is a
+  loader that imports the rest under a new `?v=` path whenever the files
+  change (each version registers its own GType name). Changes to the
+  loader itself still need a log out and back in.
 
 ## Architecture
 

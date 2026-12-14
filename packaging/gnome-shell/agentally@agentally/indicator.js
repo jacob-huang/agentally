@@ -23,7 +23,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {quitMarkerPath, request, subscribe} from './daemon.js';
+// Loaded by extension.js under a `?v=` path; daemon.js comes from the same
+// version (a plain import would get the copy GJS kept from login).
+const VERSION = import.meta.url.match(/\?.*$/)?.[0] ?? '';
+const {quitMarkerPath, request, subscribe} = await import(`./daemon.js${VERSION}`);
 
 const RECONNECT_S = 5;
 const REFRESH_S = 30;
@@ -228,8 +231,10 @@ function byNumber(list) {
     return [...list].sort((a, b) => ((a.n || 1e9) - (b.n || 1e9)) || a.id.localeCompare(b.id));
 }
 
-export const Indicator = GObject.registerClass(
-class AgentallyIndicator extends PanelMenu.Button {
+// A GType name is taken for the session: each loaded version needs its own.
+export const Indicator = GObject.registerClass({
+    GTypeName: `AgentallyIndicator${VERSION.replace(/[^A-Za-z0-9]/g, '_')}`,
+}, class AgentallyIndicator extends PanelMenu.Button {
     _init(menuVersion) {
         super._init(0.5, 'Agentally');
         this._menuVersion = menuVersion;
@@ -340,13 +345,14 @@ class AgentallyIndicator extends PanelMenu.Button {
         this._fix.label.text = picked ? `Fix with ${picked.name}…` : '';
     }
 
-    /// agentallyd's version, and this menu's if it differs (a menu loaded
-    /// before an update, until the next login).
+    /// agentallyd's version, and this menu's if it differs.
     _versionText() {
         const daemon = this._running ? this._status?.daemon : null;
         const menu = this._menuVersion;
+        // extension.js loads this file again when it changes, so a
+        // difference is an update half done (or a daemon not restarted).
         if (daemon && menu && daemon !== menu)
-            return `agentally ${daemon} (this menu ${menu}: log in again to update it)`;
+            return `agentally ${daemon} (this menu ${menu})`;
         return `agentally ${daemon ?? menu ?? ''}`.trim();
     }
 

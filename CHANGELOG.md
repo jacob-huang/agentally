@@ -33,6 +33,10 @@
 - `agentally config agent --fix` is now `agentally fix`.
 - Typed in a terminal, `agentally fix` and `agentally config agent` run the
   coding agent right there; from the menus they still open a terminal.
+- GNOME: the top bar loads an updated menu by itself, within seconds of
+  the package install, instead of at the next login. Log out and back in
+  once after this update to get there; a broken file keeps the menu that
+  runs.
 - A pi session run with `pi -p` no longer comes back as "done" for 10
   minutes after it ended: pi's last two events could overtake each other.
   agentallyd now ignores a hook state that arrives within 5 s of its
