@@ -82,6 +82,15 @@ done
 sleep 6
 st=$("$agentally" status 2>&1)
 
+echo "config"
+# The file as agentallyd would read it now; agentallyd keeps the last good
+# one while this fails.
+if out=$("$agentally" config check 2>&1); then
+    pass "$out"
+else
+    fail "$(echo "$out" | head -1 | sed 's/^agentally: //'): not applied (agentally fix)"
+fi
+
 echo "device"
 echo "$st" | grep -E "^update" | sed 's/^/  --    /'
 if echo "$st" | grep -q "receiver *connected"; then

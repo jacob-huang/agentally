@@ -9,6 +9,7 @@ mod fix_lights;
 mod hookreport;
 mod hooks;
 mod lifecycle;
+mod presstest;
 mod terminal;
 mod update;
 
@@ -49,6 +50,13 @@ enum Cmd {
         /// Print the raw JSON reply.
         #[arg(long)]
         json: bool,
+    },
+    /// For `agentally setup`: wait for one press on the keypad (exit 0), none in
+    /// time (1), or skipped (2).
+    #[command(hide = true)]
+    PressTest {
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
     },
     /// Print events until interrupted.
     Monitor {
@@ -683,6 +691,9 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             return update::script("setup.sh", &args);
         }
         Cmd::Check => return update::script("check.sh", &[]),
+        Cmd::PressTest { timeout } => {
+            std::process::exit(presstest::run(path, timeout)?.into());
+        }
         Cmd::Fix { what, guide } => {
             let config = agentally_config::default_path()
                 .ok_or("cannot work out the config location (no HOME)")?;

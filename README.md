@@ -157,7 +157,11 @@ machine's own desktop:
 This installs the latest release with everything in it (nothing is compiled),
 starts it at login, adds the hooks (or plugin) of each agent above that is
 installed for you and the GNOME extension where they apply, downloads a speech model (about 490 MB) and runs the checks.
-Running it again is safe.
+Then it asks you to tap the keypad's top key, which proves the keypad,
+its radio link and the receiver work. If a check fails, it offers to open
+your coding agent to find the cause and fix it with you (`agentally fix`);
+on a first setup it offers to open it to set up the keys with you
+(`agentally config agent`). Running it again (`agentally setup`) is safe.
 
 - **Options** go after `sh -s --`: `--no-voice`, `--no-hooks`, `--no-gnome`,
   `--model base.en`, `--version 0.2.0`.

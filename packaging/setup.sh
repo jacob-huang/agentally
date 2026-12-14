@@ -8,7 +8,9 @@
 # 2. hooks or plugins for each supported agent installed (agent state -> LEDs)
 # 3. GNOME Shell focus extension (per-application profiles), on GNOME
 # 4. local speech-to-text: downloads a whisper model (small.en, ~490 MB)
-# 5. checks
+# 5. checks, then (at a terminal) a press on the keypad; anything that fails
+#    goes to your coding agent (`agentally fix`) if you say so, and on a first
+#    setup it can help you make the keys yours (`agentally config agent`)
 set -eu
 voice=1 hooks=1 gnome=1 model=
 while [ $# -gt 0 ]; do
@@ -17,7 +19,7 @@ while [ $# -gt 0 ]; do
         --no-hooks) hooks=0 ;;
         --no-gnome) gnome=0 ;;
         --model) [ $# -ge 2 ] || { echo "--model needs a name" >&2; exit 2; }; model=$2; shift ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
         *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
     esac
     shift
@@ -209,9 +211,57 @@ step "checks"
 checks=0
 "$here/check.sh" || checks=$?
 
+# Questions only with a person at a terminal. The installer runs this with
+# its own script on stdin, so they read /dev/tty.
+asks=0
+if [ -t 1 ] && { : </dev/tty; } 2>/dev/null; then asks=1; fi
+# ask_yes QUESTION: Enter or y means yes.
+ask_yes() {
+    printf '%s [Y/n] ' "$1"
+    read -r answer </dev/tty || answer=n
+    case "$answer" in ""|[yY]*) return 0 ;; *) return 1 ;; esac
+}
+
+pressed=
+if [ "$asks" = 1 ]; then
+    step "keypad"
+    rc=0
+    "$agentally" press-test || rc=$?
+    case "$rc" in
+        0) pressed=1 ;;
+        1) checks=$((checks + 1)); pressed=0 ;;
+    esac
+fi
+
+# The coding agent picked in the menus, or the first one found.
+agent_name=$("$agentally" config agent --list --json 2>/dev/null | sed -n 's/.*"name":"\([^"]*\)","picked":true.*/\1/p')
+first=0
+"$agentally" config check --json 2>/dev/null | grep -q '"exists": false' && first=1
+
+if [ "$checks" -gt 0 ] && [ "$asks" = 1 ] && [ -n "$agent_name" ]; then
+    step "fix"
+    echo "$agent_name can find the cause and fix it with you: it tells you what it"
+    echo "found and what it would change, and changes nothing before your OK."
+    if ask_yes "Open $agent_name for that now?"; then
+        what="I just ran agentally setup and $checks check(s) failed."
+        [ "$pressed" != 0 ] || what="$what The keypad press test got no press."
+        exec "$agentally" fix "$what" </dev/tty
+    fi
+    echo "Later: agentally fix (or Fix with $agent_name in the menu)."
+fi
+
 step "make it yours"
-echo "To change what the keys, knob and lights do, paste this into your coding agent"
-echo "and add what you want:"
-echo
-echo '    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.'
+if [ "$checks" -eq 0 ] && [ "$first" = 1 ] && [ "$asks" = 1 ] && [ -n "$agent_name" ]; then
+    echo "$agent_name can set up the keys, knob, lights and voice with you: it lists"
+    echo "what you can change and asks what you want."
+    if ask_yes "Open $agent_name for that now?"; then
+        exec "$agentally" config agent </dev/tty
+    fi
+    echo "Later: agentally config agent (or Configure with $agent_name in the menu)."
+else
+    echo "To change what the keys, knob and lights do, paste this into your coding agent"
+    echo "and add what you want:"
+    echo
+    echo '    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.'
+fi
 exit "$checks"

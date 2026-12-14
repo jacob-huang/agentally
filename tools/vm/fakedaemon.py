@@ -67,23 +67,32 @@ def serve(conn):
     conn.close()
 
 
+def push(event):
+    msg = {"type": "event", "t_ms": int(time.time() * 1000), "event": event}
+    with lock:
+        for c in list(subscribers):
+            try:
+                send(c, msg)
+            except OSError:
+                subscribers.remove(c)
+
+
 def watch():
     last = None
+    press = sessions_path + ".press"
     while True:
+        # `touch SESSIONS.press`: one tap of the top key, as the keypad sends it.
+        if os.path.exists(press):
+            os.unlink(press)
+            push({"kind": "button", "button": "key1", "pressed": True})
+            push({"kind": "button", "button": "key1", "pressed": False})
         try:
             m = os.stat(sessions_path).st_mtime_ns
         except OSError:
             m = None
         if m != last:
             last = m
-            event = {"type": "event", "t_ms": int(time.time() * 1000),
-                     "event": {"kind": "sessions", "count": len(sessions())}}
-            with lock:
-                for c in list(subscribers):
-                    try:
-                        send(c, event)
-                    except OSError:
-                        subscribers.remove(c)
+            push({"kind": "sessions", "count": len(sessions())})
         time.sleep(0.3)
 
 

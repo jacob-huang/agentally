@@ -9,6 +9,16 @@
   "outdated" and say so; `agentally hooks install <agent>` does it at
   once. Before, only `agentally setup` rewrote them, so the 0.3.18 pi fix
   did not reach existing installs.
+- `agentally setup` gets the job done instead of leaving a list: at a
+  terminal it ends by asking you to tap the keypad's top key (proof that
+  the keypad, its radio link and the receiver work; Enter skips it), and
+  when a check fails it offers to open your coding agent on the spot to
+  find the cause and fix it with you (`agentally fix`). On a first setup
+  it offers to open the agent to set up the keys with you, instead of
+  printing a prompt to paste.
+- `agentally check` has a config section: a config file that does not
+  apply now fails the check (it was only a line in the log, and the check
+  said "all checks passed").
 - `tools/vm/vm.sh create NAME gnome`: a GNOME test machine (Ubuntu's
   minimal desktop, auto-login), for the top-bar extension.
 

@@ -19,7 +19,7 @@ port 2222, so run one at a time.
 | --- | --- |
 | `vm.sh` | Creates, starts, stops and deletes the machines: Ubuntu's cloud image (checked against its signed checksums) plus a desktop, logged in automatically, with screen locking and blanking off. `vm.sh ssh`, `vm.sh shot` (screenshot) and `vm.sh qmp` (QEMU monitor) work on a running one. |
 | `click.sh` | Clicks at a screen position (1280 × 800) through QEMU's virtual tablet. |
-| `fakedaemon.py` | Stands in for agentallyd's socket: always connected, sessions from a JSON file, every request logged. |
+| `fakedaemon.py` | Stands in for agentallyd's socket: always connected, sessions from a JSON file, every request logged; `touch FILE.press` (FILE the sessions file) sends one tap of the top key. |
 | `sessions.py` | Writes that JSON file: `1:claude:waiting:orca` is agent 1, Claude Code, waiting, in Orca; `2:codex:working:pids=4242,4200:cwd=/tmp/web-shop` gives agent 2 processes and a folder, for bring-to-front. |
 | `fakemodel.py` | A fake model (OpenAI and Gemini APIs) for real agents: made-up words in the prompt ask for a tool call, a slow answer or an error. |
 | `agents.sh` | Runs in the machine: starts a daemon and the fake model, points Qwen Code, Gemini CLI and opencode at it, installs their hooks, types into the agents through tmux and shows the states the hooks gave. |
