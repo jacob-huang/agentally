@@ -524,8 +524,13 @@ const AGENTALLY = {exe};
 
 export default function (pi: any) {{
   let lastStop: string | undefined;
-  // Resolves when agentally has the event, or after 500 ms.
+  // One at a time, in order: each send is its own process, and the end of
+  // a session must not overtake its last turn.
+  let queue: Promise<void> = Promise.resolve();
   const send = (ctx: any, event: string, detail?: string): Promise<void> =>
+    (queue = queue.then(() => sendNow(ctx, event, detail)));
+  // Resolves when agentally has the event, or after 500 ms.
+  const sendNow = (ctx: any, event: string, detail?: string): Promise<void> =>
     new Promise((done) => {{
       try {{
         const id = ctx?.sessionManager?.getSessionId?.();

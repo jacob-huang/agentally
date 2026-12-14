@@ -219,6 +219,16 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
                     None => event.clone(),
                 };
                 match hub.config().hook(&agent, &event, detail.as_deref()) {
+                    HookOutcome::State(_)
+                        if hub.registry.lock().unwrap().ended_lately(
+                            &agent,
+                            &session_id,
+                            Instant::now(),
+                        ) =>
+                    {
+                        let short: String = session_id.chars().take(8).collect();
+                        log!("session {agent}/{short}: {why} after its end, ignored");
+                    }
                     HookOutcome::State(state) => {
                         update_session(hub, &agent, &session_id, state, cwd, &event);
                         hub.registry.lock().unwrap().explain(

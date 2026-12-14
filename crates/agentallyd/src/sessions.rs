@@ -48,6 +48,11 @@ pub const OWN_SOURCE: &str = "agentally";
 /// long: they would have at the prompt.
 pub const HOOKS_GRACE: Duration = Duration::from_secs(90);
 
+/// A hook state this soon after its session ended is a late arrival (each
+/// hook is its own process, and two can overtake each other), not a new
+/// session.
+pub const ENDED_GRACE: Duration = Duration::from_secs(5);
+
 /// Why a hook event put a session in `state`, in words for the menus.
 /// Agents name their events differently; unknown ones get the state's words.
 pub fn reason(state: AgentState, event: &str, detail: Option<&str>, tool: Option<&str>) -> String {
@@ -165,6 +170,8 @@ pub struct Registry {
     /// Agent kinds whose hooks stayed silent while Orca saw them work, and
     /// where; until one of their hooks reports.
     silent: BTreeMap<String, String>,
+    /// Sessions ended in the last `ENDED_GRACE`, and when.
+    ended: HashMap<(String, String), Instant>,
 }
 
 impl Registry {
@@ -176,6 +183,7 @@ impl Registry {
             top_at_pick: None,
             visited: Vec::new(),
             silent: BTreeMap::new(),
+            ended: HashMap::new(),
         }
     }
 
@@ -512,9 +520,22 @@ impl Registry {
     }
 
     pub fn end(&mut self, source: &str, id: &str) -> bool {
-        self.sessions
-            .remove(&(source.to_owned(), id.to_owned()))
-            .is_some()
+        self.end_at(source, id, Instant::now())
+    }
+
+    pub fn end_at(&mut self, source: &str, id: &str, now: Instant) -> bool {
+        let key = (source.to_owned(), id.to_owned());
+        self.ended
+            .retain(|_, at| now.duration_since(*at) < ENDED_GRACE);
+        self.ended.insert(key.clone(), now);
+        self.sessions.remove(&key).is_some()
+    }
+
+    /// The session ended moments ago: a hook state for it now arrived late.
+    pub fn ended_lately(&self, source: &str, id: &str, now: Instant) -> bool {
+        self.ended
+            .get(&(source.to_owned(), id.to_owned()))
+            .is_some_and(|at| now.duration_since(*at) < ENDED_GRACE)
     }
 
     /// Apply timeouts. Returns true if anything changed.
@@ -680,6 +701,20 @@ mod tests {
             "stopped by you"
         );
         assert_eq!(reason(Idle, "SessionStart", None, None), "started");
+    }
+
+    #[test]
+    fn a_state_just_after_the_end_is_late_not_new() {
+        let t0 = Instant::now();
+        let mut r = Registry::default();
+        r.update("pi", "s", Working, None, t0);
+        assert!(r.end_at("pi", "s", t0));
+        assert!(r.ended_lately("pi", "s", t0 + Duration::from_secs(1)));
+        assert!(!r.ended_lately("pi", "other", t0 + Duration::from_secs(1)));
+        assert!(!r.ended_lately("pi", "s", t0 + ENDED_GRACE));
+        // Ending an unknown session still guards against a late state.
+        assert!(!r.end_at("pi", "t", t0));
+        assert!(r.ended_lately("pi", "t", t0));
     }
 
     #[test]
