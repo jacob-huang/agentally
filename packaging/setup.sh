@@ -89,9 +89,10 @@ if [ "$mac" = 1 ]; then
 fi
 
 if [ "$hooks" = 1 ]; then
-    # One line per agent installed for this user.
-    for agent in $("$agentally" hooks status | cut -d' ' -f1); do
-        case "$agent" in
+    # One line per agent installed for this user. Not "$agent": on macOS
+    # that is the speech-to-text launch agent's file, written below.
+    for name in $("$agentally" hooks status | cut -d' ' -f1); do
+        case "$name" in
             claude) step "Claude Code hooks" ;;
             codex) step "Codex hooks" ;;
             pi) step "pi extension" ;;
@@ -100,11 +101,11 @@ if [ "$hooks" = 1 ]; then
             droid) step "Factory Droid hooks" ;;
             copilot) step "Copilot CLI hooks" ;;
             opencode) step "opencode plugin" ;;
-            *) step "$agent hooks" ;;
+            *) step "$name hooks" ;;
         esac
         # One agent's trouble (an unreadable settings file, an opencode too
         # old for the plugin) does not stop the others.
-        "$agentally" hooks install "$agent" || echo "(left out; setup goes on)"
+        "$agentally" hooks install "$name" || echo "(left out; setup goes on)"
     done
 fi
 
