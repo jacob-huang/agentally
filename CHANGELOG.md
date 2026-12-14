@@ -10,6 +10,11 @@
   Configure opens each agent with, `[coding_agents.fix]` the one Fix uses
   (unset: the configure model), e.g. `claude = "opus"` for fixing. Any
   name the agent's `--model` takes; "" keeps the agent's own default.
+- macOS: `agentally setup` no longer stops at "speech-to-text … Bootstrap
+  failed: 5: Input/output error" when the speech-to-text server was
+  running. It gave the old server 2 s to stop before starting the new one,
+  and one still loading its model takes longer; setup and the app
+  installer now wait until it has stopped (up to launchd's 20 s).
 - docs/COMPARISON.md is gone.
 
 ## 0.3.19

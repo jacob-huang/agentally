@@ -169,7 +169,17 @@ if [ "$voice" = 1 ]; then
     if [ "$mac" = 1 ]; then
         mkdir -p "$HOME/Library/Logs/agentally" "$HOME/Library/LaunchAgents"
         sed -e "s#@APP@#$app#" -e "s#@MODEL@#$file#" -e "s#@LOG@#$HOME/Library/Logs/agentally/whisper.log#" "$here/whisper.plist" > "$agent"
-        launchctl bootout "$domain/$label" 2>/dev/null && sleep 2 || true
+        # bootout returns at once, but the service stays loaded until the
+        # server exits (seconds while it loads its model; launchd kills it
+        # after 20), and a bootstrap before then fails with "5: Input/output
+        # error".
+        if launchctl print "$domain/$label" >/dev/null 2>&1; then
+            launchctl bootout "$domain/$label" 2>/dev/null || true
+            for _ in $(seq 1 25); do
+                launchctl print "$domain/$label" >/dev/null 2>&1 || break
+                sleep 1
+            done
+        fi
         launchctl bootstrap "$domain" "$agent"
     else
         # Half the logical CPUs (the physical cores on most machines), 2 to 8.

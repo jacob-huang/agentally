@@ -91,7 +91,9 @@ trap unlock EXIT
 stop() {
     launchctl print "$domain/$1" >/dev/null 2>&1 || return 0
     launchctl bootout "$domain/$1" || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
+    # Until it has exited (launchd kills it after 20 s): a bootstrap while
+    # it is still loaded fails with "5: Input/output error".
+    for _ in $(seq 1 25); do
         launchctl print "$domain/$1" >/dev/null 2>&1 || break
         sleep 1
     done
