@@ -9,7 +9,7 @@
 #   vm.sh start NAME            boots headless; SSH on localhost:2222
 #   vm.sh ssh NAME [CMD...]     runs as the test user
 #   vm.sh shot NAME FILE.png    screenshot of the virtual screen
-#   vm.sh stop NAME             asks the guest to power off
+#   vm.sh stop NAME             powers it off and waits until it is off
 #   vm.sh running NAME          exit status 0 when it runs
 #   vm.sh qmp NAME JSON         one QEMU monitor command
 #   vm.sh delete NAME
@@ -219,6 +219,26 @@ print(json.dumps(r))
 PY
 }
 
+stop() {
+    running "$1" || { echo "$1 is off"; return; }
+    # Over SSH when it answers: Plasma meets the power button with a dialog
+    # that waits for a click. Otherwise the button, which a machine still
+    # booting ignores, so ask again every 10 s.
+    local i
+    for i in $(seq 0 89); do
+        if [ $((i % 10)) = 0 ]; then
+            if sshto "$1" true 2>/dev/null; then
+                sshto "$1" 'sudo systemctl poweroff' || true
+            else
+                qmp "$1" '{"execute":"system_powerdown"}' >/dev/null
+            fi
+        fi
+        running "$1" || { echo "$1 is off"; return; }
+        sleep 1
+    done
+    die "$1 still runs after 90 s; to pull the plug: vm.sh qmp $1 '{\"execute\":\"quit\"}'"
+}
+
 shot() {
     local ppm=$V/$1/shot.ppm
     qmp "$1" "{\"execute\":\"screendump\",\"arguments\":{\"filename\":\"$ppm\"}}" >/dev/null
@@ -232,7 +252,7 @@ case ${1:-} in
     ssh) sshto "${@:2}" ;;
     shot) shot "$2" "$3" ;;
     qmp) qmp "$2" "$3" ;;
-    stop) qmp "$2" '{"execute":"system_powerdown"}' >/dev/null; echo "asked $2 to power off" ;;
+    stop) stop "$2" ;;
     running) if running "$2"; then echo "$2 is running"; else echo "$2 is off"; exit 1; fi ;;
     delete) ! running "$2" || kill "$(cat "$V/$2/qemu.pid")"; rm -rf "${V:?}/$2"; echo "deleted $2" ;;
     *) sed -n '2,14p' "$0"; exit 2 ;;
