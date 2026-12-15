@@ -121,5 +121,7 @@ Speech-to-text is a local whisper.cpp HTTP server on `127.0.0.1:8178`.
   `"[s]leep 600"`).
 - GNOME top bar without touching the real session: a headless
   `gnome-shell --headless --virtual-monitor` under `dbus-run-session` with
-  `XDG_DATA_HOME` pointing at a copy of the extension (how
-  `docs/screenshots/linux-gnome.png` was made).
+  `XDG_DATA_HOME` pointing at a copy of the extension.
+  `tools/gnome-screenshot.sh [dictation|agent|none]` does this to retake
+  the README's `docs/screenshots/linux-gnome.png` with made-up agents and
+  status; its `Shell.Eval` calls are a model for other checks.
