@@ -304,7 +304,15 @@ actions, reload) becomes the device-neutral loop.
    and with the Mac. Record the evdev and HID reports for every button and
    ring direction. Check that each button reaches the host and that a grab or
    seize stops it reaching the desktop. Note how often the wake press leaks
-   after the remote sleeps. Save the recordings as fixtures. If
+   after the remote sleeps. Save the recordings as fixtures.
+   Also on Linux, try [The1TrueJoe/siri-remote](https://github.com/The1TrueJoe/siri-remote)
+   (Rust, talks to the remote over BLE through BlueZ: buttons, touchpad,
+   battery, microphone as 16 kHz mono) against the A2540. Check whether its
+   buttons, ring and microphone work on this model, how well the audio keeps
+   up at the default connection interval, and its license. If it works, the
+   Linux Siri Remote driver may be built on it instead of evdev, so the
+   microphone and touchpad can come later without a new driver. Bring the
+   result back to the user before step 4. If
    some buttons don't reach the host on one system, bring that back to the
    user before step 4.
 2. Add the device boundary and move the AU05 behind it, with no visible
@@ -328,7 +336,11 @@ actions, reload) becomes the device-neutral loop.
   engineering for lights. Decide once it can be captured.
 - **Siri Remote touchpad swipes.** On macOS this needs the private
   MultitouchSupport framework. On Linux it is unknown.
-- **Device microphones as a voice source.**
+- **Device microphones as a voice source.** Siri Remote on Linux: possibly
+  through the library tried in step 1 (Opus over a vendor HID report, sent
+  only while Siri is held). On macOS no public API exists. The known ways
+  (PacketLogger capture as root, a debugger on the Bluetooth daemon with SIP
+  off) are not to be shipped.
 
 ## Left to the builder
 
