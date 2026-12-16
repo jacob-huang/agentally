@@ -309,6 +309,11 @@ writing from Linux):
   fix-lights step helped; power-cycling with the cable unplugged fixed it.
   With the cable in, the switch did not turn the unit off (details in the
   test plan below).
+- **A fifth time** (2026-12-16, morning): dark after a night handed back on
+  the Mac mini, and this time a camera watch every 5 minutes timed it: lit
+  through the handback, dark within 7 minutes of the KVM switch to the
+  MacBook Pro. No fix-lights step helped; power-cycling with the cable
+  unplugged fixed it (history in the test plan below).
 - Work time 255 keeps the LED lit: keys 3 and knob at 255 kept breathing
   while key 2 at 10 went dark. agentallyd uses 255 on lit LEDs while an agent
   is active and the user's own value otherwise, restoring it on exit.
@@ -381,6 +386,7 @@ so far did:
 | round 4, lights fine | 08:40 to 14:21 | on the cable |
 | round 5, lights fine | 14:53 to 09:44 the next day | on battery |
 | 2026-12-13, noticed in the morning | never | on the cable |
+| 2026-12-16, noticed in the morning | only during KVM switches | 100 %, charging flag off |
 
 Round 4 (2026-12-11): receiver unplugged 08:40 to 14:21 (5 h 41 min), the
 key unit on the cable, sleep delay 3600 s. The lights went dark within 90 s of
@@ -413,6 +419,23 @@ to ser9max. Next hypothesis to test: a long handback on one host, not
 interrupted, then a KVM switch, with the Mac mini on agentally 0.3.x.
 Watched from 2026-12-13 by camera only; ser9max sends nothing while the
 receiver is away, and the Mac mini's daemon polls as it always does.
+Result: not reproduced. Handed back on the Mac mini (0.3.x) from 22:21
+until the KVM switch to ser9max at 08:50 the next morning (10 hours); the
+knob read about 600 to 700 warm pixels in each of 113 rounds overnight, and
+the lights worked after the switch.
+
+The 2026-12-16 case narrows the moment down. A camera watch (every 5
+minutes, from then on) saw the knob lit for the whole 8.6-hour handback on
+the Mac mini, last at 08:33, and dark from 08:43 on; the KVM switch to the
+MacBook Pro came at 08:36:09. The MacBook Pro set the idle pattern (knob
+solid, normal brightness) at 08:40:19 and handed back at 08:45:19, the
+same state that had stayed lit all night on the Mac mini, yet the camera
+found the knob dark in every round until 11:55. So a long handback does
+not darken the lights by itself; they died at or just after the switch
+that ended it. The same day, twelve switches between ser9max and the Mac
+mini, 35 to 85 s on each (so neither host handed back), all came back lit
+(camera, 15 s after each arrival). Next to test: a switch after a handback
+of 30 minutes or more, repeated, with the camera on each arrival.
 
 Standby and sleep in the 2026-12-13 case. The Mac mini's log has no state
 notice at all from the handback at 01:28:52 to the receiver leaving at
@@ -480,6 +503,38 @@ on, so the receiver never lost power.
 - 10:28:11: cable unplugged, switched off: `0x0b = 0`. On again at
   10:28:36: `0x0b = 1`, and the knob lit at once (camera, waiting pattern).
 
+History of the 2026-12-16 case, from the ser9max, Mac mini and MacBook Pro
+logs (all agentally 0.3.20) and the camera watch:
+
+- 23:54:18 the evening before: KVM to the Mac mini; handed back at
+  23:59:18 after 300 s idle. The knob stayed lit all night: warm pixels
+  in every round until daylight washed that test out (in the dark the lit
+  ring reads near white), and an orange tint in every morning frame to
+  08:33.
+- 08:33: last round with the knob lit.
+- 08:36:09: KVM to the MacBook Pro. It opened the receiver at 08:36:11,
+  lost it after one second (read timeout), opened it again at 08:36:13
+  and logged `state notice 0x0b = 1` at 08:36:14. Working pattern from
+  08:38:14, idle (knob solid) from 08:40:19, handed back at 08:45:19.
+- 08:43 to 11:48: the knob dark in every round.
+- 11:50:09: a key-1 press on the MacBook Pro resumed vendor mode
+  (listening, then idle). 11:50:27: KVM to ser9max, opened at 11:50:32.
+  The user saw the lights dark.
+- 11:55: the camera found nothing for the done pattern (key 2 and knob
+  solid). 11:56: `agentally fix-lights`, all five steps, still dark on
+  camera; the snapshot matched the 2026-12-13 one apart from the battery
+  and the record holding the done pattern
+  (`fixtures/2026-12-16-fix-lights-stuck.txt`).
+- 11:58:16: cable unplugged, switched off: `0x0b = 0`; on at 11:58:23:
+  `0x0b = 1`. The lights followed the daemon again (the user, by eye).
+
+Camera note for daylight: a lit LED can read as few warm pixels as a dark
+one (the knob solid at 08:33 read 5 to 74, against a threshold of 150);
+an orange-tint count (red > 120, red − blue > 30, red − green > 8) read
+about 1000 there and 0 for a dark knob.
+The working pattern at brightness 3 shows in neither test in daylight (0
+while visibly breathing), so a camera can judge it only after dark.
+
 ## 7. Host-online mode, heartbeat and key events
 
 | Fact | Status |
@@ -506,7 +561,7 @@ on, so the receiver never lost power.
 | `0x10` | key event (section 7) | OTHERS |
 | `0x7B` | battery broadcast `0b 7b <mV u16le> <b4> <pct> <b6> 01`, sent with or without heartbeat at irregular intervals (1.7-10 s) | OURS: mV rose 4089 → 4165 while on USB charge. b4 was `08` then `18` on charge (halokey saw `00` on battery): bit 4 or bit 3 is a candidate charging flag (OPEN). b6 fell steadily `df → cb` over ~10 min (OPEN: counter or temperature?) |
 | `0x0D` | standby state, byte 2 | OTHERS (vibekey-elements). Never seen by us: none on any host through 2026-12-13, and none in 9 minutes handed back on the cable (section 6, standby test) |
-| `0x0B` | active state, byte 2 bit 0 | OTHERS (vibekey-elements) |
+| `0x0B` | active state, byte 2 bit 0 | OTHERS (vibekey-elements). OURS: `0` when the key unit is switched off, `1` when it is switched on (7 to 25 s later). Also `1` right after the receiver arrives on a Mac, without a power cycle: 3 of the 47 receiver opens in the Mac mini's logs (2026-12-12 18:43, 2026-12-13 20:02, 2026-12-16 12:56) and on the MacBook Pro on 2026-12-16 at 08:36; never on ser9max. The lights died after the 08:36 one and worked after the 12:56 one, so the notice alone does not mark a stuck unit |
 | `0xF0` | key unit power-on | OTHERS (vibekey-elements) |
 
 ## 9. Settings writes (`agentally device`, OURS 2026-12-12, fw 4.6.3)

@@ -279,24 +279,27 @@ Found on our unit (firmware 4.6.3) and handled by the daemon:
   (Ulanzi Studio), and that becomes what is restored on exit. While the marker
   is there, changes by Studio's Agent Sync are ignored: it only writes its own
   status patterns.
-- **Stuck lights.** Seen four times (noticed on the evening of 2026-12-08, the
-  morning of 2026-12-09, the evening of 2026-12-10 and the morning of
-  2026-12-13): the unit shows no light at all while it
+- **Stuck lights.** Seen five times (noticed on the evening of 2026-12-08, the
+  morning of 2026-12-09, the evening of 2026-12-10, and the mornings of
+  2026-12-13 and 2026-12-16): the unit shows no light at all while it
   acknowledges every write and reads back the right record (mode, brightness,
   work time), so the daemon cannot detect it. Keys, knob and microphone keep
   working. Run `agentally fix-lights` first: it tries the software fixes we
-  know one at a time and saves a report. None has worked yet (2026-12-13:
-  all five tried, lights still dark on camera). Then unplug the charging
-  cable, turn the key unit off, wait 15 seconds and turn it on; the daemon
+  know one at a time and saves a report. None has worked yet (2026-12-13 and
+  2026-12-16: all five tried, lights still dark on camera). Then unplug the
+  charging cable, turn the key unit off, wait 15 seconds and turn it on; the daemon
   lights it again by itself. With the cable in, the switch does not turn
   the unit off: twice on 2026-12-13 the receiver never saw it go offline
   and it went on answering queries. Cause not known yet. Not the charger (the
   second time the unit was on battery) and not our light writes (the first
   time, agentally had never sent one). A short deep sleep does not cause it
   either (tested 2026-12-10), nor does the receiver losing power (it had
-  power all night on 2026-12-13). The 2026-12-10 and 2026-12-13 cases both
-  followed hours with the receiver on the Mac mini, handed back after its
-  idle timeout.
+  power all night on 2026-12-13). The 2026-12-10, 2026-12-13 and 2026-12-16
+  cases all followed hours with the receiver on the Mac mini, handed back
+  after its idle timeout. On 2026-12-16 a camera showed the knob lit through
+  the whole handback and dark within 7 minutes of the KVM switch that ended
+  it. It does not happen every time: a 10-hour handback on 2026-12-13/14 and
+  twelve quick switches on 2026-12-16 left the lights working.
   Tests so far and plan in [PROTOCOL.md](PROTOCOL.md#stuck-lights-test-plan).
 
 ## Checking what the daemon thinks
