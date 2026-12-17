@@ -125,8 +125,11 @@ pairings cheaply enough for the daemon, so there it stays manual (Remove).
   BlueZ code of its own for it), and replies like `device.use`. The macOS
   System Settings wait stays in the CLI, which sends `device.remove` once the
   remote is no longer listed.
-- An event when the set of set-up devices changes (Remove, cleanup), so the
-  menus refresh without waiting for their 30 s poll. Older clients skip it.
+- After Remove or the cleanup, the daemon publishes the status, then the
+  existing `active_device` event, as it already does when a device gets
+  marked set up. All three menus re-read the status on that event, so they
+  refresh without waiting for their 30 s poll, and no new event kind is
+  needed.
 - docs/API.md documents both. CHANGELOG gets lines under `## Unreleased`.
 
 ## Approaches considered
