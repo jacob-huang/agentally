@@ -360,8 +360,8 @@ reads only this table.
 ## Devices
 
 agentally drives one device at a time: the Ulanzi AU05 keypad (`au05`),
-and, once its driver exists, the Siri Remote (`siri_remote`; today selecting
-it answers "the Siri Remote is not supported yet"). `agentally device list`
+and the Siri Remote (`siri_remote`; set it up with
+`agentally device setup siri_remote`). `agentally device list`
 shows them and `agentally device use <id|auto>` chooses; automatic (the
 default) uses the device that is attached, the one used last if several.
 

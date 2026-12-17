@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Siri Remote (2nd generation) support** on Linux and macOS: its buttons
+  run the actions of `[devices.siri_remote]`, and the battery shows on
+  Linux. Pair it with `agentally device setup siri_remote`. On Linux the
+  udev rule gives access to the remote's hidraw node: .deb users get it on
+  upgrade, `install.sh` users re-run `./install.sh`. On macOS allow Input
+  Monitoring and Bluetooth for Agentally; while the remote is the active
+  device agentally keeps its buttons from macOS.
 - The menus' **Device** submenu offers **Set up Siri Remote…** (after a
   separator) while a device agentallyd can drive is not set up yet; it
   opens a terminal running `agentally device setup siri_remote`.
@@ -34,8 +41,8 @@
   Remote layout. The old AU05 tables (`[bindings.*]`, `[lights.*]`,
   `[device]`, `voice.cancel`, `[profiles.<name>.bindings.*]`) keep
   meaning the AU05; setting one both ways is an error. Nothing changes for
-  a keypad alone. The Siri Remote has no driver yet: choosing it answers
-  "the Siri Remote is not supported yet".
+  a keypad alone. The Siri Remote's driver is
+  described above.
 - `device.use` and the `active_device` and `control*` events in the socket
   API ([docs/API.md](docs/API.md)); the daemon remembers the choice in
   `$XDG_STATE_HOME/agentally/devices.json`. Choosing the device already

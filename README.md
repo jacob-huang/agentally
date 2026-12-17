@@ -83,15 +83,37 @@ menu.
 ## Devices
 
 - **Ulanzi AU05 keypad**: supported, everything on this page.
-- **Siri Remote (2nd generation)**: in progress. The layout, switching and
-  menus are in place, but its driver is not, so choosing it answers "the
-  Siri Remote is not supported yet". Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
+- **Siri Remote (2nd generation)**: supported on Linux and macOS, see
+  below. Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
 
 `agentally device list` shows the devices, `agentally device use <id|auto>`
 chooses one (automatic is the default), and the menus have a **Device**
 submenu once a second device is set up. Each device has its own bindings
 under `[devices.<id>]` ([docs/CONFIG.md](docs/CONFIG.md#devices)); with only
 a keypad nothing changes.
+
+### Siri Remote
+
+Run `agentally device setup siri_remote` (or **Set up Siri Remote…** in the
+Device menu). Hold Back (‹) and Volume Up for about 5 seconds, close to the
+computer, until it pairs; keep an Apple TV that knows the remote unplugged,
+or it takes the remote back. The remote counts as set up after its first
+press. On macOS, allow Input Monitoring and Bluetooth for Agentally when
+asked. On macOS agentally takes the remote's buttons away from macOS only
+while it is the active device, and gives them back when you switch.
+
+| Button | Does |
+| --- | --- |
+| Siri: hold / double tap | Voice input / toggle voice input |
+| Select | Submit: Return after the dictation text |
+| Back | Escape (also cancels voice input) |
+| Ring up, down, left, right | Arrow keys |
+| Play/Pause: tap / double tap | Show the most urgent agent in Orca / switch dictation between typing and Orca |
+| TV | Shift+Tab |
+| Volume and mute | Volume and mute |
+
+The Siri Remote has no lights. Change any of this under
+`[devices.siri_remote]` ([docs/CONFIG.md](docs/CONFIG.md#devices)).
 
 ## What the lights mean
 

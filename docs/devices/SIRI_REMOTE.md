@@ -5,6 +5,21 @@ Findings from step 1 of the multi-device design
 2026-12-16 with the remote paired to `ser9max` (Ubuntu, kernel 7.0,
 BlueZ 5.85). The capture is in `fixtures/siri_remote/linux-gatt.txt`.
 
+> **Status:** agentally supports the Siri Remote as of the next release
+> (see the changelog). This page keeps the measurements the drivers rest on.
+
+## How agentally drives it
+
+On Linux, `siri_remote_linux.rs` subscribes to the report 0xFB notifications
+over BlueZ's D-Bus API after writing the enable bytes (`F0 AF`) through
+hidraw, and reads the battery from BlueZ. The udev rule in
+`packaging/linux/70-agentally.rules` gives the user access to the hidraw node.
+
+On macOS, `siri_remote_macos.rs` reads the remote through hidapi (this needs
+the Input Monitoring permission). While the remote is the active device it
+sets a per-device `hidutil` key mapping so macOS ignores its buttons, and it
+clears the mapping when the device is released. There is no battery on macOS.
+
 ## Summary
 
 - On Linux the remote never shows up as a keyboard. BlueZ's `hog` plugin
