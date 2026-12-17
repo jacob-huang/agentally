@@ -260,8 +260,10 @@ Not for a subagent. With the release build swapped in (see the hardware-test not
 - **Linux:**
   - `agentally device remove siri_remote` while the remote is active: confirmation, the AU05 becomes active, BlueZ no longer lists the remote, and the menu shows **Set up Apple TV Siri Remote…**.
   - Set it up again.
-  - Forget it in GNOME's Bluetooth settings: within a second the remote is no longer set up.
+  - Forget it in GNOME's Bluetooth settings: within a few seconds the remote is no longer set up.
   - Set it up again.
+  - With the remote active, `systemctl restart bluetooth` (needs root): the remote stays set up.
+  - With the remote active, suspend and resume the computer: the remote stays set up.
 - **macOS:**
   - pair the remote with the Mac and set it up;
   - **Remove Apple TV Siri Remote…** from the menu bar: Bluetooth settings open, and Remove notices the forgotten entry (check that `system_profiler` lists the remote; if not, the Enter path);

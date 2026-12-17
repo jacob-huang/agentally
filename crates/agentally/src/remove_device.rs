@@ -268,8 +268,9 @@ fn forget_in_settings(kind: &DeviceKind, enter: &mut Option<Receiver<()>>) -> Re
     println!("Forget the remote there: click ⓘ next to it, then Forget This Device.");
     println!("Press Enter once it is forgotten (or if it is not listed).");
     let rx = enter.insert(enter_lines());
+    let plan = wait_plan(listed_at_start);
     if wait_until(
-        wait_plan(listed_at_start),
+        plan,
         || bluetooth_profile().and_then(|j| lists_remote(&j)),
         rx,
         FORGET_WITHIN,
@@ -277,10 +278,22 @@ fn forget_in_settings(kind: &DeviceKind, enter: &mut Option<Receiver<()>>) -> Re
     ) {
         Ok(())
     } else {
-        Err(format!(
-            "the {} is still paired in Bluetooth settings; it stays set up",
-            kind.name
-        ))
+        Err(not_forgotten(plan, kind.name, FORGET_WITHIN))
+    }
+}
+
+/// What a wait that ran out says: still listed in Bluetooth settings, or
+/// (never listed, only Enter could end it) that no answer came.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn not_forgotten(plan: WaitPlan, name: &str, within: Duration) -> String {
+    match plan {
+        WaitPlan::UntilGoneOrEnter => {
+            format!("the {name} is still paired in Bluetooth settings; it stays set up")
+        }
+        WaitPlan::EnterOnly => format!(
+            "no answer within {} minutes; the {name} stays set up",
+            within.as_secs() / 60
+        ),
     }
 }
 
@@ -440,6 +453,19 @@ mod tests {
             Duration::from_secs(60),
             every
         ));
+    }
+
+    #[test]
+    fn a_timeout_says_still_paired_only_when_it_was_listed() {
+        let name = devices::SIRI_REMOTE.name;
+        assert_eq!(
+            not_forgotten(WaitPlan::UntilGoneOrEnter, name, FORGET_WITHIN),
+            "the Apple TV Siri Remote is still paired in Bluetooth settings; it stays set up"
+        );
+        assert_eq!(
+            not_forgotten(WaitPlan::EnterOnly, name, FORGET_WITHIN),
+            "no answer within 2 minutes; the Apple TV Siri Remote stays set up"
+        );
     }
 
     #[test]

@@ -9,6 +9,9 @@
   (see `agentally device remove`).
 - Setting up the Apple TV Siri Remote on Linux while another remote is
   paired offers to replace it.
+- On Linux, an Apple TV Siri Remote unpaired elsewhere (Bluetooth settings,
+  `bluetoothctl remove`) is no longer listed as set up; agentally switches to
+  another device.
 
 ## 0.3.21
 

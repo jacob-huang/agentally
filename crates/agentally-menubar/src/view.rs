@@ -332,7 +332,7 @@ fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
     let remove: Vec<SetupItem> = st
         .devices
         .iter()
-        .filter(|d| d.supported && d.set_up && (d.id != "au05" || other_set_up(&d.id)))
+        .filter(|d| d.supported && d.set_up && (d.id != devices::AU05.id || other_set_up(&d.id)))
         .map(|d| SetupItem {
             id: d.id.clone(),
             label: format!("Remove {}…", d.name),

@@ -640,32 +640,36 @@ pub fn watch_other(
     }
 }
 
-/// Unpairs the paired remote, `old_address` (`RemoveDevice`), then pairs,
-/// trusts and connects the remote whose pairing-mode advertisements carry
-/// `identity`, found anew: its advertising address changes every ~20 s, so
-/// the one seen before the question may be stale.
-pub fn replace(old_address: &str, identity: &str) -> Result<(), String> {
+/// Unpairs the paired remote, `old_name` (as the question named it), with
+/// `RemoveDevice`, then pairs, trusts and connects the remote whose
+/// pairing-mode advertisements carry `identity`, found anew: its advertising
+/// address changes every ~20 s, so the one seen before the question may be
+/// stale.
+pub fn replace(old_name: &str, identity: &str) -> Result<(), String> {
     let bus = system_bus()?;
     let objects = managed_objects(&bus)?;
-    // One remote per computer: every paired one goes (BlueZ may not have
-    // told its address, `<address>`).
+    // One remote per computer: every paired one goes.
     for old in objects.keys().filter(|p| is_paired_remote(&objects, p)) {
         let (adapter, _) = old
             .as_str()
             .rsplit_once('/')
             .ok_or_else(|| format!("{old}: no adapter"))?;
         call::<_, ()>(&bus, adapter, ADAPTER, "RemoveDevice", &(old,))
-            .map_err(|e| format!("could not unpair the remote {old_address}: {e}"))?;
+            .map_err(|e| format!("could not unpair the remote {old_name}: {e}"))?;
     }
-    println!("Unpaired the remote {old_address}; looking for the new one again…");
+    println!("Unpaired the remote {old_name}; looking for the new one again…");
     let timeout = Duration::from_secs(crate::setup_device::PAIR_SECONDS);
-    pair_where(timeout, Some(identity)).map_err(|e| {
-        format!(
-            "the remote {old_address} is unpaired already, but the new one was not paired \
-             ({e}). Run agentally device setup {} again",
-            SIRI_REMOTE.id
-        )
-    })
+    pair_where(timeout, Some(identity)).map_err(|e| replace_failed(old_name, &e))
+}
+
+/// What a replace says when the new remote was not paired after the old
+/// one was unpaired. `e` (a timeout) may say to run this again already.
+fn replace_failed(old_name: &str, e: &str) -> String {
+    format!(
+        "the remote {old_name} is unpaired already, but the new one was not paired by \
+         agentally device setup {}: {e}",
+        SIRI_REMOTE.id
+    )
 }
 
 #[cfg(test)]
@@ -675,6 +679,17 @@ mod tests {
     const ADVERT: [u8; 15] = [
         0x07, 0x0d, 0x02, 0x14, 0x03, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x4a, 0x4c, 0x4b,
     ];
+
+    #[test]
+    fn a_failed_replace_names_the_old_remote_and_says_again_once() {
+        let m = replace_failed("H6XYZ0000001", &timeout_message(60, false));
+        assert!(
+            m.starts_with("the remote H6XYZ0000001 is unpaired already"),
+            "{m}"
+        );
+        assert!(m.contains("agentally device setup siri_remote"), "{m}");
+        assert_eq!(m.matches("again").count(), 1, "{m}");
+    }
 
     #[test]
     fn a_timeout_says_whether_a_remote_was_nearby() {
