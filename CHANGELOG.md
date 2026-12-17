@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `agentally device remove <id>` (and **Remove …** in the menus) takes a
+  device off this computer: it unpairs the Apple TV Siri Remote (on macOS
+  through Bluetooth settings), so it can be set up on another computer.
 - `device.remove` in the socket API removes a device from this computer
   (see `agentally device remove`).
 

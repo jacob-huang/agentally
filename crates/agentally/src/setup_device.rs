@@ -69,7 +69,12 @@ fn drain_input() {
 pub fn window(path: &Path, id: &str) -> Result<(), String> {
     let id = id.trim().to_ascii_lowercase();
     devices::find(&id).ok_or_else(|| devices::unknown_device(&id))?;
-    let mut args = setup_args(&id);
+    window_running(path, setup_args(&id))
+}
+
+/// A new terminal window running this `agentally` with `args`, plus
+/// `--socket` when it is not the default.
+pub fn window_running(path: &Path, mut args: Vec<String>) -> Result<(), String> {
     if path != agentally_api::socket_path() {
         args.extend(["--socket".into(), path.to_string_lossy().into_owned()]);
     }
@@ -190,9 +195,10 @@ fn finish(
     Err(error)
 }
 
-/// Sends one `device.use` or `device.setup`, connected and with the reply
-/// read in 20 s: agentallyd answers once it has switched, within 15 s.
-fn device_request(
+/// Sends one `device.use`, `device.setup` or `device.remove`, connected and
+/// with the reply read in 20 s: agentallyd answers once it has switched,
+/// within 15 s.
+pub(crate) fn device_request(
     path: &PathBuf,
     request: &Request,
 ) -> Result<(UnixStream, BufReader<UnixStream>), String> {
@@ -240,7 +246,7 @@ fn arm(path: &Path, restore: &Arc<Restore>) -> Result<(), String> {
     Ok(())
 }
 
-fn status(path: &PathBuf) -> Result<Status, String> {
+pub(crate) fn status(path: &PathBuf) -> Result<Status, String> {
     match crate::simple(path, &Request::Status) {
         Ok(Message::Status { status }) => Ok(status),
         Ok(other) => Err(format!("unexpected reply {other:?}")),

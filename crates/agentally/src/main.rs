@@ -12,6 +12,7 @@ mod lifecycle;
 #[cfg(target_os = "linux")]
 mod pair_linux;
 mod presstest;
+mod remove_device;
 mod setup_device;
 mod terminal;
 mod update;
@@ -237,6 +238,21 @@ enum DeviceAction {
     /// `agentally setup`.
     Setup {
         device: String,
+        /// Run it in a new terminal window (from the menus).
+        #[arg(long)]
+        window: bool,
+        /// Wait for Enter before exiting (in its own window).
+        #[arg(long, hide = true)]
+        pause: bool,
+    },
+    /// Take a set-up device off this computer (au05, siri_remote), so it
+    /// can be set up on another one: unpair it (on macOS through Bluetooth
+    /// settings) and switch to another device if it was active.
+    Remove {
+        device: String,
+        /// Do not ask.
+        #[arg(long, short)]
+        yes: bool,
         /// Run it in a new terminal window (from the menus).
         #[arg(long)]
         window: bool,
@@ -755,6 +771,14 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 Some(DeviceAction::Setup { device, pause, .. }) => {
                     setup_device::run(path, &device, pause)
                 }
+                Some(DeviceAction::Remove {
+                    device,
+                    window: true,
+                    ..
+                }) => remove_device::window(path, &device),
+                Some(DeviceAction::Remove {
+                    device, yes, pause, ..
+                }) => remove_device::run(path, &device, yes, pause),
                 Some(DeviceAction::Set { setting, value }) => {
                     device::run(path, Some((setting, value)), json)
                 }
