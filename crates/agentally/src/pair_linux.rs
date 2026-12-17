@@ -33,10 +33,11 @@ const APPLE: u16 = 0x004C;
 const MIN_RSSI: i16 = -65;
 
 /// Whether an advertisement is a Siri Remote in pairing mode, close by:
-/// Apple manufacturer data `07 0d ?? 14 03 …` (BlueZ strips the company id)
+/// Apple manufacturer data `07 0d 02 14 03 …` (another byte 2 is a remote that still
+/// remembers another host and refuses to pair) (BlueZ strips the company id)
 /// at RSSI −65 dBm or stronger.
 pub fn pairing_advert(company: u16, data: &[u8], rssi: i16) -> bool {
-    company == APPLE && rssi >= MIN_RSSI && matches!(data, [0x07, 0x0d, _, 0x14, 0x03, ..])
+    company == APPLE && rssi >= MIN_RSSI && matches!(data, [0x07, 0x0d, 0x02, 0x14, 0x03, ..])
 }
 
 /// `Device1.ManufacturerData` (`a{qv}`, each value `ay`) as (company, bytes).
@@ -389,6 +390,21 @@ fn bond(bus: &Connection, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Pairing failures in a row before setup gives up: a remote that is not in
+/// pairing mode refuses every attempt.
+const MAX_FAILURES: u32 = 3;
+
+#[derive(Default)]
+struct Failures(u32);
+
+impl Failures {
+    /// Count one failure; whether to stop trying.
+    fn failed(&mut self) -> bool {
+        self.0 += 1;
+        self.0 >= MAX_FAILURES
+    }
+}
+
 /// Pair a Siri Remote in pairing mode, close by, within `timeout`. One
 /// already paired: done at once.
 pub fn pair(timeout: Duration) -> Result<(), String> {
@@ -416,6 +432,7 @@ pub fn pair(timeout: Duration) -> Result<(), String> {
     }
     // Each pairing-mode address is tried once: it changes every ~20 s.
     let mut tried: HashSet<String> = HashSet::new();
+    let mut failures = Failures::default();
     let below = format!("{adapter}/");
     loop {
         let found = adverts
@@ -428,6 +445,13 @@ pub fn pair(timeout: Duration) -> Result<(), String> {
             println!("Found it; pairing…");
             match bond(&bus, &path) {
                 Ok(()) => return Ok(()),
+                Err(e) if failures.failed() => {
+                    return Err(format!(
+                        "the Apple TV Siri Remote refused to pair ({e}): it is probably not in pairing \
+                         mode. Hold Back (‹) + Volume Up for about 5 seconds, close to the computer, \
+                         and run this again"
+                    ))
+                }
                 Err(e) if Instant::now() < deadline => {
                     println!("Pairing failed ({e}); trying again.");
                     discovery.start()?;
@@ -470,8 +494,23 @@ mod tests {
         let mut airpods = ADVERT;
         airpods[1] = 0x19;
         assert!(!pairing_advert(0x004C, &airpods, -50));
+        // Same type, other byte 2: a remote that remembers another host.
+        for other in [0x00, 0x01] {
+            let mut a = ADVERT;
+            a[2] = other;
+            assert!(!pairing_advert(0x004C, &a, -50));
+        }
         assert!(!pairing_advert(0x004C, &ADVERT[..4], -50));
         assert!(!pairing_advert(0x004C, &[], -50));
+    }
+
+    #[test]
+    fn gives_up_after_three_failures_in_a_row() {
+        let mut f = Failures::default();
+        assert!(!f.failed());
+        assert!(!f.failed());
+        assert!(f.failed());
+        assert!(f.failed());
     }
 
     #[test]

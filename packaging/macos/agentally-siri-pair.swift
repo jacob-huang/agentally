@@ -41,11 +41,11 @@ func emit(_ o: [String: Any]) {
 
 func hex(_ d: Data?) -> String { d.map { $0.map { String(format: "%02x", $0) }.joined(separator: " ") } ?? "" }
 
-/// Apple manufacturer data from a remote in pairing mode: 4c 00 | 07 0d | xx | 14 03 ...
+/// Apple manufacturer data from a remote in pairing mode: 4c 00 | 07 0d | 02 | 14 03 ...
 func isSiriRemote(_ adv: [String: Any]) -> Bool {
     guard let m = adv[CBAdvertisementDataManufacturerDataKey] as? Data, m.count >= 7 else { return false }
     let b = [UInt8](m)
-    return b[0] == 0x4c && b[1] == 0x00 && b[2] == 0x07 && b[3] == 0x0d && b[5] == 0x14 && b[6] == 0x03
+    return b[0] == 0x4c && b[1] == 0x00 && b[2] == 0x07 && b[3] == 0x0d && b[4] == 0x02 && b[5] == 0x14 && b[6] == 0x03
 }
 
 final class Pairer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {

@@ -45,7 +45,9 @@ clears the mapping when the device is released. There is no battery on macOS.
   changes every ~20 s, with the HID service (0x1812), appearance 0x03c0 and
   Apple manufacturer data `07 0d 02 14 03 02 <identity address, 6 bytes>
   4a 4c 4b`. Desktop Bluetooth settings hide nameless devices, so it never
-  appears there.
+  appears there. Only this advertisement (`07 0d 02 14 03 …`) is pairable: the
+  same type with another third byte is a remote that still remembers another
+  host, and it refuses to pair.
 - Pairing through GNOME's agent fails with
   `org.bluez.Error.AuthenticationFailed`. It succeeds with a **NoInputNoOutput**
   (Just Works) agent: `bluetoothctl` → `agent NoInputNoOutput`,
