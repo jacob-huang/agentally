@@ -144,17 +144,27 @@ pub fn check_use(
     if id == "auto" {
         return Ok(Choice::Auto);
     }
+    let d = check_setup(id, has_driver)?;
+    if !r.set_up.iter().any(|s| s == d.id) {
+        return Err(format!(
+            "the {} is not set up yet; run: agentally device setup {}",
+            d.name, d.id
+        ));
+    }
+    Ok(Choice::Device(d.id.to_string()))
+}
+
+/// What `agentally device setup <id>` asks for, if it can be done: a known
+/// device that has a driver (set up or not).
+pub fn check_setup(
+    id: &str,
+    has_driver: &dyn Fn(&str) -> bool,
+) -> Result<&'static DeviceKind, String> {
     let d = devices::find(id).ok_or_else(|| devices::unknown_device(id))?;
     if !has_driver(d.id) {
         return Err(format!("the {} is not supported yet", d.name));
     }
-    if !r.set_up.iter().any(|s| s == d.id) {
-        return Err(format!(
-            "the {} is not set up yet; run agentally setup",
-            d.name
-        ));
-    }
-    Ok(Choice::Device(d.id.to_string()))
+    Ok(d)
 }
 
 #[cfg(test)]
@@ -295,11 +305,13 @@ mod tests {
     }
 
     #[test]
-    fn use_rejects_a_device_not_set_up() {
+    fn use_of_a_device_not_set_up_names_the_setup_command() {
         let r = Remembered::upgrade_default();
         assert_eq!(
             check("siri_remote", &r, BOTH),
-            Err("the Siri Remote is not set up yet; run agentally setup".into())
+            Err(
+                "the Siri Remote is not set up yet; run: agentally device setup siri_remote".into()
+            )
         );
     }
 

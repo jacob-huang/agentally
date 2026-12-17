@@ -284,6 +284,7 @@ mod tests {
             set_up,
             present,
             active,
+            supported: true,
         }
     }
 

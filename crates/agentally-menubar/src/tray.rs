@@ -835,6 +835,7 @@ mod tests {
             set_up: true,
             present,
             active,
+            supported: true,
         };
         st.devices = vec![
             known("au05", "Ulanzi AU05", false, false),

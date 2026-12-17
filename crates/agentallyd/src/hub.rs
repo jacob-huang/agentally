@@ -58,7 +58,16 @@ impl Configs {
     }
 }
 
-/// Where the device thread answers a `device.use` request.
+/// What a client asks the device thread for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceRequest {
+    /// `device.use`: a device id or `auto`.
+    Use(String),
+    /// `device.setup`: a device id; it is set up on its first press.
+    SetUp(String),
+}
+
+/// Where the device thread answers a device request.
 pub type UseReply = std::sync::mpsc::Sender<Result<(), String>>;
 
 /// Lines buffered per subscriber before it is considered stuck and dropped.
@@ -95,9 +104,9 @@ pub struct Hub {
             std::sync::mpsc::Sender<crate::devsettings::Reply>,
         )>,
     >,
-    /// A `device.use` request for the device thread (a device id or
-    /// `auto`), with where to send the outcome.
-    pub use_device: Mutex<Option<(String, UseReply)>>,
+    /// A `device.use` or `device.setup` request for the device thread, with
+    /// where to send the outcome.
+    pub device_request: Mutex<Option<(DeviceRequest, UseReply)>>,
 }
 
 impl Hub {
@@ -112,7 +121,7 @@ impl Hub {
             update: Mutex::default(),
             repair: Mutex::default(),
             device_settings: Mutex::default(),
-            use_device: Mutex::default(),
+            device_request: Mutex::default(),
         }
     }
 

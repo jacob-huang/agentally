@@ -19,7 +19,7 @@ use crate::actions::{Injector, Job};
 use crate::driver::{driver_for, has_driver, probe_for, Driver, Input};
 use crate::engine::Config;
 use crate::gesture::{Recognizer, Timing};
-use crate::hub::Hub;
+use crate::hub::{DeviceRequest, Hub};
 use crate::selection::{self, Choice, Remembered};
 use crate::sessions::Timeouts;
 use crate::voice::Voice;
@@ -622,7 +622,16 @@ struct Devices {
     /// What a new driver is made with.
     engine: Config,
     stop: Arc<AtomicBool>,
+    /// Whether a device id has a driver (injectable for tests).
+    has_driver: fn(&str) -> bool,
+    /// Builds the active driver, or a probe (injectable for tests).
+    new_driver: DriverFn,
+    new_probe: DriverFn,
+    /// A `device.setup` is active and waiting for the device's first press.
+    pending_setup: Option<&'static str>,
 }
+
+type DriverFn = fn(&str, &Config, &Arc<AtomicBool>) -> Option<Box<dyn Driver>>;
 
 impl Devices {
     fn load(engine: Config, stop: Arc<AtomicBool>) -> Devices {
@@ -636,6 +645,10 @@ impl Devices {
             probes: Vec::new(),
             engine,
             stop,
+            has_driver,
+            new_driver: driver_for,
+            new_probe: probe_for,
+            pending_setup: None,
         }
     }
 
@@ -657,9 +670,9 @@ impl Devices {
         for d in devices::ALL {
             let here = match active.as_deref_mut() {
                 Some(a) if a.kind().id == d.id => a.present(),
-                _ if has_driver(d.id) => {
+                _ if (self.has_driver)(d.id) => {
                     if !self.probes.iter().any(|p| p.kind().id == d.id) {
-                        if let Some(p) = probe_for(d.id, &self.engine, &self.stop) {
+                        if let Some(p) = (self.new_probe)(d.id, &self.engine, &self.stop) {
                             self.probes.push(p);
                         }
                     }
@@ -680,13 +693,13 @@ impl Devices {
     /// The device to run per the remembered choice (`at_start`), with
     /// `present` the ids attached now.
     fn choose(&self, r: &Remembered, present: &[&str]) -> Option<&'static DeviceKind> {
-        selection::at_start(r, &|id| present.contains(&id), &has_driver)
+        selection::at_start(r, &|id| present.contains(&id), &self.has_driver)
     }
 
     /// A new driver for `kind`, which becomes the active device.
     fn driver(&mut self, kind: &'static DeviceKind) -> Option<Box<dyn Driver>> {
         self.probes.retain(|p| p.kind().id != kind.id);
-        driver_for(kind.id, &self.engine, &self.stop)
+        (self.new_driver)(kind.id, &self.engine, &self.stop)
     }
 
     /// With nothing active: the device to run now, if any. Remembers it as
@@ -711,16 +724,63 @@ impl Devices {
         Some(d)
     }
 
-    /// `device.use`: check the request, switch if it names another device,
-    /// remember the choice. The active device stays as it was on an error.
-    fn use_device(
+    /// `device.use` and `device.setup`: check the request, switch if it
+    /// names another device, remember the choice. The active device stays as
+    /// it was on an error. A set-up skips the set-up check and waits for the
+    /// device's first press (`note_input`); asking for any other device
+    /// drops that wait.
+    fn request(
         &mut self,
-        id: &str,
+        request: DeviceRequest,
         driver: &mut Option<Box<dyn Driver>>,
         controls: &mut Controls,
         hub: &Hub,
     ) -> Result<(), String> {
-        let choice = selection::check_use(id, &self.remembered, &has_driver)?;
+        let (choice, setup) = match &request {
+            DeviceRequest::Use(id) => (
+                selection::check_use(id, &self.remembered, &self.has_driver)?,
+                None,
+            ),
+            DeviceRequest::SetUp(id) => {
+                let d = selection::check_setup(id, &self.has_driver)?;
+                (Choice::Device(d.id.to_string()), Some(d.id))
+            }
+        };
+        if self.pending_setup != setup {
+            self.pending_setup = None;
+        }
+        let result = self.use_choice(choice, driver, controls, hub);
+        if result.is_ok() {
+            self.pending_setup = setup;
+        }
+        result
+    }
+
+    /// The active device's input: its first press while a set-up waits for
+    /// it marks the device set up. True when that changed what is shown.
+    fn note_input(&mut self, active: &str, input: Input) -> bool {
+        let Some(id) = self.pending_setup.filter(|id| *id == active) else {
+            return false;
+        };
+        if !matches!(input, Input::Press(_)) {
+            return false;
+        }
+        self.pending_setup = None;
+        if !self.remembered.set_up.iter().any(|s| s == id) {
+            self.remembered.set_up.push(id.to_string());
+        }
+        self.save();
+        log!("device: {id} is set up");
+        true
+    }
+
+    fn use_choice(
+        &mut self,
+        choice: Choice,
+        driver: &mut Option<Box<dyn Driver>>,
+        controls: &mut Controls,
+        hub: &Hub,
+    ) -> Result<(), String> {
         let mut r = self.remembered.clone();
         r.choice = choice;
         let present = self.present(driver.as_deref_mut());
@@ -856,9 +916,9 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
     publish_status(&hub, driver.as_deref_mut(), &controls, &mut devs);
 
     while !stop.load(Ordering::Relaxed) {
-        let request = hub.use_device.lock().unwrap().take();
-        if let Some((id, reply)) = request {
-            let r = devs.use_device(&id, &mut driver, &mut controls, &hub);
+        let request = hub.device_request.lock().unwrap().take();
+        if let Some((request, reply)) = request {
+            let r = devs.request(request, &mut driver, &mut controls, &hub);
             if r.is_ok() {
                 // Status first: clients read it again on the event.
                 publish_status(&hub, driver.as_deref_mut(), &controls, &mut devs);
@@ -902,8 +962,14 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
         let now = Instant::now();
         let polled = d.poll(&hub, now, &mut inputs);
         let at = Instant::now();
+        let mut marked = false;
         for input in inputs.drain(..) {
+            marked |= devs.note_input(d.kind().id, input);
             controls.on_input(&hub, input, at);
+        }
+        if marked {
+            publish_status(&hub, Some(d.as_mut()), &controls, &mut devs);
+            last_status = Instant::now();
         }
         if let Err(e) = polled {
             lost(&hub, d.as_mut(), &mut controls, &mut devs, &stop, &e);
@@ -1009,8 +1075,10 @@ fn publish_status(
                 set_up: devs.remembered.set_up.iter().any(|s| s == k.id),
                 present: present.contains(&k.id),
                 active: active.is_some_and(|a| a.id == k.id),
+                supported: (devs.has_driver)(k.id),
             })
             .collect(),
+        device_error: None,
         ..Status::default()
     };
     if let Some(d) = driver {
@@ -1037,7 +1105,7 @@ fn wait(hub: &Hub, stop: &AtomicBool, d: Duration) {
     let end = Instant::now() + d;
     while Instant::now() < end
         && !stop.load(Ordering::Relaxed)
-        && hub.use_device.lock().unwrap().is_none()
+        && hub.device_request.lock().unwrap().is_none()
     {
         sleep(Duration::from_millis(50));
     }
@@ -1152,7 +1220,7 @@ mod tests {
         }
     }
 
-    fn setup() -> (Arc<Hub>, Controls, Log, Arc<Mutex<Receiver<String>>>) {
+    fn setup() -> (Arc<Hub>, Controls, Log, Events) {
         let hub = Arc::new(Hub::new(agentally_config::Config::builtin()));
         let events = Arc::new(Mutex::new(hub.subscribe()));
         let settings = Settings {
@@ -1221,6 +1289,139 @@ mod tests {
         assert!(current.is_some_and(|d| d.is_open()));
         // The dictation's listening session is gone: nothing left recording.
         assert_eq!(hub.registry.lock().unwrap().len(), 0);
+    }
+
+    fn driven(id: &str) -> bool {
+        id == "au05" || id == "siri_remote"
+    }
+
+    type Events = Arc<Mutex<Receiver<String>>>;
+
+    thread_local! {
+        /// Where `new_fake`'s drivers log (set by the test on its thread).
+        static FAKES: std::cell::RefCell<Option<(Log, Events)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// A closed `Fake` for any catalog id, logging to this thread's `FAKES`.
+    fn new_fake(id: &str, _: &Config, _: &Arc<AtomicBool>) -> Option<Box<dyn Driver>> {
+        let kind = devices::find(id)?;
+        FAKES.with(|f| {
+            let f = f.borrow();
+            let (log, events) = f.as_ref()?;
+            let mut d = fake(kind, log, events);
+            d.open = false;
+            Some(Box::new(d) as Box<dyn Driver>)
+        })
+    }
+
+    /// Devices with no state file, both devices driven, and a constructor
+    /// that builds `Fake`s (see `FAKES`).
+    fn devs() -> Devices {
+        let mut d = Devices::load(Config::default(), Arc::new(AtomicBool::new(false)));
+        d.path = None;
+        d.remembered = Remembered::upgrade_default();
+        d.has_driver = driven;
+        d.new_driver = new_fake;
+        d.new_probe = new_fake;
+        d
+    }
+
+    #[test]
+    fn setup_activates_and_marks_set_up_on_the_first_press() {
+        let (hub, mut controls, log, events) = setup();
+        let mut d = devs();
+        FAKES.with(|f| *f.borrow_mut() = Some((log.clone(), events.clone())));
+        let mut current: Option<Box<dyn Driver>> =
+            Some(Box::new(fake(&devices::AU05, &log, &events)));
+        d.request(
+            DeviceRequest::SetUp("siri_remote".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        assert_eq!(current.as_ref().unwrap().kind().id, "siri_remote");
+        assert_eq!(d.remembered.choice, Choice::Device("siri_remote".into()));
+        assert!(!d.remembered.set_up.iter().any(|s| s == "siri_remote"));
+        assert_eq!(d.pending_setup, Some("siri_remote"));
+        // A release or another device's press does not count.
+        assert!(!d.note_input("siri_remote", Input::Release("select")));
+        assert!(!d.note_input("au05", Input::Press("key1")));
+        assert!(!d.remembered.set_up.iter().any(|s| s == "siri_remote"));
+        assert!(d.note_input("siri_remote", Input::Press("select")));
+        assert!(d.remembered.set_up.iter().any(|s| s == "siri_remote"));
+        assert_eq!(d.pending_setup, None);
+        assert!(!d.note_input("siri_remote", Input::Press("select")));
+        assert_eq!(
+            d.remembered
+                .set_up
+                .iter()
+                .filter(|s| *s == "siri_remote")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn setup_without_a_press_leaves_it_not_set_up() {
+        let (hub, mut controls, log, events) = setup();
+        let mut d = devs();
+        FAKES.with(|f| *f.borrow_mut() = Some((log.clone(), events.clone())));
+        let mut current: Option<Box<dyn Driver>> =
+            Some(Box::new(fake(&devices::AU05, &log, &events)));
+        d.request(
+            DeviceRequest::SetUp("siri_remote".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        d.request(
+            DeviceRequest::Use("au05".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        assert_eq!(d.pending_setup, None);
+        assert!(!d.remembered.set_up.iter().any(|s| s == "siri_remote"));
+        assert!(!d.note_input("siri_remote", Input::Press("select")));
+        assert!(!d.remembered.set_up.iter().any(|s| s == "siri_remote"));
+        // And `device use` still refuses it.
+        let e = d
+            .request(
+                DeviceRequest::Use("siri_remote".into()),
+                &mut current,
+                &mut controls,
+                &hub,
+            )
+            .unwrap_err();
+        assert!(e.contains("agentally device setup siri_remote"), "{e}");
+    }
+
+    #[test]
+    fn setup_of_an_unknown_or_driverless_device_is_an_error() {
+        let (hub, mut controls, log, events) = setup();
+        let mut d = devs();
+        d.has_driver = |id| id == "au05";
+        let mut current: Option<Box<dyn Driver>> =
+            Some(Box::new(fake(&devices::AU05, &log, &events)));
+        let mut ask = |id: &str| {
+            d.request(
+                DeviceRequest::SetUp(id.into()),
+                &mut current,
+                &mut controls,
+                &hub,
+            )
+        };
+        assert_eq!(ask("nope"), Err(devices::unknown_device("nope")));
+        assert_eq!(
+            ask("siri_remote"),
+            Err("the Siri Remote is not supported yet".into())
+        );
+        assert_eq!(d.pending_setup, None);
+        assert_eq!(current.unwrap().kind().id, "au05");
     }
 
     #[test]
