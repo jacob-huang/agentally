@@ -460,7 +460,7 @@ pub fn pair(timeout: Duration) -> Result<(), String> {
     };
     discovery.start()?;
     let mut adverts: HashMap<String, Advert> = HashMap::new();
-    for (p, _) in objects.iter() {
+    for p in objects.keys() {
         if let Some(d) = props(&objects, p, DEVICE) {
             adverts.entry(p.to_string()).or_default().update(d);
         }
