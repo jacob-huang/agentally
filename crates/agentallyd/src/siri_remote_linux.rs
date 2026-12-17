@@ -157,11 +157,14 @@ fn paired_remotes(objects: &ManagedObjects) -> Vec<(OwnedObjectPath, OwnedObject
     out
 }
 
-/// Whether BlueZ's answer says no remote is paired. No answer (bluetoothd
-/// stopped, Bluetooth off, the bus gone) is not "unpaired": the remote
-/// would be forgotten for a restart of the service.
+/// Whether BlueZ's answer lists an adapter and no paired remote. No answer
+/// (bluetoothd stopped, Bluetooth off, the bus gone) is not "unpaired", and
+/// neither is one without an adapter (a dongle unplugged, bluetoothd still
+/// starting): the remote would be forgotten for a restart of the service.
 fn unpaired_answer(objects: &zbus::Result<ManagedObjects>) -> bool {
-    matches!(objects, Ok(o) if find_remote(o).is_none())
+    matches!(objects, Ok(o)
+        if o.values().any(|i| i.keys().any(|k| k.as_str() == "org.bluez.Adapter1"))
+            && find_remote(o).is_none())
 }
 
 /// The device's HID report characteristics, each with its Report Reference
@@ -1062,6 +1065,8 @@ mod tests {
     #[test]
     fn bluez_without_a_paired_remote_is_unpaired() {
         let mut o = ManagedObjects::new();
+        assert!(!unpaired_answer(&Ok(o.clone())), "no adapter: no answer");
+        add(&mut o, "/org/bluez/hci0", "org.bluez.Adapter1", vec![]);
         assert!(unpaired_answer(&Ok(o.clone())));
         remote(&mut o, DEV, "bluetooth:v004Cp0314d0001", true, false);
         assert!(!unpaired_answer(&Ok(o)));
