@@ -62,6 +62,58 @@ pub fn decode(prev: [u8; 2], now: [u8; 2], out: &mut Vec<Input>) {
     }
 }
 
+/// `hidutil --matching` for the remote's services on macOS.
+pub const MATCHING: &str = r#"{"VendorID":76,"ProductID":788}"#;
+
+/// The usages macOS acts on for the remote's buttons (page << 32 | usage):
+/// select, up, down, left, right, back, tv, play_pause, siri, volume_up,
+/// volume_down, mute, power (`docs/devices/SIRI_REMOTE.md`).
+const MAPPED: [u64; 13] = [
+    0xC00000080,
+    0xC00000042,
+    0xC00000043,
+    0xC00000044,
+    0xC00000045,
+    0x100000086,
+    0xC00000060,
+    0xC000000CD,
+    0xC00000004,
+    0xC000000E9,
+    0xC000000EA,
+    0xC000000E2,
+    0xC00000030,
+];
+
+/// A usage nothing acts on.
+const UNUSED: u64 = 0xFF00000001;
+
+/// The `UserKeyMapping` property for the remote's services on macOS: every
+/// button to an unused usage (`0xFF00000001`) while agentally drives it
+/// (`active`), so macOS no longer acts on it (seize does not stop that),
+/// and nothing otherwise.
+pub fn key_mapping_json(active: bool) -> String {
+    let entries: Vec<String> = if active { &MAPPED[..] } else { &[] }
+        .iter()
+        .map(|src| {
+            format!(
+                r#"{{"HIDKeyboardModifierMappingSrc":{src},"HIDKeyboardModifierMappingDst":{UNUSED}}}"#
+            )
+        })
+        .collect();
+    format!(r#"{{"UserKeyMapping":[{}]}}"#, entries.join(","))
+}
+
+/// What to tell the user for macOS's answer to `IOHIDCheckAccess` for
+/// listening to input (`IOHIDAccessType`: 0 granted, 1 denied, 2 unknown).
+/// Without the permission the remote opens but delivers nothing.
+pub fn access_error(access: u32) -> Option<String> {
+    (access != 0).then(|| {
+        "Input Monitoring is off for Agentally: turn it on in System Settings > \
+         Privacy & Security > Input Monitoring, then run agentally stop and agentally start"
+            .to_owned()
+    })
+}
+
 /// How long a disconnected remote still counts as present. The remote drops
 /// its link when idle (about every 15 s on Linux) and reconnects at once.
 pub const BRIDGE: Duration = Duration::from_secs(30);
@@ -327,6 +379,59 @@ mod tests {
         on(&mut l, LinkEvent::Connected(false), t);
         assert!(l.present(t + Duration::from_secs(29)));
         assert!(!l.present(t + Duration::from_secs(31)));
+    }
+
+    #[test]
+    fn key_mapping_maps_all_thirteen_to_nothing() {
+        let v: serde_json::Value = serde_json::from_str(&key_mapping_json(true)).unwrap();
+        let list = v["UserKeyMapping"].as_array().unwrap();
+        assert_eq!(list.len(), 13);
+        let sources: Vec<u64> = list
+            .iter()
+            .map(|m| m["HIDKeyboardModifierMappingSrc"].as_u64().unwrap())
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                0xC00000080,
+                0xC00000042,
+                0xC00000043,
+                0xC00000044,
+                0xC00000045,
+                0x100000086,
+                0xC00000060,
+                0xC000000CD,
+                0xC00000004,
+                0xC000000E9,
+                0xC000000EA,
+                0xC000000E2,
+                0xC00000030,
+            ]
+        );
+        for m in list {
+            assert_eq!(
+                m["HIDKeyboardModifierMappingDst"].as_u64(),
+                Some(0xFF00000001)
+            );
+        }
+        let matching: serde_json::Value = serde_json::from_str(MATCHING).unwrap();
+        assert_eq!(matching["VendorID"], 76);
+        assert_eq!(matching["ProductID"], 788);
+    }
+
+    #[test]
+    fn key_mapping_off_is_empty() {
+        assert_eq!(key_mapping_json(false), r#"{"UserKeyMapping":[]}"#);
+    }
+
+    #[test]
+    fn access_error_only_when_not_granted() {
+        let text = "Input Monitoring is off for Agentally: turn it on in System Settings > \
+                    Privacy & Security > Input Monitoring, then run agentally stop and \
+                    agentally start";
+        assert_eq!(access_error(0), None);
+        assert_eq!(access_error(1).as_deref(), Some(text));
+        assert_eq!(access_error(2).as_deref(), Some(text));
     }
 
     #[test]

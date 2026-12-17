@@ -50,9 +50,10 @@ pub trait Driver {
 }
 
 /// Whether agentallyd can drive this device id: the AU05, and the Siri
-/// Remote on Linux.
+/// Remote on Linux and macOS.
 pub fn has_driver(id: &str) -> bool {
-    id == devices::AU05.id || (cfg!(target_os = "linux") && id == devices::SIRI_REMOTE.id)
+    id == devices::AU05.id
+        || (cfg!(any(target_os = "linux", target_os = "macos")) && id == devices::SIRI_REMOTE.id)
 }
 
 /// Like [`driver_for`], for asking `present` only (no state loaded, nothing
@@ -71,6 +72,10 @@ pub fn probe_for(
     #[cfg(target_os = "linux")]
     if id == devices::SIRI_REMOTE.id {
         return Some(Box::new(crate::siri_remote_linux::SiriRemote::probe()));
+    }
+    #[cfg(target_os = "macos")]
+    if id == devices::SIRI_REMOTE.id {
+        return Some(Box::new(crate::siri_remote_macos::SiriRemote::probe()));
     }
     None
 }
@@ -92,6 +97,12 @@ pub fn driver_for(
     #[cfg(target_os = "linux")]
     if id == devices::SIRI_REMOTE.id {
         return Some(Box::new(crate::siri_remote_linux::SiriRemote::new(
+            stop.clone(),
+        )));
+    }
+    #[cfg(target_os = "macos")]
+    if id == devices::SIRI_REMOTE.id {
+        return Some(Box::new(crate::siri_remote_macos::SiriRemote::new(
             stop.clone(),
         )));
     }
@@ -122,6 +133,9 @@ mod tests {
             has_driver("siri_remote")
         );
         assert!(has_driver("au05"));
-        assert_eq!(has_driver("siri_remote"), cfg!(target_os = "linux"));
+        assert_eq!(
+            has_driver("siri_remote"),
+            cfg!(any(target_os = "linux", target_os = "macos"))
+        );
     }
 }
