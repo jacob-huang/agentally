@@ -107,8 +107,9 @@ fn setup_args(id: &str) -> Vec<String> {
         .to_vec()
 }
 
-/// The choice to go back to when setup fails: what was active before,
-/// unless that was this device chosen already (setup changed nothing);
+/// The choice to go back to when setup fails: what was active before
+/// (this device itself when it was chosen already: the `device.use` then
+/// switches nothing but ends agentallyd's wait for its first press);
 /// automatic when nothing was active.
 fn restore_to(status: &Status, id: &str) -> Option<String> {
     let Some(d) = status.device.as_ref() else {
@@ -116,7 +117,7 @@ fn restore_to(status: &Status, id: &str) -> Option<String> {
     };
     match (d.automatic, d.id == id) {
         (true, _) => Some("auto".into()),
-        (false, true) => None,
+        (false, true) => Some(id.into()),
         (false, false) => Some(d.id.clone()),
     }
 }
@@ -548,7 +549,7 @@ fn other_remote(
         println!("Nothing changed.");
         return Ok(Setup::Unchanged);
     }
-    crate::pair_linux::replace(&paired.address, identity)?;
+    crate::pair_linux::replace(&paired.name, identity)?;
     let was_set_up = set_up(&status(path)?, kind.id);
     let (_s, mut r) = device_request(
         path,
@@ -668,9 +669,13 @@ mod tests {
         // Nothing active before: back to automatic.
         s.device = None;
         assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("auto"));
-        // Set up and chosen already: setup switched nothing.
+        // Set up and chosen already: setup switched nothing, but the
+        // `device.use` ends the daemon's wait for a press.
         s.device = Some(info("siri_remote", false));
-        assert_eq!(restore_to(&s, "siri_remote"), None);
+        assert_eq!(
+            restore_to(&s, "siri_remote").as_deref(),
+            Some("siri_remote")
+        );
         // Active only automatically: setup made it the choice.
         s.device = Some(info("siri_remote", true));
         assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("auto"));
