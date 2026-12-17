@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The menus' **Device** submenu offers **Set up Siri Remote…** (after a
+  separator) while a device agentallyd can drive is not set up yet; it
+  opens a terminal running `agentally device setup siri_remote`.
 - `agentally device setup siri_remote` pairs a Siri Remote (on Linux
   through BlueZ with a Just Works agent, which GNOME's Bluetooth settings
   cannot do; on macOS through a helper in the app, which asks for the

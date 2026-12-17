@@ -272,25 +272,38 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
         );
     }
     if let Some(d) = &v.devices {
+        // Checkmarks, not a radio group: "Automatic" and the device it
+        // picked are both marked.
+        let mut submenu: Vec<MenuItem<T>> = d
+            .items
+            .iter()
+            .map(|i| {
+                let id = i.id.clone();
+                CheckmarkItem {
+                    label: label(&i.label),
+                    checked: i.active,
+                    activate: Box::new(move |_: &mut T| edit::use_device(&id)),
+                    ..Default::default()
+                }
+                .into()
+            })
+            .collect();
+        if !d.setup.is_empty() {
+            submenu.push(MenuItem::Separator);
+            submenu.extend(d.setup.iter().map(|i| {
+                let id = i.id.clone();
+                StandardItem {
+                    label: label(&i.label),
+                    activate: Box::new(move |_: &mut T| edit::setup_device(&id)),
+                    ..Default::default()
+                }
+                .into()
+            }));
+        }
         m.push(
             SubMenu {
                 label: view::DEVICE.into(),
-                // Checkmarks, not a radio group: "Automatic" and the device
-                // it picked are both marked.
-                submenu: d
-                    .items
-                    .iter()
-                    .map(|i| {
-                        let id = i.id.clone();
-                        CheckmarkItem {
-                            label: label(&i.label),
-                            checked: i.active,
-                            activate: Box::new(move |_: &mut T| edit::use_device(&id)),
-                            ..Default::default()
-                        }
-                        .into()
-                    })
-                    .collect(),
+                submenu,
                 ..Default::default()
             }
             .into(),
@@ -864,5 +877,32 @@ mod tests {
                 ("Siri Remote".to_string(), true),
             ]
         );
+    }
+
+    #[test]
+    fn device_submenu_ends_with_set_up_items() {
+        use agentally_api::KnownDevice;
+        let mut snap = online(vec![]);
+        snap.status.as_mut().unwrap().devices = vec![KnownDevice {
+            id: "siri_remote".into(),
+            name: "Siri Remote".into(),
+            set_up: false,
+            present: false,
+            active: false,
+            supported: true,
+        }];
+        let m: Vec<MenuItem<()>> = menu(&view::view(&snap), None);
+        let sub = m
+            .iter()
+            .find_map(|i| match i {
+                MenuItem::SubMenu(s) if s.label == view::DEVICE => Some(&s.submenu),
+                _ => None,
+            })
+            .expect("a Device submenu");
+        assert!(matches!(sub[sub.len() - 2], MenuItem::Separator));
+        match &sub[sub.len() - 1] {
+            MenuItem::Standard(s) => assert_eq!(s.label, "Set up Siri Remote…"),
+            _ => panic!("a Set up item"),
+        }
     }
 }

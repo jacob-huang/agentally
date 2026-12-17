@@ -152,6 +152,16 @@ pub struct DeviceMenu {
     /// The active device was chosen automatically: "Automatic" is marked.
     pub automatic: bool,
     pub items: Vec<DeviceItem>,
+    /// "Set up …" for each device this daemon can drive and that is not set
+    /// up yet; after a separator, below `items`.
+    pub setup: Vec<SetupItem>,
+}
+
+/// "Set up Siri Remote…": runs `agentally device setup <id> --window`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetupItem {
+    pub id: String,
+    pub label: String,
 }
 
 /// One choice in the "Device" submenu.
@@ -297,8 +307,18 @@ pub const DEVICE: &str = "Device";
 
 fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
     let st = snap.status.as_ref().filter(|_| snap.running)?;
-    // Only with a choice: a device other than the active one is set up.
-    if !st.devices.iter().any(|d| d.set_up && !d.active) {
+    // Only with a choice: a device other than the active one is set up, or
+    // one the daemon can drive is waiting to be set up.
+    let setup: Vec<SetupItem> = st
+        .devices
+        .iter()
+        .filter(|d| d.supported && !d.set_up)
+        .map(|d| SetupItem {
+            id: d.id.clone(),
+            label: format!("Set up {}…", d.name),
+        })
+        .collect();
+    if setup.is_empty() && !st.devices.iter().any(|d| d.set_up && !d.active) {
         return None;
     }
     let automatic = st.device.as_ref().is_some_and(|d| d.automatic);
@@ -323,7 +343,11 @@ fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
                 present: d.present,
             }),
     );
-    Some(DeviceMenu { automatic, items })
+    Some(DeviceMenu {
+        automatic,
+        items,
+        setup,
+    })
 }
 
 pub fn view(snap: &Snapshot) -> View {
@@ -793,7 +817,12 @@ mod tests {
         st.device = Some(info(&devices::AU05, true));
         st.devices = vec![
             known(&devices::AU05, true, true, true),
-            known(&devices::SIRI_REMOTE, false, false, false),
+            // Not supported here (an older daemon, or another platform):
+            // no "Set up" item.
+            KnownDevice {
+                supported: false,
+                ..known(&devices::SIRI_REMOTE, false, false, false)
+            },
         ];
         s
     }
@@ -874,10 +903,47 @@ mod tests {
         // A device never set up is not offered.
         let st = s.status.as_mut().unwrap();
         st.devices[0].set_up = false;
+        st.devices[0].supported = false;
         assert_eq!(view(&s).devices, None, "nothing else to choose");
 
         s.running = false;
         assert_eq!(view(&s).devices, None);
+    }
+
+    #[test]
+    fn setup_item_for_a_supported_device_not_set_up() {
+        let mut s = au05_alone();
+        s.status.as_mut().unwrap().devices[1].supported = true;
+        let d = view(&s).devices.expect("the submenu shows for Set up");
+        assert_eq!(
+            d.setup,
+            [SetupItem {
+                id: "siri_remote".into(),
+                label: "Set up Siri Remote…".into()
+            }]
+        );
+        assert_eq!(d.items[0].id, "auto");
+    }
+
+    #[test]
+    fn no_setup_item_from_an_old_daemon() {
+        // `supported` is false (absent in the JSON) everywhere.
+        let mut s = au05_alone();
+        for k in &mut s.status.as_mut().unwrap().devices {
+            k.supported = false;
+        }
+        assert_eq!(view(&s).devices, None);
+    }
+
+    #[test]
+    fn no_setup_item_once_set_up() {
+        let mut s = au05_alone();
+        let st = s.status.as_mut().unwrap();
+        st.devices[1].supported = true;
+        st.devices[1].set_up = true;
+        let d = view(&s).devices.expect("a choice of two");
+        assert!(d.setup.is_empty());
+        assert_eq!(d.items.len(), 3);
     }
 
     #[test]

@@ -376,10 +376,12 @@ export const Indicator = GObject.registerClass({
 
     /// The "Device" submenu, as the menu bar's view.rs: "Automatic", then
     /// the devices set up; shown only when one other than the active device
-    /// is set up. Switches with `agentally device use`.
+    /// is set up, or one can be set up ("Set up …"). Switches with
+    /// `agentally device use`.
     _renderDevices() {
         const known = this._running ? this._status?.devices ?? [] : [];
-        const show = known.some(d => d.set_up && !d.active);
+        const setups = known.filter(d => d.supported && !d.set_up);
+        const show = setups.length > 0 || known.some(d => d.set_up && !d.active);
         this._deviceMenu.visible = show;
         if (!show) {
             this._deviceKey = null;
@@ -395,7 +397,7 @@ export const Indicator = GObject.registerClass({
             });
         }
         // Rebuilt only on a change: an open submenu would close.
-        const key = JSON.stringify(items);
+        const key = JSON.stringify([items, setups.map(d => [d.id, d.name])]);
         if (key === this._deviceKey)
             return;
         this._deviceKey = key;
@@ -405,6 +407,13 @@ export const Indicator = GObject.registerClass({
             const item = new PopupMenu.PopupMenuItem(it.label);
             item.setOrnament(it.active ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
             item.connect('activate', () => runAgentally(['device', 'use', it.id]));
+            this._deviceMenu.menu.addMenuItem(item);
+        }
+        if (setups.length > 0)
+            this._deviceMenu.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        for (const d of setups) {
+            const item = new PopupMenu.PopupMenuItem(`Set up ${d.name}…`);
+            item.connect('activate', () => runAgentally(['device', 'setup', d.id, '--window']));
             this._deviceMenu.menu.addMenuItem(item);
         }
     }
