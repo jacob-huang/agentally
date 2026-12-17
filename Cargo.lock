@@ -31,8 +31,11 @@ dependencies = [
  "agentally-api",
  "agentally-config",
  "clap",
+ "libc",
  "serde_json",
+ "signal-hook",
  "toml",
+ "zbus",
 ]
 
 [[package]]
@@ -91,10 +94,14 @@ dependencies = [
  "agentally-proto",
  "clap",
  "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "signal-hook",
  "ureq",
+ "zbus",
 ]
 
 [[package]]

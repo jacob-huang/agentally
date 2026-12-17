@@ -152,6 +152,16 @@ pub struct DeviceMenu {
     /// The active device was chosen automatically: "Automatic" is marked.
     pub automatic: bool,
     pub items: Vec<DeviceItem>,
+    /// "Set up …" for each device this daemon can drive and that is not set
+    /// up yet; after a separator, below `items`.
+    pub setup: Vec<SetupItem>,
+}
+
+/// "Set up Apple TV Siri Remote…": runs `agentally device setup <id> --window`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetupItem {
+    pub id: String,
+    pub label: String,
 }
 
 /// One choice in the "Device" submenu.
@@ -159,7 +169,7 @@ pub struct DeviceMenu {
 pub struct DeviceItem {
     /// What `agentally device use` takes: `auto`, `au05`, `siri_remote`.
     pub id: String,
-    /// "Siri Remote", "Ulanzi AU05 (not connected)", "Automatic".
+    /// "Apple TV Siri Remote", "Ulanzi Vibekey AU05 (not connected)", "Automatic".
     pub label: String,
     /// Marked: the active device, or "Automatic" while it is automatic.
     pub active: bool,
@@ -265,28 +275,28 @@ fn header(snap: &Snapshot) -> String {
     };
     // An older agentallyd names no device: it drives the AU05.
     let au05 = st.device.as_ref().is_none_or(|d| d.id == devices::AU05.id);
-    let short = match &st.device {
-        Some(d) => d.short.as_str(),
-        None => devices::AU05.short,
+    let name = match &st.device {
+        Some(d) => d.name.as_str(),
+        None => devices::AU05.name,
     };
     if !st.connected {
         return match &st.conflict {
-            Some(c) => format!("{short}: {c}"),
-            None if au05 => format!("{short}: receiver not connected"),
-            None => format!("{short}: not connected"),
+            Some(c) => format!("{name}: {c}"),
+            None if au05 => format!("{name}: receiver not connected"),
+            None => format!("{name}: not connected"),
         };
     }
     if st.key_unit_online == Some(false) {
-        return format!("{short}: off or asleep");
+        return format!("{name}: off or asleep");
     }
     match st
         .battery
         .as_ref()
         .and_then(|b| b.percent.map(|p| (p, b.charging)))
     {
-        Some((p, Some(true))) => format!("{short}: battery {p}%, charging"),
-        Some((p, _)) => format!("{short}: battery {p}%"),
-        None => format!("{short}: connected"),
+        Some((p, Some(true))) => format!("{name}: battery {p}%, charging"),
+        Some((p, _)) => format!("{name}: battery {p}%"),
+        None => format!("{name}: connected"),
     }
 }
 
@@ -297,8 +307,18 @@ pub const DEVICE: &str = "Device";
 
 fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
     let st = snap.status.as_ref().filter(|_| snap.running)?;
-    // Only with a choice: a device other than the active one is set up.
-    if !st.devices.iter().any(|d| d.set_up && !d.active) {
+    // Only with a choice: a device other than the active one is set up, or
+    // one the daemon can drive is waiting to be set up.
+    let setup: Vec<SetupItem> = st
+        .devices
+        .iter()
+        .filter(|d| d.supported && !d.set_up)
+        .map(|d| SetupItem {
+            id: d.id.clone(),
+            label: format!("Set up {}…", d.name),
+        })
+        .collect();
+    if setup.is_empty() && !st.devices.iter().any(|d| d.set_up && !d.active) {
         return None;
     }
     let automatic = st.device.as_ref().is_some_and(|d| d.automatic);
@@ -323,7 +343,11 @@ fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
                 present: d.present,
             }),
     );
-    Some(DeviceMenu { automatic, items })
+    Some(DeviceMenu {
+        automatic,
+        items,
+        setup,
+    })
 }
 
 pub fn view(snap: &Snapshot) -> View {
@@ -641,7 +665,7 @@ mod tests {
         away.status.as_mut().unwrap().connected = false;
         let v = view(&away);
         assert_eq!(v.marks[0].shape, Shape::Ring);
-        assert_eq!(v.header, "Keypad: receiver not connected");
+        assert_eq!(v.header, "Ulanzi Vibekey AU05: receiver not connected");
         assert_eq!(v.items.len(), 1, "the menu still lists the agents");
         assert!(!v.per_agent);
 
@@ -753,14 +777,16 @@ mod tests {
             percent: Some(80),
             charging: Some(true),
         });
-        assert_eq!(view(&s).header, "Keypad: battery 80%, charging");
+        assert_eq!(
+            view(&s).header,
+            "Ulanzi Vibekey AU05: battery 80%, charging"
+        );
     }
 
     fn info(kind: &agentally_api::devices::DeviceKind, automatic: bool) -> DeviceInfo {
         DeviceInfo {
             id: kind.id.into(),
             name: kind.name.into(),
-            short: kind.short.into(),
             controls: vec![],
             lights: kind.lights,
             battery: kind.battery,
@@ -781,6 +807,7 @@ mod tests {
             set_up,
             present,
             active,
+            supported: true,
         }
     }
 
@@ -792,7 +819,12 @@ mod tests {
         st.device = Some(info(&devices::AU05, true));
         st.devices = vec![
             known(&devices::AU05, true, true, true),
-            known(&devices::SIRI_REMOTE, false, false, false),
+            // Not supported here (an older daemon, or another platform):
+            // no "Set up" item.
+            KnownDevice {
+                supported: false,
+                ..known(&devices::SIRI_REMOTE, false, false, false)
+            },
         ];
         s
     }
@@ -802,7 +834,7 @@ mod tests {
         let mut s = au05_alone();
         let v = view(&s);
         assert_eq!(v.devices, None);
-        assert_eq!(v.header, "Keypad: connected");
+        assert_eq!(v.header, "Ulanzi Vibekey AU05: connected");
 
         let st = s.status.as_mut().unwrap();
         st.battery = Some(agentally_api::Battery {
@@ -810,14 +842,17 @@ mod tests {
             percent: Some(80),
             charging: Some(true),
         });
-        assert_eq!(view(&s).header, "Keypad: battery 80%, charging");
+        assert_eq!(
+            view(&s).header,
+            "Ulanzi Vibekey AU05: battery 80%, charging"
+        );
         s.status.as_mut().unwrap().key_unit_online = Some(false);
-        assert_eq!(view(&s).header, "Keypad: off or asleep");
+        assert_eq!(view(&s).header, "Ulanzi Vibekey AU05: off or asleep");
         let st = s.status.as_mut().unwrap();
         st.connected = false;
         st.devices[0].present = false;
         let v = view(&s);
-        assert_eq!(v.header, "Keypad: receiver not connected");
+        assert_eq!(v.header, "Ulanzi Vibekey AU05: receiver not connected");
         assert_eq!(v.devices, None);
     }
 
@@ -831,11 +866,11 @@ mod tests {
             percent: Some(80),
             charging: None,
         });
-        assert_eq!(view(&s).header, "Siri Remote: battery 80%");
+        assert_eq!(view(&s).header, "Apple TV Siri Remote: battery 80%");
         s.status.as_mut().unwrap().battery = None;
-        assert_eq!(view(&s).header, "Siri Remote: connected");
+        assert_eq!(view(&s).header, "Apple TV Siri Remote: connected");
         s.status.as_mut().unwrap().connected = false;
-        assert_eq!(view(&s).header, "Siri Remote: not connected");
+        assert_eq!(view(&s).header, "Apple TV Siri Remote: not connected");
     }
 
     #[test]
@@ -859,8 +894,8 @@ mod tests {
             d.items,
             [
                 item("auto", "Automatic", false, true),
-                item("au05", "Ulanzi AU05 (not connected)", false, false),
-                item("siri_remote", "Siri Remote", true, true),
+                item("au05", "Ulanzi Vibekey AU05 (not connected)", false, false),
+                item("siri_remote", "Apple TV Siri Remote", true, true),
             ]
         );
 
@@ -873,6 +908,7 @@ mod tests {
         // A device never set up is not offered.
         let st = s.status.as_mut().unwrap();
         st.devices[0].set_up = false;
+        st.devices[0].supported = false;
         assert_eq!(view(&s).devices, None, "nothing else to choose");
 
         s.running = false;
@@ -880,7 +916,43 @@ mod tests {
     }
 
     #[test]
-    fn old_daemon_status_reads_as_keypad() {
+    fn setup_item_for_a_supported_device_not_set_up() {
+        let mut s = au05_alone();
+        s.status.as_mut().unwrap().devices[1].supported = true;
+        let d = view(&s).devices.expect("the submenu shows for Set up");
+        assert_eq!(
+            d.setup,
+            [SetupItem {
+                id: "siri_remote".into(),
+                label: "Set up Apple TV Siri Remote…".into()
+            }]
+        );
+        assert_eq!(d.items[0].id, "auto");
+    }
+
+    #[test]
+    fn no_setup_item_from_an_old_daemon() {
+        // `supported` is false (absent in the JSON) everywhere.
+        let mut s = au05_alone();
+        for k in &mut s.status.as_mut().unwrap().devices {
+            k.supported = false;
+        }
+        assert_eq!(view(&s).devices, None);
+    }
+
+    #[test]
+    fn no_setup_item_once_set_up() {
+        let mut s = au05_alone();
+        let st = s.status.as_mut().unwrap();
+        st.devices[1].supported = true;
+        st.devices[1].set_up = true;
+        let d = view(&s).devices.expect("a choice of two");
+        assert!(d.setup.is_empty());
+        assert_eq!(d.items.len(), 3);
+    }
+
+    #[test]
+    fn old_daemon_status_reads_as_au05() {
         // agentallyd before devices: no `device` or `devices` fields.
         let json = r#"{"daemon":"0.3.20","connected":true,"serial":null,
             "receiver_firmware":null,"key_unit_firmware":null,"key_unit_online":true,
@@ -896,7 +968,7 @@ mod tests {
             ..Snapshot::default()
         };
         let v = view(&snap);
-        assert_eq!(v.header, "Keypad: battery 70%");
+        assert_eq!(v.header, "Ulanzi Vibekey AU05: battery 70%");
         assert_eq!(v.devices, None);
     }
 }

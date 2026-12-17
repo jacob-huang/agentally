@@ -9,7 +9,7 @@ use agentally_config::Config as UserConfig;
 use agentallyd::{device, engine::Config, hub::Hub, log, server};
 use clap::Parser;
 
-/// The agentally daemon: drives the Ulanzi AU05 keypad for your AI agents.
+/// The agentally daemon: drives the Ulanzi Vibekey AU05 keypad for your AI agents.
 /// Holds the receiver in vendor mode, shows the agents' state on the LEDs,
 /// turns key presses into actions, records dictation, and publishes key,
 /// knob, battery and device events on a local socket. Runs as a user service

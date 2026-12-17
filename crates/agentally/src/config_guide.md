@@ -1,6 +1,6 @@
 # Configuring agentally: a guide for coding agents
 
-The user wants help with agentally. It drives the Ulanzi AU05 keypad (three
+The user wants help with agentally. It drives the Ulanzi Vibekey AU05 keypad (three
 keys, a knob, four LEDs, a microphone): the LEDs show the state of the
 user's coding agents, the keys and knob act on them, and the top key
 dictates. agentallyd is the daemon; `agentally` is its command line.
@@ -69,11 +69,12 @@ what they can change (below) and how it is set up now, then ask.
 
 Each device has its own layout; the AU05's are the plain `[bindings.*]`,
 `[lights.*]`, `voice.cancel` and `[profiles.<name>.bindings.*]` (the same as
-`[devices.au05.*]`; never set one thing both ways). The Siri Remote
+`[devices.au05.*]`; never set one thing both ways). The Apple TV Siri Remote
 (`siri_remote`) has controls `select`, `up`, `down`, `left`, `right`, `back`,
 `tv`, `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`, no
-lights, and only the same gestures (nothing turns). Its driver is not
-available yet, so its layout can be written but does nothing. Which
+lights, and only the same gestures (nothing turns). It is driven on Linux and
+macOS: set it up with `agentally device setup siri_remote`; its layout is
+`[devices.siri_remote.*]`. Which
 device is driven: `agentally device list`, `agentally device use <id|auto>`.
 
     [devices.siri_remote]

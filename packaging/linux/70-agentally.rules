@@ -1,4 +1,4 @@
-# Ulanzi AU05 keypad receiver (fff1:00dd): let the logged-in user open its
+# Ulanzi Vibekey AU05 keypad receiver (fff1:00dd): let the logged-in user open its
 # hidraw nodes (standard input interface 2 and vendor channel interface 3).
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="fff1", ATTRS{idProduct}=="00dd", MODE="0660", TAG+="uaccess"
 
@@ -10,3 +10,7 @@ SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="fff1", ATTRS{idProduct}=
 # Key actions: let the logged-in desktop user create the agentally virtual
 # keyboard (same rule Steam ships for controller input).
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+
+# Siri Remote (Bluetooth 004C:0314): let the logged-in user send it the enable
+# report through its hidraw node; its input arrives over BlueZ.
+SUBSYSTEM=="hidraw", KERNELS=="0005:004C:0314.*", MODE="0660", TAG+="uaccess"

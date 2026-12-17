@@ -95,15 +95,21 @@ def snapshot():
 
 
 def header(status):
+    """The device line; an older daemon names no device and drives the AU05."""
+    device = status.get("device") or {}
+    name = device.get("name") or "Ulanzi Vibekey AU05"
+    au05 = not device or device.get("id") == "au05"
     if not status.get("connected"):
-        return f"Keypad: {status.get('conflict') or 'receiver not connected'}"
+        if status.get("conflict"):
+            return f"{name}: {status['conflict']}"
+        return f"{name}: receiver not connected" if au05 else f"{name}: not connected"
     if status.get("key_unit_online") is False:
-        return "Keypad: off or asleep"
+        return f"{name}: off or asleep"
     battery = status.get("battery") or {}
     if battery.get("percent") is None:
-        return "Keypad: connected"
+        return f"{name}: connected"
     charging = ", charging" if battery.get("charging") else ""
-    return f"Keypad: battery {battery['percent']}%{charging}"
+    return f"{name}: battery {battery['percent']}%{charging}"
 
 
 def mark(session):

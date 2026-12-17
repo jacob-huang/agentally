@@ -48,6 +48,8 @@ struct Ivars {
     deliver: RefCell<Vec<&'static str>>,
     /// The device ids (`auto` first), by tag in the "Device" submenu.
     devices: RefCell<Vec<String>>,
+    /// The device ids of the "Set up …" items, by tag.
+    setups: RefCell<Vec<String>>,
 }
 
 /// The app an agent runs in: the nearest of its processes that is a
@@ -175,6 +177,17 @@ define_class!(
             }
         }
 
+        /// Pair and set up this device (`agentally device setup --window`).
+        #[unsafe(method(setUpDevice:))]
+        fn set_up_device(&self, sender: &NSMenuItem) {
+            let id = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|i| self.ivars().setups.borrow().get(i).cloned());
+            if let Some(id) = id {
+                crate::edit::setup_device(&id);
+            }
+        }
+
         /// Hide until the next login; agentally keeps running.
         #[unsafe(method(hide:))]
         fn hide(&self, _sender: &NSMenuItem) {
@@ -198,6 +211,7 @@ impl Target {
             agents: RefCell::new(vec![]),
             deliver: RefCell::new(vec![]),
             devices: RefCell::new(vec![]),
+            setups: RefCell::new(vec![]),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -525,6 +539,15 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
             if it.active {
                 m.setState(objc2_app_kit::NSControlStateValueOn);
             }
+            sub.addItem(&m);
+        }
+        *target.ivars().setups.borrow_mut() = d.setup.iter().map(|i| i.id.clone()).collect();
+        if !d.setup.is_empty() {
+            sub.addItem(&NSMenuItem::separatorItem(mtm));
+        }
+        for (i, it) in d.setup.iter().enumerate() {
+            let m = action_item(mtm, target, &it.label, sel!(setUpDevice:));
+            m.setTag(i as isize);
             sub.addItem(&m);
         }
         let holder = NSMenuItem::new(mtm);

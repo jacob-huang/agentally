@@ -7,7 +7,7 @@ it: on the LEDs of a small keypad and in the top bar (GNOME), the tray
 (KDE Plasma, Cinnamon, XFCE) or the menu bar (macOS). The knob takes
 you to the agent that needs you, a key dictates to it, another submits.
 
-It drives the [Ulanzi AU05](https://www.ulanzi.com/products/au05-vibe-key-ai-voice-input-keypad-i018)
+It drives the [Ulanzi Vibekey AU05](https://www.ulanzi.com/products/au05-vibe-key-ai-voice-input-keypad-i018)
 keypad (sold as the Vibe Key): three keys, a knob and a microphone,
 wireless. Agentally runs it without Ulanzi Studio: a small daemon owns the
 USB receiver, shows the agents' state on the LEDs, turns key presses into
@@ -82,16 +82,40 @@ menu.
 
 ## Devices
 
-- **Ulanzi AU05 keypad**: supported, everything on this page.
-- **Siri Remote (2nd generation)**: in progress. The layout, switching and
-  menus are in place, but its driver is not, so choosing it answers "the
-  Siri Remote is not supported yet". Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
+- **Ulanzi Vibekey AU05 keypad**: supported, everything on this page.
+- **Apple TV Siri Remote (2nd generation)**: supported on Linux and macOS, see
+  below. Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
 
 `agentally device list` shows the devices, `agentally device use <id|auto>`
-chooses one (automatic is the default), and the menus have a **Device**
-submenu once a second device is set up. Each device has its own bindings
-under `[devices.<id>]` ([docs/CONFIG.md](docs/CONFIG.md#devices)); with only
-a keypad nothing changes.
+chooses one (automatic is the default), and the menus' **Device** submenu
+switches between the devices set up and offers to set up the others
+(**Set up Apple TV Siri Remote…**). Each device has its own bindings under
+`[devices.<id>]` ([docs/CONFIG.md](docs/CONFIG.md#devices)); with only a
+keypad nothing else changes.
+
+### Apple TV Siri Remote
+
+Run `agentally device setup siri_remote` (or **Set up Apple TV Siri Remote…** in the
+Device menu). Hold Back (‹) and Volume Up for about 5 seconds, close to the
+computer, until it pairs; keep an Apple TV that knows the remote unplugged,
+or it takes the remote back. The remote counts as set up after its first
+press (setup asks for a tap on the Siri button, which does nothing by
+default). On macOS, allow Input Monitoring and Bluetooth for Agentally when
+asked. On macOS agentally takes the remote's buttons away from macOS only
+while it is the active device, and gives them back when you switch.
+
+| Button | Does |
+| --- | --- |
+| Siri: hold / double tap | Voice input / toggle voice input |
+| Select | Submit: Return after the dictation text |
+| Back | Escape (also cancels voice input) |
+| Ring up, down, left, right | Arrow keys |
+| Play/Pause: tap / double tap | Show the most urgent agent in Orca / switch dictation between typing and Orca |
+| TV | Shift+Tab |
+| Volume and mute | Volume and mute |
+
+The Apple TV Siri Remote has no lights. Change any of this under
+`[devices.siri_remote]` ([docs/CONFIG.md](docs/CONFIG.md#devices)).
 
 ## What the lights mean
 
@@ -129,7 +153,7 @@ Everything above can be changed: what each key, gesture and knob turn does,
 the light patterns, voice input, bindings per application. Paste this into
 Claude Code, Codex or any other coding agent, and add what you want:
 
-    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.
+    Run `agentally config guide` and help me set up my Ulanzi Vibekey AU05 keypad.
 
 For example "…: make the bottom key press Ctrl+C" or "…: dim the lights
 while agents work". `agentally config guide` tells the agent how

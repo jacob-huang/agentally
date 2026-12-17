@@ -20,6 +20,11 @@ app=target/macos/Agentally.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp target/release/agentallyd target/release/agentally target/release/agentally-menubar "$app/Contents/MacOS/"
+# The Siri Remote's pairing helper (CoreBluetooth), with its own Info.plist
+# embedded for the Bluetooth permission.
+swiftc -O -target "$(uname -m)-apple-macos$MACOSX_DEPLOYMENT_TARGET" \
+    -o "$app/Contents/MacOS/agentally-siri-pair" packaging/macos/agentally-siri-pair.swift \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker packaging/macos/agentally-siri-pair.plist
 cp "$whisper/whisper-server" "$app/Contents/Helpers/"
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 # Licences of the Rust crates compiled in.

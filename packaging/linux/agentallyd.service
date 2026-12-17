@@ -1,5 +1,5 @@
 [Unit]
-Description=Agentally daemon for the Ulanzi AU05 keypad
+Description=Agentally daemon for the Ulanzi Vibekey AU05 keypad
 Documentation=https://github.com/jacob-huang/agentally
 
 [Service]

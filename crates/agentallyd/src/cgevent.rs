@@ -1,6 +1,7 @@
 //! Keyboard and wheel events on macOS through Quartz (CGEvent). Same interface
 //! as the Linux `uinput.rs`: callers pass evdev key codes, translated here to
-//! macOS virtual key codes.
+//! macOS virtual key codes, or for volume, mute and media keys to the
+//! system-defined events the Mac's own keys send.
 //!
 //! Posting events needs the Accessibility permission; without it macOS drops
 //! them silently, so `open` checks first and asks once per run.
@@ -14,6 +15,9 @@ use std::time::Duration;
 use agentally_config::keys::{
     KEY_LEFTALT, KEY_LEFTCTRL, KEY_LEFTMETA, KEY_LEFTSHIFT, KEY_RIGHTALT,
 };
+use objc2::rc::{autoreleasepool, Retained};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+use objc2_foundation::NSPoint;
 
 /// Shown when key actions cannot run.
 pub const OPEN_HINT: &str = "cannot post key events";
@@ -31,6 +35,9 @@ const FLAG_OPTION: u64 = 0x8_0000;
 const FLAG_COMMAND: u64 = 0x10_0000;
 const FLAG_KEYPAD: u64 = 0x20_0000;
 const FLAG_FN: u64 = 0x80_0000;
+
+/// `NX_SUBTYPE_AUX_CONTROL_BUTTONS`.
+const SUBTYPE_AUX_CONTROL_BUTTONS: i16 = 8;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
@@ -129,13 +136,39 @@ fn mac_key(code: u16) -> Option<u16> {
         109 => 121, // Page Down
         110 => 114, // Insert (Help)
         111 => 117, // Delete
-        113 => 74,  // Mute
-        114 => 73,  // Volume Down
-        115 => 72,  // Volume Up
         KEY_LEFTMETA => 55,
         183..=190 => [105, 107, 113, 106, 64, 79, 80, 90][usize::from(code - 183)], // F13..F20
         _ => return None,
     })
+}
+
+/// Volume, mute and media keys: macOS ignores them as keyboard events and
+/// acts on them only as system-defined events (`NX_SUBTYPE_AUX_CONTROL_BUTTONS`)
+/// carrying the key's `NX_KEYTYPE_*` (`IOKit/hidsystem/ev_keymap.h`).
+fn aux_key(code: u16) -> Option<isize> {
+    Some(match code {
+        113 => 7,  // NX_KEYTYPE_MUTE
+        114 => 1,  // NX_KEYTYPE_SOUND_DOWN
+        115 => 0,  // NX_KEYTYPE_SOUND_UP
+        163 => 17, // NX_KEYTYPE_NEXT
+        164 => 16, // NX_KEYTYPE_PLAY
+        165 => 18, // NX_KEYTYPE_PREVIOUS
+        _ => return None,
+    })
+}
+
+/// `data1` of an aux-button event: the key type, then the state (0xA down,
+/// 0xB up).
+fn aux_data1(key: isize, down: bool) -> isize {
+    key << 16 | aux_state(down) << 8
+}
+
+fn aux_state(down: bool) -> isize {
+    if down {
+        0xA
+    } else {
+        0xB
+    }
 }
 
 /// Flags a Mac keyboard sends with the key itself: arrows and the other
@@ -201,6 +234,9 @@ impl Keyboard {
     }
 
     fn post(&mut self, code: u16, down: bool) -> io::Result<()> {
+        if let Some(key) = aux_key(code) {
+            return post_aux(key, down);
+        }
         let Some(key) = mac_key(code) else {
             if down {
                 log!("key code {code} has no macOS equivalent; skipped");
@@ -228,7 +264,7 @@ impl Keyboard {
     }
 
     pub fn down(&mut self, mods: &[u16], key: u16) -> io::Result<()> {
-        for m in mods {
+        for m in held_mods(mods, key) {
             self.post(*m, true)?;
         }
         self.post(key, true)?;
@@ -238,7 +274,7 @@ impl Keyboard {
 
     pub fn up(&mut self, mods: &[u16], key: u16) -> io::Result<()> {
         self.post(key, false)?;
-        for m in mods.iter().rev() {
+        for m in held_mods(mods, key).iter().rev() {
             self.post(*m, false)?;
         }
         sleep(Duration::from_millis(4));
@@ -290,6 +326,42 @@ impl Keyboard {
     }
 }
 
+/// Modifiers to hold with `key`: none with a volume, mute or media key, which
+/// macOS would take for another shortcut (Option+volume opens Sound settings).
+fn held_mods(mods: &[u16], key: u16) -> &[u16] {
+    if aux_key(key).is_some() {
+        &[]
+    } else {
+        mods
+    }
+}
+
+/// Press or release a volume, mute or media key as the Mac's keyboard does: an
+/// `NSEventTypeSystemDefined` event of subtype `NX_SUBTYPE_AUX_CONTROL_BUTTONS`.
+fn post_aux(key: isize, down: bool) -> io::Result<()> {
+    let state = aux_state(down);
+    autoreleasepool(|_| {
+        let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+            NSEventType::SystemDefined,
+            NSPoint::new(0.0, 0.0),
+            NSEventModifierFlags((state << 8) as usize),
+            0.0,
+            0,
+            None,
+            SUBTYPE_AUX_CONTROL_BUTTONS,
+            aux_data1(key, down),
+            -1,
+        )
+        .ok_or_else(|| io::Error::other("NSEvent otherEventWithType failed"))?;
+        let cg = event
+            .CGEvent()
+            .ok_or_else(|| io::Error::other("NSEvent has no CGEvent"))?;
+        // SAFETY: `cg` is a live CGEvent, retained until the end of this block.
+        unsafe { CGEventPost(TAP_HID, Retained::as_ptr(&cg).cast()) };
+        Ok(())
+    })
+}
+
 impl Drop for Keyboard {
     fn drop(&mut self) {
         // SAFETY: created in `open`, released only here.
@@ -299,7 +371,7 @@ impl Drop for Keyboard {
 
 #[cfg(test)]
 mod tests {
-    use super::{mac_key, own_flags, FLAG_FN, FLAG_KEYPAD};
+    use super::{aux_data1, aux_key, mac_key, own_flags, FLAG_FN, FLAG_KEYPAD};
     use agentally_config::keys::{char_key, key_code, parse_combo};
 
     #[test]
@@ -308,6 +380,36 @@ mod tests {
             let (code, _) = char_key(c).unwrap_or_else(|| panic!("{c:?} has no key"));
             assert!(mac_key(code).is_some(), "{c:?} (evdev {code})");
         }
+    }
+
+    #[test]
+    fn volume_and_media_keys_are_aux_buttons() {
+        for (name, nx) in [
+            ("VolumeUp", 0),
+            ("VolumeDown", 1),
+            ("Mute", 7),
+            ("PlayPause", 16),
+            ("Next", 17),
+            ("Previous", 18),
+        ] {
+            let code = key_code(name).unwrap();
+            assert_eq!(aux_key(code), Some(nx), "{name}");
+        }
+        for c in (' '..='~').chain(['\n', '\t']) {
+            assert_eq!(aux_key(char_key(c).unwrap().0), None, "{c:?}");
+        }
+        for name in ["Return", "Escape", "F1", "Up", "Stop", "MicMute", "ctrl"] {
+            assert_eq!(aux_key(parse_combo(name).unwrap().key), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn aux_button_data() {
+        assert_eq!(aux_data1(0, true), 0x0A00);
+        assert_eq!(aux_data1(0, false), 0x0B00);
+        assert_eq!(aux_data1(7, true), 0x7_0A00);
+        assert_eq!(aux_data1(1, false), 0x1_0B00);
+        assert_eq!(aux_data1(16, true), 0x10_0A00);
     }
 
     #[test]

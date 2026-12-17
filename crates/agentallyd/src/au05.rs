@@ -1,4 +1,4 @@
-//! The Ulanzi AU05 driver: finds the receiver, keeps both HID interfaces
+//! The Ulanzi Vibekey AU05 driver: finds the receiver, keeps both HID interfaces
 //! open, feeds the [`Engine`] and carries out its actions. Its engine events
 //! become [`Input`]s for the device loop, which reconnects on unplug.
 

@@ -12,7 +12,8 @@ use crate::terminal::{self, Run};
 
 /// The first message: the guide's rules keep the agent to what the user
 /// asks for; the overview shows what there is to ask for.
-pub const MESSAGE: &str = "Run `agentally config guide`, then help me configure my Ulanzi AU05 \
+pub const MESSAGE: &str =
+    "Run `agentally config guide`, then help me configure my Ulanzi Vibekey AU05 \
 keypad. Start with a short list of what I can change (keys and knob gestures, lights, voice \
 input, per-application profiles, timings) and what I have set now, then ask me what I would like.";
 

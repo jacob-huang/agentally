@@ -106,6 +106,108 @@ pub fn enumerate(api: &HidApi) -> Vec<DeviceId> {
         .collect()
 }
 
+/// Why [`send_feature`] failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeatureError {
+    /// No HID device with that vendor and product.
+    NotFound,
+    /// The device is there, but this user may not open it (Linux: the
+    /// permissions of its `hidraw` node).
+    NoAccess(String),
+    /// Anything else, as hidapi put it.
+    Failed(String),
+}
+
+impl fmt::Display for FeatureError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FeatureError::NotFound => f.write_str("no such HID device"),
+            FeatureError::NoAccess(e) | FeatureError::Failed(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for FeatureError {}
+
+/// Send one feature report (report id first) to the first HID device with
+/// this vendor and product id.
+pub fn send_feature(vendor: u16, product: u16, report: &[u8]) -> Result<(), FeatureError> {
+    let api = HidApi::new().map_err(|e| FeatureError::Failed(e.to_string()))?;
+    let info = api
+        .device_list()
+        .find(|d| d.vendor_id() == vendor && d.product_id() == product)
+        .ok_or(FeatureError::NotFound)?;
+    let device = api.open_path(info.path()).map_err(|e| {
+        // hidapi words open failures as text; ask the file system (a device
+        // node on Linux) whether it was the permissions.
+        let denied = info.path().to_str().ok().is_some_and(|p| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(p)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+        });
+        if denied {
+            FeatureError::NoAccess(e.to_string())
+        } else {
+            FeatureError::Failed(e.to_string())
+        }
+    })?;
+    device
+        .send_feature_report(report)
+        .map_err(|e| FeatureError::Failed(e.to_string()))
+}
+
+/// Whether any HID device with this vendor and product id is attached.
+pub fn present(vendor: u16, product: u16) -> bool {
+    HidApi::new().is_ok_and(|api| {
+        api.device_list()
+            .any(|d| d.vendor_id() == vendor && d.product_id() == product)
+    })
+}
+
+/// One HID device's input reports, read as they come (report id first).
+pub struct InputReader {
+    device: hidapi::HidDevice,
+}
+
+impl fmt::Debug for InputReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("InputReader")
+    }
+}
+
+impl InputReader {
+    /// Open the first device with this vendor and product id whose top-level
+    /// collection is `usage_page`/`usage`; `Ok(None)` when there is none.
+    /// On macOS hidapi opens it exclusively (seize).
+    pub fn open(
+        vendor: u16,
+        product: u16,
+        usage_page: u16,
+        usage: u16,
+    ) -> Result<Option<InputReader>, String> {
+        let api = HidApi::new().map_err(|e| e.to_string())?;
+        let Some(info) = api.device_list().find(|d| {
+            d.vendor_id() == vendor
+                && d.product_id() == product
+                && d.usage_page() == usage_page
+                && d.usage() == usage
+        }) else {
+            return Ok(None);
+        };
+        let device = api.open_path(info.path()).map_err(|e| e.to_string())?;
+        Ok(Some(InputReader { device }))
+    }
+
+    /// One input report into `buf` within `timeout_ms` (-1: wait); 0 when
+    /// none came. An error means the device went away.
+    pub fn read(&mut self, buf: &mut [u8], timeout_ms: i32) -> Result<usize, String> {
+        self.device
+            .read_timeout(buf, timeout_ms)
+            .map_err(|e| e.to_string())
+    }
+}
+
 /// Frames that match no pending request go to this callback (vendor key events, notices, late replies).
 pub type FrameSink = Box<dyn FnMut(&Plaintext) + Send>;
 

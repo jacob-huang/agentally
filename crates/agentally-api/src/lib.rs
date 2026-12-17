@@ -184,6 +184,13 @@ pub enum Request {
     UseDevice {
         device: String,
     },
+    /// Make this device the active one without the set-up check, and mark
+    /// it set up when its first press arrives. Answers [`Message::Ok`] once
+    /// the device is active, not after the press.
+    #[serde(rename = "device.setup")]
+    SetUpDevice {
+        device: String,
+    },
 }
 
 /// One change to the keypad's own settings. Each is a fixed command; a client
@@ -645,7 +652,8 @@ pub enum Event {
     /// A session appeared, ended, or changed state, kind, folder or
     /// terminal: read `sessions` again. `count`: how many there are now.
     Sessions { count: usize },
-    /// Connection, key-unit presence or mode changed.
+    /// Connection, key-unit presence or mode changed (another device than
+    /// the AU05: its connection).
     Device {
         connected: bool,
         key_unit_online: Option<bool>,
@@ -674,7 +682,8 @@ pub enum Event {
         gesture: Gesture,
     },
     /// The active device, or how it was chosen, changed (also after every
-    /// `device.use`); `None` means none. Read `status` again.
+    /// `device.use`), or the active device was set up; `None` means none.
+    /// Read `status` again.
     ActiveDevice { device: Option<String> },
 }
 
@@ -684,8 +693,6 @@ pub struct DeviceInfo {
     /// Catalog id: `au05`, `siri_remote`.
     pub id: String,
     pub name: String,
-    /// Short name for menus.
-    pub short: String,
     /// Names of its controls.
     pub controls: Vec<String>,
     pub lights: bool,
@@ -705,6 +712,9 @@ pub struct KnownDevice {
     /// It is plugged in or in range now.
     pub present: bool,
     pub active: bool,
+    /// This daemon has a driver for it; without one it cannot be used.
+    #[serde(default)]
+    pub supported: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -713,13 +723,19 @@ pub struct Status {
     #[serde(default)]
     pub api: u32,
     pub daemon: String,
-    /// Receiver (USB dongle) is present and open.
+    /// The active device is there: the AU05's receiver (USB dongle) is
+    /// present and open; the Siri Remote is followed (Linux: a paired remote,
+    /// whether or not its link is up; macOS: connected within the last 30 s).
     pub connected: bool,
     pub serial: Option<String>,
     /// Why the receiver is left alone although it is plugged in (macOS:
     /// Ulanzi Studio is running).
     #[serde(default)]
     pub conflict: Option<String>,
+    /// Why the active device gives no input although it may look connected
+    /// (macOS: Input Monitoring is off); filled by its driver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_error: Option<String>,
     pub receiver_firmware: Option<String>,
     pub key_unit_firmware: Option<String>,
     /// Key unit reachable over the radio link (receiver's status byte).
@@ -937,6 +953,41 @@ mod tests {
         let j = serde_json::to_string(&r).unwrap();
         assert_eq!(j, r#"{"cmd":"device.use","device":"auto"}"#);
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+    }
+
+    #[test]
+    fn device_setup_request_round_trips() {
+        let r = Request::SetUpDevice {
+            device: "siri_remote".into(),
+        };
+        let j = serde_json::to_string(&r).unwrap();
+        assert_eq!(j, r#"{"cmd":"device.setup","device":"siri_remote"}"#);
+        assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+    }
+
+    #[test]
+    fn known_device_without_supported_reads_false() {
+        let k: KnownDevice = serde_json::from_str(
+            r#"{"id":"au05","name":"AU05","set_up":true,"present":true,"active":true}"#,
+        )
+        .unwrap();
+        assert!(!k.supported);
+    }
+
+    #[test]
+    fn status_without_device_error_reads_none() {
+        // An older daemon's status has no such key; None is not written.
+        let j = serde_json::to_string(&Status::default()).unwrap();
+        assert!(!j.contains("device_error"));
+        let s: Status = serde_json::from_str(&j).unwrap();
+        assert_eq!(s.device_error, None);
+        let with = Status {
+            device_error: Some("x".into()),
+            ..Status::default()
+        };
+        let j = serde_json::to_string(&with).unwrap();
+        assert!(j.contains(r#""device_error":"x""#));
+        assert_eq!(serde_json::from_str::<Status>(&j).unwrap(), with);
     }
 
     #[test]

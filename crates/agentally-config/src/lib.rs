@@ -22,7 +22,7 @@ pub const DEFAULT_TOML: &str = include_str!("../default.toml");
 /// The one line a user gives their coding agent to get started (README,
 /// `agentally setup`, the starter file).
 pub const AGENT_PROMPT: &str =
-    "Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.";
+    "Run `agentally config guide` and help me set up my Ulanzi Vibekey AU05 keypad.";
 
 /// A new config file with no settings: everything left out keeps the
 /// built-in default. `agentally config edit` and the menus create it.
@@ -1868,7 +1868,7 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
         let e =
             Config::parse(Some("[devices.siri_remote.lights.done]\nknob = \"off\"\n")).unwrap_err();
         assert!(
-            e.contains("devices.siri_remote.lights: the Siri Remote has no lights"),
+            e.contains("devices.siri_remote.lights: the Apple TV Siri Remote has no lights"),
             "{e}"
         );
     }

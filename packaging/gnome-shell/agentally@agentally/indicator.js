@@ -376,10 +376,12 @@ export const Indicator = GObject.registerClass({
 
     /// The "Device" submenu, as the menu bar's view.rs: "Automatic", then
     /// the devices set up; shown only when one other than the active device
-    /// is set up. Switches with `agentally device use`.
+    /// is set up, or one can be set up ("Set up …"). Switches with
+    /// `agentally device use`.
     _renderDevices() {
         const known = this._running ? this._status?.devices ?? [] : [];
-        const show = known.some(d => d.set_up && !d.active);
+        const setups = known.filter(d => d.supported && !d.set_up);
+        const show = setups.length > 0 || known.some(d => d.set_up && !d.active);
         this._deviceMenu.visible = show;
         if (!show) {
             this._deviceKey = null;
@@ -395,7 +397,7 @@ export const Indicator = GObject.registerClass({
             });
         }
         // Rebuilt only on a change: an open submenu would close.
-        const key = JSON.stringify(items);
+        const key = JSON.stringify([items, setups.map(d => [d.id, d.name])]);
         if (key === this._deviceKey)
             return;
         this._deviceKey = key;
@@ -405,6 +407,13 @@ export const Indicator = GObject.registerClass({
             const item = new PopupMenu.PopupMenuItem(it.label);
             item.setOrnament(it.active ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
             item.connect('activate', () => runAgentally(['device', 'use', it.id]));
+            this._deviceMenu.menu.addMenuItem(item);
+        }
+        if (setups.length > 0)
+            this._deviceMenu.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        for (const d of setups) {
+            const item = new PopupMenu.PopupMenuItem(`Set up ${d.name}…`);
+            item.connect('activate', () => runAgentally(['device', 'setup', d.id, '--window']));
             this._deviceMenu.menu.addMenuItem(item);
         }
     }
@@ -489,24 +498,24 @@ export const Indicator = GObject.registerClass({
     }
 
     /// As the menu bar's view.rs. An older agentallyd names no device: it
-    /// drives the AU05 ("Keypad").
+    /// drives the AU05 ("Ulanzi Vibekey AU05").
     _headerText() {
         const st = this._status;
         if (!this._running)
             return 'agentallyd is not running';
-        const short = st.device?.short ?? 'Keypad';
+        const name = st.device?.name ?? 'Ulanzi Vibekey AU05';
         const au05 = !st.device || st.device.id === 'au05';
         if (!st.connected) {
             if (st.conflict)
-                return `${short}: ${st.conflict}`;
-            return au05 ? `${short}: receiver not connected` : `${short}: not connected`;
+                return `${name}: ${st.conflict}`;
+            return au05 ? `${name}: receiver not connected` : `${name}: not connected`;
         }
         if (st.key_unit_online === false)
-            return `${short}: off or asleep`;
+            return `${name}: off or asleep`;
         const b = st.battery;
         if (b?.percent === null || b?.percent === undefined)
-            return `${short}: connected`;
-        return `${short}: battery ${b.percent}%${b.charging ? ', charging' : ''}`;
+            return `${name}: connected`;
+        return `${name}: battery ${b.percent}%${b.charging ? ', charging' : ''}`;
     }
 
     /// The top bar: a mark per session (shape, state colour, ID inside), or

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use agentally_api::{Message, Request, Status};
+use agentally_api::{devices, Message, Request, Status};
 use agentally_config::Config;
 use serde_json::{json, Value};
 
@@ -136,24 +136,7 @@ pub(crate) fn this_computer(socket: &PathBuf, path: &Path) -> String {
                     _ => "built-in defaults".into(),
                 }
             ));
-            line(if !s.connected {
-                match &s.conflict {
-                    Some(c) => format!("Keypad: {c}"),
-                    None => "Keypad: receiver not connected".into(),
-                }
-            } else {
-                let battery = s
-                    .battery
-                    .as_ref()
-                    .and_then(|b| b.percent)
-                    .map_or(String::new(), |p| format!(", battery {p}%"));
-                match s.key_unit_online {
-                    Some(false) => {
-                        format!("Keypad: receiver connected, keypad off or asleep{battery}")
-                    }
-                    _ => format!("Keypad: connected{battery}"),
-                }
-            });
+            line(device_line(&s));
             line(format!(
                 "Bindings now: {} (focused application: {})",
                 s.profile
@@ -193,6 +176,34 @@ pub(crate) fn this_computer(socket: &PathBuf, path: &Path) -> String {
         }
     }
     out
+}
+
+/// The active device's line of "This computer".
+fn device_line(s: &Status) -> String {
+    let name = s
+        .device
+        .as_ref()
+        .map_or(devices::AU05.name, |d| d.name.as_str());
+    let au05 = s.device.as_ref().is_none_or(|d| d.id == devices::AU05.id);
+    if !s.connected {
+        return match &s.conflict {
+            Some(c) => format!("{name}: {c}"),
+            None if au05 => format!("{name}: receiver not connected"),
+            None => format!("{name}: not connected"),
+        };
+    }
+    let battery = s
+        .battery
+        .as_ref()
+        .and_then(|b| b.percent)
+        .map_or(String::new(), |p| format!(", battery {p}%"));
+    match s.key_unit_online {
+        Some(false) if au05 => {
+            format!("{name}: receiver connected, keypad off or asleep{battery}")
+        }
+        Some(false) => format!("{name}: off or asleep{battery}"),
+        _ => format!("{name}: connected{battery}"),
+    }
 }
 
 /// `config guide`.
@@ -265,6 +276,38 @@ mod tests {
             );
         }
         assert!(GUIDE.contains("agentally config check --json"));
+    }
+
+    fn remote_status() -> Status {
+        Status {
+            device: Some(agentally_api::DeviceInfo {
+                id: devices::SIRI_REMOTE.id.into(),
+                name: devices::SIRI_REMOTE.name.into(),
+                controls: vec![],
+                lights: false,
+                battery: true,
+                settings: false,
+                automatic: false,
+            }),
+            ..Status::default()
+        }
+    }
+
+    #[test]
+    fn device_line_words_the_non_au05_states() {
+        let mut s = remote_status();
+        assert_eq!(device_line(&s), "Apple TV Siri Remote: not connected");
+        s.connected = true;
+        s.key_unit_online = Some(false);
+        assert_eq!(device_line(&s), "Apple TV Siri Remote: off or asleep");
+        s.key_unit_online = None;
+        assert_eq!(device_line(&s), "Apple TV Siri Remote: connected");
+        // No device object: an older daemon, the AU05.
+        let old = Status::default();
+        assert_eq!(
+            device_line(&old),
+            "Ulanzi Vibekey AU05: receiver not connected"
+        );
     }
 
     #[test]

@@ -2,18 +2,49 @@
 
 ## Unreleased
 
+- Siri Remote setup on Linux says when a remote is nearby but not in pairing
+  mode (it still remembers another host). The Waybar example names the active
+  device.
+- **Apple TV Siri Remote (2nd generation) support** on Linux and macOS: its buttons
+  run the actions of `[devices.siri_remote]`, and the battery shows on
+  Linux. Pair it with `agentally device setup siri_remote`. On Linux the
+  udev rule gives access to the remote's hidraw node: .deb users get it on
+  upgrade, `install.sh` users re-run `./install.sh`. On macOS allow Input
+  Monitoring and Bluetooth for Agentally; while the remote is the active
+  device agentally keeps its buttons from macOS. While it is active the
+  menus count it as connected also when it sleeps between presses, and
+  follow its connection and battery as they change.
+- The menus' **Device** submenu offers **Set up Apple TV Siri Remote…** (after a
+  separator) while a device agentallyd can drive is not set up yet; it
+  opens a terminal running `agentally device setup siri_remote`.
+- `agentally device setup siri_remote` pairs an Apple TV Siri Remote (on Linux
+  through BlueZ with a Just Works agent, which GNOME's Bluetooth settings
+  cannot do; on macOS through a helper in the app, which asks for the
+  Bluetooth permission), makes it the active device and marks it set up on
+  its first press (it asks for a tap on the Siri button, which does
+  nothing by default); with no press it goes back to the device before,
+  or to automatic.
+  `agentally device use siri_remote` typed in a terminal does the same
+  while the remote is not set up.
+  `agentally device setup au05` runs `agentally setup`.
+- `agentally status` shows the active Apple TV Siri Remote's connection, battery
+  and why it gives no input, if it does not (macOS: Input Monitoring is
+  off; Linux: no access to its hidraw node); that reason is also one of the
+  menus' problems, which `agentally fix` hands over. `status` and
+  `monitor` show a battery without a voltage (the Apple TV Siri Remote's) as `80%`,
+  not `80% 0 mV, charging unknown`.
 - `voice.source = "auto"` follows the active device: the AU05's own
   microphone while it is active, the system's default input otherwise.
 - `agentally device list` and `agentally device use <id|auto>` show and
   choose the device agentally drives; `agentally status` names it
-  (`device: Ulanzi AU05 (automatic)`), `agentally check` runs the keypad's
+  (`device: Ulanzi Vibekey AU05 (automatic)`), `agentally check` runs the keypad's
   checks only when the AU05 is active, and the setup press test names the
   control by its label on any device.
 - `agentally config summary --device auto` means the active device, and
   `--window` honours `--device`.
-- The menus' first line names the active device (**Siri Remote: battery
-  80%**; the AU05 is still **Keypad**), and once a second device is set
-  up a **Device** submenu switches between them: **Automatic**, then each
+- The menus' first line names the active device (**Apple TV Siri Remote: battery
+  80%**, **Ulanzi Vibekey AU05: battery 80%**), and the **Device** submenu (shown
+  once there is a choice) switches between them: **Automatic**, then each
   device set up, marked when active and "(not connected)" when absent.
 - `[devices.<id>]` gives each device its own layout: `bindings.<control>`,
   `voice_cancel`, `lights.<state>` (devices with lights) and
@@ -21,17 +52,25 @@
   Remote layout. The old AU05 tables (`[bindings.*]`, `[lights.*]`,
   `[device]`, `voice.cancel`, `[profiles.<name>.bindings.*]`) keep
   meaning the AU05; setting one both ways is an error. Nothing changes for
-  a keypad alone. The Siri Remote has no driver yet: choosing it answers
-  "the Siri Remote is not supported yet".
+  a keypad alone. The Apple TV Siri Remote's driver is described above.
 - `device.use` and the `active_device` and `control*` events in the socket
-  API ([docs/API.md](docs/API.md)); the daemon remembers the choice in
+  API ([docs/API.md](docs/API.md)); `connected` and the `device` and
+  `battery` events describe the active device, and its `device_error` is
+  a `device` problem; the daemon remembers the choice in
   `$XDG_STATE_HOME/agentally/devices.json`. Choosing the device already
   active changes nothing and no longer discards dictation.
+- One name per device everywhere it is named: **Ulanzi Vibekey AU05** (`au05`)
+  and **Apple TV Siri Remote** (`siri_remote`), in the menus, `status`,
+  `device list`, setup and the config guide; the menus no longer say
+  "Keypad". The ids and config tables are unchanged.
 - A tray or menu bar still running from before the upgrade keeps working
   but re-reads the status on each key press until it is restarted (at the
   next login, or `agentally stop` then `agentally start`).
 - GNOME no longer shows "battery null%" when the keypad reports no
-  percent; it says "Keypad: connected", as the tray and macOS menu do.
+  percent; it says "Ulanzi Vibekey AU05: connected", as the tray and macOS menu do.
+- On macOS, VolumeUp, VolumeDown and Mute bindings change the volume (they
+  were sent as ordinary keys, which macOS ignores), and PlayPause, Next and
+  Previous now control media playback (they were skipped).
 
 ## 0.3.20
 

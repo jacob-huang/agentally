@@ -17,10 +17,8 @@ pub struct ControlSpec {
 pub struct DeviceKind {
     /// Stable id used in config, the state file and the API.
     pub id: &'static str,
-    /// Display name.
+    /// The name people see everywhere the device is named.
     pub name: &'static str,
-    /// Short name for menus.
-    pub short: &'static str,
     pub controls: &'static [ControlSpec],
     /// Has lights agentally can drive.
     pub lights: bool,
@@ -38,11 +36,10 @@ const fn key(name: &'static str, label: &'static str) -> ControlSpec {
     }
 }
 
-/// The Ulanzi AU05 keypad.
+/// The Ulanzi Vibekey AU05 keypad.
 pub const AU05: DeviceKind = DeviceKind {
     id: "au05",
-    name: "Ulanzi AU05",
-    short: "Keypad",
+    name: "Ulanzi Vibekey AU05",
     controls: &[
         key("key1", "the top key"),
         key("key2", "the middle key"),
@@ -61,8 +58,7 @@ pub const AU05: DeviceKind = DeviceKind {
 /// The Apple TV Siri Remote.
 pub const SIRI_REMOTE: DeviceKind = DeviceKind {
     id: "siri_remote",
-    name: "Siri Remote",
-    short: "Siri Remote",
+    name: "Apple TV Siri Remote",
     controls: &[
         key("select", "Select"),
         key("up", "Up"),

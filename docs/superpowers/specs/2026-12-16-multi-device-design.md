@@ -151,6 +151,62 @@ The `engine.rs` policy (heartbeat, idle handoff, light diffs, restore) and
 owned by the `au05` driver. `Controls` in `device.rs` (gestures, voice,
 actions, reload) becomes the device-neutral loop.
 
+### Siri Remote on Linux (amended after step 1)
+
+Step 1 found that the Siri Remote never shows up as a keyboard on Linux
+(`docs/devices/SIRI_REMOTE.md`), so the generic input driver below does not
+apply to it there. Its Linux driver instead:
+
+- finds the bonded remote through BlueZ over D-Bus (modalias
+  `bluetooth:v004Cp0314`); present means connected;
+- after every connect, writes the enable (`F0 AF`) through the remote's
+  `hidraw` node, made writable for the desktop user by a shipped udev rule,
+  and subscribes to the button report (0xFB, found by its Report Reference)
+  as a GATT notification;
+- needs no grab: the remote's buttons never reach the desktop on Linux, so
+  there is no wake-press leak, and a remote that is not active is simply
+  not listened to;
+- takes the battery from BlueZ.
+
+The desktop's Bluetooth settings cannot pair it (it advertises with no name,
+and pairing works only with a Just Works agent), so setting it up on Linux
+includes pairing it (below).
+
+### Siri Remote on macOS (amended after the Mac capture)
+
+The Mac capture (`docs/devices/SIRI_REMOTE.md`, macOS section) confirmed
+IOHID input but changed how the driver keeps the buttons from the system:
+
+- macOS sends the enable itself and presents the remote as HID devices
+  (vendor 0x004C, product 0x0314, transport Bluetooth Low Energy). An
+  IOHIDManager matching that pair delivers the same raw 0xFB report as on
+  Linux, so both drivers share one decoder. Reading needs the Input
+  Monitoring permission.
+- **Seize does not keep the buttons from the system.** The open succeeds,
+  but macOS acts on the buttons through its own service
+  (`AppleEmbeddedBluetoothButtons`), which sits outside the device seize
+  holds. Instead, while the remote is the active device, the driver sets a
+  per-device `UserKeyMapping` on the remote's HID services (what
+  `hidutil property --matching '{"VendorID":76,"ProductID":788}' --set …`
+  does) that maps all thirteen buttons to an unused usage, and clears it on
+  release. The raw reports still reach the driver; macOS does nothing with
+  the buttons. It needs neither root nor seize. The mapping belongs to the
+  service, so the driver sets it again whenever the remote's services
+  appear (an IOHID matching callback). A press that arrives before that is
+  the wake-press leak this design already accepts.
+- System Settings cannot pair it reliably (it lists the nameless remote as
+  "Bluetooth Device" under changing addresses). Pairing works through
+  CoreBluetooth: wait for the pairing-mode advertisement (Apple
+  manufacturer data `07 0d .. 14 03`), connect at once, and subscribe to
+  the battery level, which makes macOS bond (Just Works). That needs the
+  Bluetooth permission (`NSBluetoothAlwaysUsageDescription` in the app's
+  Info.plist).
+- Battery: macOS does not report this remote's battery in IOKit or
+  `system_profiler`. The driver reads it from the Battery Service through
+  CoreBluetooth (same permission), or shows no battery.
+- Over a Lightning cable the remote shows up as USB HID (vendor 0x05AC) but
+  sends no button reports, so the cable is for charging only.
+
 ### Generic input driver (both remotes)
 
 - These devices pair over Bluetooth with the computer and show up as
@@ -293,9 +349,14 @@ actions, reload) becomes the device-neutral loop.
 - Linux: the udev rules for all supported devices ship in the package (and
   in `install.sh`), so there is nothing per-device to install as root.
   Bluetooth pairing is the user's job, done in the desktop's Bluetooth
-  settings, and setup says so.
+  settings, and setup says so. Exception: the Siri Remote on Linux, which
+  the desktop cannot pair; `agentally device setup siri_remote` pairs it
+  through BlueZ with a Just Works agent while the user holds Back + Volume
+  Up.
 - macOS: setup checks the Input Monitoring permission for Bluetooth input
-  devices and asks for it once.
+  devices and asks for it once. The Siri Remote is again the exception:
+  `agentally device setup siri_remote` pairs it through CoreBluetooth
+  (Bluetooth permission) while the user holds Back + Volume Up.
 - Then a press test on that device. The device is marked set up.
 
 ## Order of work

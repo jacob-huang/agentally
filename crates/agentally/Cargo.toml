@@ -12,7 +12,12 @@ agentally-api.workspace = true
 agentally-config.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 clap.workspace = true
+libc = "0.2"
+signal-hook = "0.3"
 toml = "0.8"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [lints]
 workspace = true

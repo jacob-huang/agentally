@@ -51,7 +51,7 @@ class Render(unittest.TestCase):
         self.assertEqual(
             out["tooltip"].split("\n"),
             [
-                "Keypad: battery 80%, charging",
+                "Ulanzi Vibekey AU05: battery 80%, charging",
                 "Agents: waiting for you",
                 "●1  claude  web  waiting for you",
                 "■2  codex  api  working",
@@ -63,9 +63,32 @@ class Render(unittest.TestCase):
         self.assertEqual(waybar.render(None, [])["tooltip"], "agentallyd is not running")
         away = waybar.render(status(connected=False), [session(1, "claude", "working", "/p")])
         self.assertEqual((away["class"], away["text"]), ("noreceiver", "<span color='#9a9996'>○</span>"))
-        self.assertIn("Keypad: receiver not connected", away["tooltip"])
+        self.assertIn("Ulanzi Vibekey AU05: receiver not connected", away["tooltip"])
         none = waybar.render(status(), [])
         self.assertIn("No agent sessions", none["tooltip"])
+
+    def test_header_names_the_active_device(self):
+        remote = {"id": "siri_remote", "name": "Apple TV Siri Remote"}
+        self.assertEqual(
+            waybar.header(status(device=remote, battery={"percent": 87})),
+            "Apple TV Siri Remote: battery 87%",
+        )
+        self.assertEqual(
+            waybar.header(status(device=remote, battery=None)),
+            "Apple TV Siri Remote: connected",
+        )
+        self.assertEqual(
+            waybar.header(status(device=remote, connected=False)),
+            "Apple TV Siri Remote: not connected",
+        )
+        self.assertEqual(
+            waybar.header(status(device=remote, key_unit_online=False)),
+            "Apple TV Siri Remote: off or asleep",
+        )
+        # An old daemon sends no device object: it drives the AU05.
+        old = status()
+        old.pop("device", None)
+        self.assertTrue(waybar.header(old).startswith("Ulanzi Vibekey AU05: "))
 
     def test_markup_is_escaped_and_config_errors_show(self):
         out = waybar.render(

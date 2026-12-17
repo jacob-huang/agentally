@@ -49,9 +49,11 @@ pub trait Driver {
     fn release(&mut self, hub: &Hub);
 }
 
-/// Whether agentallyd can drive this device id (only the AU05 so far).
+/// Whether agentallyd can drive this device id: the AU05, and the Siri
+/// Remote on Linux and macOS.
 pub fn has_driver(id: &str) -> bool {
     id == devices::AU05.id
+        || (cfg!(any(target_os = "linux", target_os = "macos")) && id == devices::SIRI_REMOTE.id)
 }
 
 /// Like [`driver_for`], for asking `present` only (no state loaded, nothing
@@ -61,9 +63,21 @@ pub fn probe_for(
     engine: &crate::engine::Config,
     stop: &Arc<AtomicBool>,
 ) -> Option<Box<dyn Driver>> {
-    has_driver(id).then(|| {
-        Box::new(crate::au05::Au05::probe(engine.clone(), stop.clone())) as Box<dyn Driver>
-    })
+    if id == devices::AU05.id {
+        return Some(Box::new(crate::au05::Au05::probe(
+            engine.clone(),
+            stop.clone(),
+        )));
+    }
+    #[cfg(target_os = "linux")]
+    if id == devices::SIRI_REMOTE.id {
+        return Some(Box::new(crate::siri_remote_linux::SiriRemote::probe()));
+    }
+    #[cfg(target_os = "macos")]
+    if id == devices::SIRI_REMOTE.id {
+        return Some(Box::new(crate::siri_remote_macos::SiriRemote::probe()));
+    }
+    None
 }
 
 /// The driver for a device id, if it has one (see [`has_driver`]).
@@ -74,6 +88,54 @@ pub fn driver_for(
     engine: &crate::engine::Config,
     stop: &Arc<AtomicBool>,
 ) -> Option<Box<dyn Driver>> {
-    has_driver(id)
-        .then(|| Box::new(crate::au05::Au05::new(engine.clone(), stop.clone())) as Box<dyn Driver>)
+    if id == devices::AU05.id {
+        return Some(Box::new(crate::au05::Au05::new(
+            engine.clone(),
+            stop.clone(),
+        )));
+    }
+    #[cfg(target_os = "linux")]
+    if id == devices::SIRI_REMOTE.id {
+        return Some(Box::new(crate::siri_remote_linux::SiriRemote::new(
+            stop.clone(),
+        )));
+    }
+    #[cfg(target_os = "macos")]
+    if id == devices::SIRI_REMOTE.id {
+        return Some(Box::new(crate::siri_remote_macos::SiriRemote::new(
+            stop.clone(),
+        )));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drivers_match_has_driver() {
+        let (engine, stop) = (
+            crate::engine::Config::default(),
+            Arc::new(AtomicBool::new(false)),
+        );
+        for d in devices::ALL {
+            assert_eq!(
+                probe_for(d.id, &engine, &stop).is_some(),
+                has_driver(d.id),
+                "{}",
+                d.id
+            );
+        }
+        // The AU05's real driver reads its state file, so only the remote's.
+        assert_eq!(
+            driver_for("siri_remote", &engine, &stop).is_some(),
+            has_driver("siri_remote")
+        );
+        assert!(has_driver("au05"));
+        assert_eq!(
+            has_driver("siri_remote"),
+            cfg!(any(target_os = "linux", target_os = "macos"))
+        );
+    }
 }

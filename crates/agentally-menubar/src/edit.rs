@@ -1,7 +1,8 @@
 //! Menu items that run the `agentally` command: "Configure with …"
 //! (`agentally config agent`), "Fix with …" (`--fix`), "Show settings…"
 //! (`agentally config summary --window`), the coding agent choice, the
-//! device choice (`agentally device use`), and "Quit agentally"
+//! device choice (`agentally device use`), "Set up …" (`agentally device
+//! setup --window`), and "Quit agentally"
 //! (`agentally stop`).
 
 use std::path::PathBuf;
@@ -96,6 +97,12 @@ pub fn deliver(mode: &str) {
 /// goes to stderr, as with dictation.
 pub fn use_device(id: &str) {
     run(&["device", "use", id]);
+}
+
+/// Pair and set up a device in a terminal (`agentally device setup ID
+/// --window`); it activates the device on its first press.
+pub fn setup_device(id: &str) {
+    run(&["device", "setup", id, "--window"]);
 }
 
 /// Quit agentally until the next login: stop agentallyd and the

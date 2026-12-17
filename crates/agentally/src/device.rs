@@ -1,5 +1,6 @@
 //! `agentally device`: show and change the settings stored on the keypad.
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -75,7 +76,17 @@ fn device_name(id: &str) -> String {
     devices::find(id).map_or_else(|| id.to_string(), |d| d.name.to_string())
 }
 
-/// `device use <id|auto>`.
+/// The device is one this agentallyd can drive but that is not set up.
+fn needs_setup(path: &PathBuf, id: &str) -> bool {
+    matches!(
+        crate::simple(path, &Request::Status),
+        Ok(Message::Status { status })
+            if status.devices.iter().any(|k| k.id == id && k.supported && !k.set_up)
+    )
+}
+
+/// `device use <id|auto>`; one not set up yet is set up first when typed
+/// in a terminal.
 pub fn use_device(path: &PathBuf, id: &str) -> Result<(), String> {
     let id = id.trim().to_ascii_lowercase();
     if id != "auto" && devices::find(&id).is_none() {
@@ -84,6 +95,10 @@ pub fn use_device(path: &PathBuf, id: &str) -> Result<(), String> {
     match crate::simple(path, &Request::UseDevice { device: id.clone() })? {
         Message::Ok if id == "auto" => println!("device: automatic"),
         Message::Ok => println!("device: {} (chosen)", device_name(&id)),
+        Message::Error { .. } if std::io::stdin().is_terminal() && needs_setup(path, &id) => {
+            println!("The {} is not set up yet; setting it up.", device_name(&id));
+            return crate::setup_device::run(path, &id, false);
+        }
         Message::Error { message } => return Err(message),
         other => {
             return Err(format!(
@@ -284,6 +299,7 @@ mod tests {
             set_up,
             present,
             active,
+            supported: true,
         }
     }
 
@@ -291,13 +307,12 @@ mod tests {
     fn device_list_marks_the_active_one_and_how_it_was_chosen() {
         let mut s = Status {
             devices: vec![
-                known("au05", "Ulanzi AU05", true, true, true),
-                known("siri_remote", "Siri Remote", false, false, false),
+                known("au05", "Ulanzi Vibekey AU05", true, true, true),
+                known("siri_remote", "Apple TV Siri Remote", false, false, false),
             ],
             device: Some(DeviceInfo {
                 id: "au05".into(),
-                name: "Ulanzi AU05".into(),
-                short: "Keypad".into(),
+                name: "Ulanzi Vibekey AU05".into(),
                 controls: vec![],
                 lights: true,
                 battery: true,
@@ -309,8 +324,8 @@ mod tests {
         assert_eq!(
             device_list_lines(&s),
             [
-                "Ulanzi AU05: set up, connected  ← active (automatic)",
-                "Siri Remote: not set up, not connected"
+                "Ulanzi Vibekey AU05: set up, connected  ← active (automatic)",
+                "Apple TV Siri Remote: not set up, not connected"
             ]
         );
         s.device.as_mut().unwrap().automatic = false;
@@ -325,13 +340,13 @@ mod tests {
         };
         assert_eq!(
             device_list_lines(&s),
-            ["Ulanzi AU05: set up, connected  ← active (automatic)"]
+            ["Ulanzi Vibekey AU05: set up, connected  ← active (automatic)"]
         );
     }
 
     #[test]
     fn device_use_prints_the_name() {
-        assert_eq!(device_name("au05"), "Ulanzi AU05");
+        assert_eq!(device_name("au05"), "Ulanzi Vibekey AU05");
         assert_eq!(device_name("nope"), "nope");
     }
 

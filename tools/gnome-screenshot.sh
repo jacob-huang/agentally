@@ -81,10 +81,10 @@ STATUS="{\"connected\": true, \"daemon\": \"$AGENTALLY_SHOT_VERSION\", \"agent_s
  \"battery\": {\"millivolts\": 4000, \"percent\": 80, \"charging\": false}, \"update\": null, \"problems\": [],
  \"voice_deliver\": \"type\", \"voice_deliver_switched\": false"
 if [ "$AGENTALLY_SHOT_SUBMENU" = device ]; then
-    STATUS="$STATUS, \"device\": {\"id\": \"siri_remote\", \"name\": \"Siri Remote\", \"short\": \"Siri Remote\",
+    STATUS="$STATUS, \"device\": {\"id\": \"siri_remote\", \"name\": \"Apple TV Siri Remote\",
  \"controls\": [], \"lights\": false, \"battery\": true, \"settings\": false, \"automatic\": false},
- \"devices\": [{\"id\": \"au05\", \"name\": \"Ulanzi AU05\", \"set_up\": true, \"present\": false, \"active\": false},
- {\"id\": \"siri_remote\", \"name\": \"Siri Remote\", \"set_up\": true, \"present\": true, \"active\": true}]"
+ \"devices\": [{\"id\": \"au05\", \"name\": \"Ulanzi Vibekey AU05\", \"set_up\": true, \"present\": false, \"active\": false},
+ {\"id\": \"siri_remote\", \"name\": \"Apple TV Siri Remote\", \"set_up\": true, \"present\": true, \"active\": true}]"
 fi
 STATUS="$STATUS}"
 AGENTS='[{"id":"claude","name":"Claude Code","picked":true},{"id":"codex","name":"Codex"},{"id":"pi","name":"pi"}]'
