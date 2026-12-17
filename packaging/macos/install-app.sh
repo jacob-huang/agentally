@@ -82,6 +82,7 @@ search "$kc"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.whisper" "$app/Contents/Helpers/whisper-server"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.cli" "$app/Contents/MacOS/agentally"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.menubar" "$app/Contents/MacOS/agentally-menubar"
+codesign --force --keychain "$kc" --sign "$cert" --identifier "$id.siri-pair" "$app/Contents/MacOS/agentally-siri-pair"
 codesign --force --keychain "$kc" --sign "$cert" --identifier "$id" "$app"
 codesign --verify --strict "$app"
 search

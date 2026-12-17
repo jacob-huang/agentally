@@ -61,6 +61,58 @@ fn press_label(m: &Message) -> Option<String> {
     }
 }
 
+/// A press on `device`, by its label: only its `control` presses count (an
+/// older agentallyd's AU05 events name no device).
+fn device_press(m: &Message, device: &str) -> Option<String> {
+    match m {
+        Message::Event {
+            event: Event::Control { device: d, .. },
+            ..
+        } if d == device => press_label(m),
+        _ => None,
+    }
+}
+
+/// For `agentally device setup`: wait for one press on `device`, its
+/// `control` events only. Prints nothing; 0 a press came, 1 none in time
+/// (`run`'s codes; nothing here skips, so never 2).
+pub fn wait_for(path: &PathBuf, device: &str, timeout: u64) -> Result<u8, String> {
+    let (s, mut r) = crate::connect(path, &Request::Subscribe)?;
+    match crate::read_msg(&mut r)?.1 {
+        Message::Subscribed { .. } => {}
+        other => return Err(format!("unexpected reply {other:?}")),
+    }
+    let deadline = Instant::now() + Duration::from_secs(timeout);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(1);
+        }
+        s.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
+        let mut line = String::new();
+        match r.read_line(&mut line) {
+            Ok(0) => return Err("agentallyd closed the connection".into()),
+            Ok(_) => {
+                let press = serde_json::from_str(line.trim_end())
+                    .ok()
+                    .and_then(|m| device_press(&m, device));
+                if press.is_some() {
+                    return Ok(0);
+                }
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(1)
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
 pub fn run(path: &PathBuf, timeout: u64) -> Result<u8, String> {
     let status = match crate::simple(path, &Request::Status)? {
         Message::Status { status } => status,
@@ -174,6 +226,45 @@ mod tests {
             control: control.into(),
             pressed: true,
         })
+    }
+
+    #[test]
+    fn wait_for_counts_only_that_device() {
+        assert_eq!(device_press(&control("au05", "key1"), "siri_remote"), None);
+        assert_eq!(
+            device_press(&control("siri_remote", "select"), "siri_remote").as_deref(),
+            Some("Select")
+        );
+        assert_eq!(
+            device_press(&control("au05", "key1"), "au05").as_deref(),
+            Some("the top key")
+        );
+        // Releases, turns and the old AU05 events are not that device's presses.
+        assert_eq!(
+            device_press(
+                &event(Event::Control {
+                    device: "siri_remote".into(),
+                    control: "select".into(),
+                    pressed: false,
+                }),
+                "siri_remote"
+            ),
+            None
+        );
+        assert_eq!(
+            device_press(
+                &event(Event::Button {
+                    button: Button::Key1,
+                    pressed: true
+                }),
+                "siri_remote"
+            ),
+            None
+        );
+        assert_eq!(
+            device_press(&event(Event::Knob { delta: 1 }), "siri_remote"),
+            None
+        );
     }
 
     #[test]

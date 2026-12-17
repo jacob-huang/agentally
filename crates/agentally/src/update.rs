@@ -158,6 +158,15 @@ fn installed() -> Result<Install, String> {
 
 /// Run `setup.sh`, `check.sh` or `uninstall.sh` of the installed copy.
 pub fn script(name: &str, args: &[String]) -> Result<(), String> {
+    // The script has said what is wrong.
+    match script_code(name, args)? {
+        0 => Ok(()),
+        code => std::process::exit(code),
+    }
+}
+
+/// Runs a shipped script and returns its exit code.
+pub fn script_code(name: &str, args: &[String]) -> Result<i32, String> {
     let dir = match installed()? {
         Install::Deb => PathBuf::from("/usr/share/agentally"),
         Install::App(app) => app.join("Contents/Resources"),
@@ -166,12 +175,7 @@ pub fn script(name: &str, args: &[String]) -> Result<(), String> {
         .args(args)
         .status()
         .map_err(|e| format!("cannot run {name}: {e}"))?;
-    // The script has said what is wrong.
-    if status.success() {
-        Ok(())
-    } else {
-        std::process::exit(status.code().unwrap_or(1))
-    }
+    Ok(status.code().unwrap_or(1))
 }
 
 /// `--check`, with `--json` for the daemon.

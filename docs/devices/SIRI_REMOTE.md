@@ -100,7 +100,7 @@ interval, unlike the 23-byte truncation reported for other setups. Decoding
 ## macOS
 
 Recorded on 2026-12-16 on a Mac mini (M1, macOS 27.2.1). The capture is in
-`fixtures/siri_remote/macos-iohid.txt`. Tools: `tools/siriremote_mac_pair.swift`
+`fixtures/siri_remote/macos-iohid.txt`. Tools: `packaging/macos/agentally-siri-pair.swift`
 (pairing) and `tools/siriremote_mac.swift` (listing and capture).
 
 ### Pairing on macOS

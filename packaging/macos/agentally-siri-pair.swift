@@ -1,9 +1,11 @@
-// Siri Remote pairing helper for macOS (CoreBluetooth), for step 4 of the
-// multi-device design. Prints JSON lines.
+// Siri Remote pairing helper for macOS (CoreBluetooth), run by
+// `agentally device setup siri_remote` from Agentally.app's Contents/MacOS.
+// Prints JSON lines.
 //
-//   swiftc -O -o siriremote-pair tools/siriremote_mac_pair.swift \
-//     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker <Info.plist>
-//   ./siriremote-pair [--seconds N] [--rssi -65]
+//   swiftc -O -o agentally-siri-pair packaging/macos/agentally-siri-pair.swift \
+//     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist \
+//     -Xlinker packaging/macos/agentally-siri-pair.plist
+//   ./agentally-siri-pair [--seconds N] [--rssi -65] [--exit-when-paired]
 //
 // In pairing mode (Back + Volume Up for ~5 s) the remote advertises with no
 // name from an address that changes every ~20 s, so picking it from the
@@ -11,7 +13,12 @@
 // manufacturer data 07 0d .. 14 03, i.e. product 0x0314), connects at once,
 // and reads every readable characteristic and subscribes to every notifying
 // one; the first that needs encryption makes macOS pair (Just Works).
-// Run it from Terminal: CoreBluetooth needs the Bluetooth permission.
+// CoreBluetooth needs the Bluetooth permission, of Terminal when run from it.
+//
+// Exit status: 2 Bluetooth access not allowed, 3 Bluetooth off or missing.
+// With --exit-when-paired: 0 once the Battery Level subscription succeeds
+// (which needs the bond), printing {"event":"paired"}; 1 if that does not
+// happen in time.
 import CoreBluetooth
 import Foundation
 
@@ -22,6 +29,8 @@ func option(_ name: String, _ fallback: Double) -> Double {
 }
 let seconds = option("--seconds", 90)
 let minRSSI = Int(option("--rssi", -65))
+let exitWhenPaired = args.contains("--exit-when-paired")
+let batteryLevel = CBUUID(string: "2A19")
 
 func emit(_ o: [String: Any]) {
     var o = o
@@ -61,7 +70,11 @@ final class Pairer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if c.state == .poweredOn { scan() }
         if c.state == .unauthorized {
             emit(["event": "error", "hint": "allow Terminal in System Settings > Privacy & Security > Bluetooth, then rerun"])
-            exit(1)
+            exit(2)
+        }
+        if c.state == .poweredOff || c.state == .unsupported {
+            emit(["event": "error", "hint": "turn Bluetooth on, then rerun"])
+            exit(3)
         }
     }
 
@@ -120,9 +133,14 @@ final class Pairer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor ch: CBCharacteristic, error: Error?) {
         emit(["event": "notify", "uuid": ch.uuid.uuidString, "on": ch.isNotifying,
               "error": error?.localizedDescription ?? ""])
+        if exitWhenPaired && ch.uuid == batteryLevel && error == nil && ch.isNotifying {
+            emit(["event": "paired"])
+            exit(0)
+        }
     }
 }
 
 let pairer = Pairer()
 RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
 emit(["event": "done", "paired_target": pairer.target?.identifier.uuidString ?? ""])
+if exitWhenPaired { exit(1) }

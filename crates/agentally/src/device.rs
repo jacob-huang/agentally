@@ -1,5 +1,6 @@
 //! `agentally device`: show and change the settings stored on the keypad.
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -75,7 +76,17 @@ fn device_name(id: &str) -> String {
     devices::find(id).map_or_else(|| id.to_string(), |d| d.name.to_string())
 }
 
-/// `device use <id|auto>`.
+/// The device is one this agentallyd can drive but that is not set up.
+fn needs_setup(path: &PathBuf, id: &str) -> bool {
+    matches!(
+        crate::simple(path, &Request::Status),
+        Ok(Message::Status { status })
+            if status.devices.iter().any(|k| k.id == id && k.supported && !k.set_up)
+    )
+}
+
+/// `device use <id|auto>`; one not set up yet is set up first when typed
+/// in a terminal.
 pub fn use_device(path: &PathBuf, id: &str) -> Result<(), String> {
     let id = id.trim().to_ascii_lowercase();
     if id != "auto" && devices::find(&id).is_none() {
@@ -84,6 +95,10 @@ pub fn use_device(path: &PathBuf, id: &str) -> Result<(), String> {
     match crate::simple(path, &Request::UseDevice { device: id.clone() })? {
         Message::Ok if id == "auto" => println!("device: automatic"),
         Message::Ok => println!("device: {} (chosen)", device_name(&id)),
+        Message::Error { .. } if std::io::stdin().is_terminal() && needs_setup(path, &id) => {
+            println!("The {} is not set up yet; setting it up.", device_name(&id));
+            return crate::setup_device::run(path, &id, false);
+        }
         Message::Error { message } => return Err(message),
         other => {
             return Err(format!(

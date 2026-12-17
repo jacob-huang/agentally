@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `agentally device setup siri_remote` pairs a Siri Remote (on Linux
+  through BlueZ with a Just Works agent, which GNOME's Bluetooth settings
+  cannot do; on macOS through a helper in the app, which asks for the
+  Bluetooth permission), makes it the active device and marks it set up on
+  its first press; with no press it goes back to the device before.
+  `agentally device use siri_remote` typed in a terminal does the same
+  while the remote is not set up.
+  `agentally device setup au05` runs `agentally setup`.
+- `agentally status` and `monitor` show a battery without a voltage (the
+  Siri Remote's) as `80%`, not `80% 0 mV, charging unknown`.
 - `voice.source = "auto"` follows the active device: the AU05's own
   microphone while it is active, the system's default input otherwise.
 - `agentally device list` and `agentally device use <id|auto>` show and

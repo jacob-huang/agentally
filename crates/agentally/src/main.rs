@@ -9,7 +9,10 @@ mod fix_lights;
 mod hookreport;
 mod hooks;
 mod lifecycle;
+#[cfg(target_os = "linux")]
+mod pair_linux;
 mod presstest;
+mod setup_device;
 mod terminal;
 mod update;
 
@@ -229,6 +232,18 @@ enum DeviceAction {
     /// Drive this device (au05, siri_remote), or `auto`: whichever present
     /// device was used last.
     Use { device: String },
+    /// Set up a device: pair it if it needs it (the Siri Remote), make it
+    /// the active one, and wait for its first press. au05 runs
+    /// `agentally setup`.
+    Setup {
+        device: String,
+        /// Run it in a new terminal window (from the menus).
+        #[arg(long)]
+        window: bool,
+        /// Wait for Enter before exiting (in its own window).
+        #[arg(long, hide = true)]
+        pause: bool,
+    },
     /// Change one setting on the keypad, then read it back.
     /// A value it already has is not written again.
     Set {
@@ -732,6 +747,14 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
             return match action {
                 Some(DeviceAction::List { json }) => device::list(path, json),
                 Some(DeviceAction::Use { device }) => device::use_device(path, &device),
+                Some(DeviceAction::Setup {
+                    device,
+                    window: true,
+                    ..
+                }) => setup_device::window(path, &device),
+                Some(DeviceAction::Setup { device, pause, .. }) => {
+                    setup_device::run(path, &device, pause)
+                }
                 Some(DeviceAction::Set { setting, value }) => {
                     device::run(path, Some((setting, value)), json)
                 }
@@ -831,16 +854,7 @@ fn describe(e: &Event) -> String {
             Some(d) => format!("voice {}: {d}", state.name()),
             None => format!("voice {}", state.name()),
         },
-        Event::Battery { battery } => format!(
-            "battery {}% {} mV{}",
-            battery.percent.map_or("?".into(), |p| p.to_string()),
-            battery.millivolts,
-            match battery.charging {
-                Some(true) => ", charging",
-                Some(false) => "",
-                None => ", charging unknown",
-            }
-        ),
+        Event::Battery { battery } => format!("battery {}", battery_text(battery)),
         Event::Sessions { count } => format!("sessions changed ({count})"),
         Event::Control {
             device,
@@ -1178,10 +1192,54 @@ fn keys_cmd(path: &std::path::PathBuf, refresh: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// A battery reading in words, without the "battery " in front.
+/// A device that reports no voltage (the Siri Remote: a percentage only)
+/// shows no "0 mV" and no "charging unknown"; the AU05's line is as before.
+fn battery_text(b: &agentally_api::Battery) -> String {
+    let percent = b.percent.map_or("?".into(), |p| p.to_string());
+    let charging = match b.charging {
+        Some(true) => ", charging",
+        Some(false) => "",
+        None if b.millivolts == 0 => "",
+        None => ", charging unknown",
+    };
+    match b.millivolts {
+        0 => format!("{percent}%{charging}"),
+        mv => format!("{percent}% {mv} mV{charging}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentally_api::{Button, Gesture};
+    use agentally_api::{Battery, Button, Gesture};
+
+    #[test]
+    fn battery_without_a_voltage_shows_only_what_is_known() {
+        let b = |millivolts, charging| Battery {
+            millivolts,
+            percent: Some(80),
+            charging,
+        };
+        // The AU05's lines stay as they were.
+        assert_eq!(battery_text(&b(3791, Some(true))), "80% 3791 mV, charging");
+        assert_eq!(battery_text(&b(3791, Some(false))), "80% 3791 mV");
+        assert_eq!(
+            battery_text(&b(3791, None)),
+            "80% 3791 mV, charging unknown"
+        );
+        // A Siri Remote reports a percentage only.
+        assert_eq!(battery_text(&b(0, None)), "80%");
+        assert_eq!(battery_text(&b(0, Some(true))), "80%, charging");
+        assert_eq!(
+            battery_text(&Battery {
+                millivolts: 0,
+                percent: None,
+                charging: None
+            }),
+            "?%"
+        );
+    }
 
     #[test]
     fn monitor_shows_au05_inputs_once() {

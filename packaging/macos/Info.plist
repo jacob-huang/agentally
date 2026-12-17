@@ -14,5 +14,7 @@
     <key>LSUIElement</key><true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Records dictation from the keypad's microphone while you hold the voice key.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Agentally pairs the Siri Remote.</string>
 </dict>
 </plist>
