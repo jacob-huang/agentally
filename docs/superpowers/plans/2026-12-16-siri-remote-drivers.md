@@ -15,7 +15,7 @@
 - CI list (CLAUDE.md) passes before every commit: `cargo fmt --all --check`, `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked`, `sh -n` on install.sh and packaging scripts, `python3 -m unittest discover -s examples/waybar -v`, `! grep -rnE 'sudo +[-]A' install.sh README.md docs packaging .github`.
 - macOS-only code (`#[cfg(target_os = "macos")]`) is checked on the Mac: `rsync -az --exclude target --exclude build --exclude .git --exclude refs ./ <mac>:<dir>/` then `~/.cargo/bin/cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` there. Never write the Mac's host name into the repository; only `ser9max` may appear.
 - `agentally-api` changes are additive: new fields get `#[serde(default)]`; old clients must keep working with a new daemon and vice versa.
-- No `sudo -A` in anything shipped (shipped scripts say `sudo`).
+- No `sudo` with the `-A` flag in anything shipped (shipped scripts say plain `sudo`; CI greps for it).
 - Every user-visible change gets a line under `## Unreleased` in CHANGELOG.md.
 - Remote identity: Bluetooth vendor `0x004C`, product `0x0314`; Linux modalias prefix `bluetooth:v004Cp0314`; button report ID `0xFB`; enable = feature report `[0xF0, 0xAF]`.
 - Button bitmap (report 0xFB, 2 bytes, bit set while held), from SIRI_REMOTE.md: byte 0: `0x01` tv, `0x02` volume_up, `0x04` volume_down, `0x08` select, `0x10` power, `0x20` siri, `0x40` back, `0x80` mute; byte 1: `0x01` play_pause, `0x02` up, `0x04` right, `0x08` down, `0x10` left. Control names are the catalog's (`agentally_api::devices::SIRI_REMOTE`).
@@ -214,7 +214,7 @@
 
 **Files:**
 - Modify: `docs/API.md` (`device.setup`, `KnownDevice.supported`, `Status.device_error`), `README.md` (a short "Siri Remote" section: setup command, permissions on macOS, what the buttons do by default per `default.toml`), `docs/devices/SIRI_REMOTE.md` (status line: supported since this version; how the drivers work, in two sentences each), `CLAUDE.md` (replace "The Siri Remote has a default layout but no driver yet" with where its drivers live), `CHANGELOG.md` (`## Unreleased`: Siri Remote support on Linux and macOS; `agentally device setup`; "Set up …" menu item; udev rule addition means Linux users of the .deb get it on upgrade, `install.sh` users re-run `./install.sh`).
-- Check: `AGENT_PROMPT` untouched; no Mac host name (`git grep -n` for it returns nothing); no `sudo -A`.
+- Check: `AGENT_PROMPT` untouched; no Mac host name (`git grep -n` for it returns nothing); no `sudo` with `-A`.
 
 - [ ] **Step 1:** write the docs.
 - [ ] **Step 2:** CI list passes.
