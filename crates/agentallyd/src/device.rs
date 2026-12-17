@@ -830,7 +830,9 @@ impl Devices {
 
     /// The set-up devices whose driver (the active one, or a probe) says
     /// the OS no longer pairs them are forgotten as `device.remove` would,
-    /// without unpairing. True if any was.
+    /// without unpairing. True if any was. Not while a `device.setup` waits
+    /// for the device's first press: that setup decides (a remote being
+    /// replaced is briefly unpaired).
     fn forget_unpaired(
         &mut self,
         driver: &mut Option<Box<dyn Driver>>,
@@ -841,6 +843,7 @@ impl Devices {
             .iter()
             .copied()
             .filter(|d| self.remembered.set_up.iter().any(|s| s == d.id))
+            .filter(|d| self.pending_setup != Some(d.id))
             .filter(|d| match driver.as_ref().filter(|a| a.kind().id == d.id) {
                 Some(active) => active.unpaired(),
                 None => self
@@ -1770,6 +1773,39 @@ mod tests {
         assert!(!log.lock().unwrap().iter().any(|l| l.starts_with("unpair")));
         // Once forgotten, it is not forgotten again.
         assert!(!d.forget_unpaired(&mut current, &mut controls, &hub));
+    }
+
+    #[test]
+    fn unpaired_waits_for_a_pending_setup() {
+        let (hub, mut controls, log, events) = setup();
+        let (mut d, mut current) = both_set_up(&devices::AU05, &log, &events);
+        // The remote's driver reports unpaired (a replace's gap) while its
+        // setup waits for the first press.
+        UNPAIRED.with(|u| *u.borrow_mut() = vec!["siri_remote"]);
+        d.request(
+            DeviceRequest::SetUp("siri_remote".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        assert_eq!(current.as_ref().unwrap().kind().id, "siri_remote");
+        assert!(!d.forget_unpaired(&mut current, &mut controls, &hub));
+        assert!(set_up(&d, "siri_remote"));
+        assert_eq!(d.pending_setup, Some("siri_remote"));
+        // Once the setup is over, it is forgotten.
+        d.request(
+            DeviceRequest::Use("au05".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        d.present(current.as_deref_mut());
+        assert!(d.forget_unpaired(&mut current, &mut controls, &hub));
+        assert!(!set_up(&d, "siri_remote"));
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        UNPAIRED.with(|u| u.borrow_mut().clear());
     }
 
     #[test]
