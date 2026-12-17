@@ -14,7 +14,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use agentally_api::devices::{self, DeviceKind};
 use agentally_api::{AgentState, Status};
@@ -32,6 +32,10 @@ const LISTEN_EVENT: u32 = 1;
 const HIDUTIL: &str = "/usr/bin/hidutil";
 /// Reports read in one poll at most, so a stream cannot starve the loop.
 const READS_PER_POLL: usize = 16;
+/// After a failed read IOKit may still list the remote for a while: `open`
+/// waits this long, so the loop's retry paces the reopening (each one a HID
+/// enumeration and a `hidutil` run).
+const REOPEN_AFTER: Duration = Duration::from_secs(1);
 
 #[link(name = "IOKit", kind = "framework")]
 extern "C" {
@@ -92,6 +96,8 @@ pub struct SiriRemote {
     /// on every reconnect).
     announced: bool,
     device_error: Option<String>,
+    /// When a read last failed (the remote went away).
+    read_failed: Option<Instant>,
     /// Failures already logged, by operation, so one that repeats on every
     /// retry is logged once; an operation's are forgotten when it succeeds.
     logged: Vec<(Op, String)>,
@@ -109,6 +115,7 @@ impl SiriRemote {
             mapped: false,
             announced: false,
             device_error: None,
+            read_failed: None,
             logged: Vec::new(),
             hidutil: run_hidutil,
         }
@@ -168,6 +175,12 @@ impl SiriRemote {
         }
     }
 
+    /// Whether `open` still waits after a failed read.
+    fn backing_off(&self, now: Instant) -> bool {
+        self.read_failed
+            .is_some_and(|t| now.saturating_duration_since(t) < REOPEN_AFTER)
+    }
+
     /// Feeds one event to the link, appending its inputs. The link's
     /// actions (enable, subscribe) are for Linux: macOS enables the remote
     /// itself.
@@ -197,7 +210,7 @@ impl Driver for SiriRemote {
         if self.reader.is_some() {
             return Ok(true);
         }
-        if self.probe || self.stop.load(Ordering::Relaxed) {
+        if self.probe || self.stop.load(Ordering::Relaxed) || self.backing_off(Instant::now()) {
             return Ok(false);
         }
         if let Some(e) = access() {
@@ -249,9 +262,11 @@ impl Driver for SiriRemote {
                     }
                 }
                 // Gone (disconnected): held controls are lost, and the
-                // loop opens (and maps) it again once it is back.
+                // loop opens (and maps) it again once it is back, a second
+                // later at the earliest.
                 Err(_) => {
                     self.reader = None;
+                    self.read_failed = Some(Instant::now());
                     self.on(LinkEvent::Connected(false), now, out);
                     return Ok(());
                 }
@@ -265,8 +280,11 @@ impl Driver for SiriRemote {
 
     fn show(&mut self, _cfg: &agentally_config::Config, _agent: AgentState) {}
 
+    /// Connected: the link, with short gaps bridged (see [`remote::BRIDGE`]),
+    /// as menus take `connected == false` for "no device" and hide the
+    /// sessions.
     fn fill_status(&self, s: &mut Status) {
-        s.connected = self.link.connected();
+        s.connected = self.link.present(Instant::now());
         s.device_error = self.device_error.clone();
     }
 
@@ -329,6 +347,37 @@ mod tests {
         // Cleared once: a second release has nothing to clear.
         r.release(&hub());
         assert_eq!(calls().len(), 2);
+    }
+
+    #[test]
+    fn a_read_error_holds_off_reopening_for_a_second() {
+        let mut r = SiriRemote::new(Arc::new(AtomicBool::new(false)));
+        r.hidutil = record;
+        let t = Instant::now();
+        assert!(!r.backing_off(t));
+        r.read_failed = Some(t);
+        assert!(r.backing_off(t + Duration::from_millis(999)));
+        assert!(!r.backing_off(t + Duration::from_secs(1)));
+        // Within it, open looks for nothing and maps nothing.
+        r.read_failed = Some(Instant::now());
+        assert_eq!(r.open(&hub()), Ok(false));
+        assert!(!r.is_open());
+        assert!(calls().is_empty());
+    }
+
+    #[test]
+    fn connected_bridges_a_short_gap() {
+        let mut r = SiriRemote::new(Arc::new(AtomicBool::new(false)));
+        let t = Instant::now();
+        r.on(LinkEvent::Connected(true), t, &mut Vec::new());
+        r.on(LinkEvent::Connected(false), t, &mut Vec::new());
+        let mut s = Status::default();
+        r.fill_status(&mut s);
+        assert!(s.connected);
+        // Never connected: not connected.
+        let mut s = Status::default();
+        SiriRemote::new(Arc::new(AtomicBool::new(false))).fill_status(&mut s);
+        assert!(!s.connected);
     }
 
     #[test]

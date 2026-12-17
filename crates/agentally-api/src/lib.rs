@@ -652,7 +652,8 @@ pub enum Event {
     /// A session appeared, ended, or changed state, kind, folder or
     /// terminal: read `sessions` again. `count`: how many there are now.
     Sessions { count: usize },
-    /// Connection, key-unit presence or mode changed.
+    /// Connection, key-unit presence or mode changed (another device than
+    /// the AU05: its connection).
     Device {
         connected: bool,
         key_unit_online: Option<bool>,
@@ -681,7 +682,8 @@ pub enum Event {
         gesture: Gesture,
     },
     /// The active device, or how it was chosen, changed (also after every
-    /// `device.use`); `None` means none. Read `status` again.
+    /// `device.use`), or the active device was set up; `None` means none.
+    /// Read `status` again.
     ActiveDevice { device: Option<String> },
 }
 
@@ -723,7 +725,9 @@ pub struct Status {
     #[serde(default)]
     pub api: u32,
     pub daemon: String,
-    /// Receiver (USB dongle) is present and open.
+    /// The active device is there: the AU05's receiver (USB dongle) is
+    /// present and open; the Siri Remote is followed (Linux: a paired remote,
+    /// whether or not its link is up; macOS: connected within the last 30 s).
     pub connected: bool,
     pub serial: Option<String>,
     /// Why the receiver is left alone although it is plugged in (macOS:

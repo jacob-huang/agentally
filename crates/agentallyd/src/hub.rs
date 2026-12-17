@@ -294,6 +294,16 @@ pub fn problems(s: &Status, silent: &[crate::sessions::SilentHooks]) -> Vec<Prob
             "Input devices not held: a wake press can reach the desktop".into(),
         );
     }
+    if let Some(e) = &s.device_error {
+        // The driver's own sentence, which starts in lower case.
+        let line = e.lines().next().unwrap_or("");
+        let mut c = line.chars();
+        let text = c
+            .next()
+            .map(|f| f.to_uppercase().chain(c).collect())
+            .unwrap_or_default();
+        add("device", text);
+    }
     for h in silent {
         add(
             "hooks",
@@ -385,5 +395,22 @@ mod problem_tests {
             "Codex hooks are not reporting (Orca saw it work in web-shop)"
         );
         assert!(problems(&Status::default(), &[]).is_empty());
+    }
+
+    #[test]
+    fn a_device_error_is_a_problem() {
+        let s = Status {
+            device_error: Some(
+                "cannot enable the Siri Remote: no access to its hidraw node (…)\nmore".into(),
+            ),
+            ..Status::default()
+        };
+        let p = problems(&s, &[]);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].kind, "device");
+        assert_eq!(
+            p[0].text,
+            "Cannot enable the Siri Remote: no access to its hidraw node (…)"
+        );
     }
 }

@@ -114,7 +114,7 @@ The stable fields of `status`:
 | --- | --- |
 | `api` | API version |
 | `daemon` | agentallyd's version |
-| `connected` | the USB receiver is present and open |
+| `connected` | the active device is there: the AU05's USB receiver is present and open; the Siri Remote is paired and followed (Linux, also while its link sleeps) or was connected within the last 30 s (macOS) |
 | `conflict` | why a present receiver is left alone (macOS: Ulanzi Studio is running), or `null` |
 | `device_error` | why the active device gives no input although it may look connected, or absent |
 | `key_unit_online` | the keypad answers over the radio link (`null`: not known yet) |
@@ -129,7 +129,7 @@ The stable fields of `status`:
 | `focus_app` | the focused application as last reported, or `null` |
 | `profile` | the bindings profile in effect for it (`null`: the base bindings) |
 | `update` | a newer agentally release, if the last check found one |
-| `problems` | what is wrong now, `[{"kind":"hooks","text":"Codex hooks are not reporting (Orca saw it work in web-shop)"}]`; absent when nothing is. `kind` is `config`, `key_actions`, `input_grab` or `hooks` (more may come); `text` is one line for people. `hooks`: Orca saw the agent start working and its hooks did not report within 90 s; cleared by its next hook |
+| `problems` | what is wrong now, `[{"kind":"hooks","text":"Codex hooks are not reporting (Orca saw it work in web-shop)"}]`; absent when nothing is. `kind` is `config`, `key_actions`, `input_grab`, `device` (the active device's `device_error`) or `hooks` (more may come); `text` is one line for people. `hooks`: Orca saw the agent start working and its hooks did not report within 90 s; cleared by its next hook |
 | `device` | the active device, `{"id":"au05","name":"Ulanzi AU05","short":"Keypad","controls":["key1","key2","key3","knob"],"lights":true,"battery":true,"settings":true,"automatic":false}`, or `null`; absent from older daemons |
 | `devices` | every device the daemon knows, `[{"id":"au05","name":"Ulanzi AU05","set_up":true,"present":true,"active":true,"supported":true}]` (`supported`: this daemon has a driver for it); absent from older daemons |
 
@@ -166,7 +166,7 @@ current state.
 | --- | --- | --- |
 | `agent` | `state` | the most urgent state changed |
 | `sessions` | `count` | a session appeared, ended, or changed state, kind, folder, terminal or (unless working) reason, or the hook problems changed: read `sessions` (and `status`) again |
-| `device` | `connected`, `key_unit_online`, `mode` | the receiver, the keypad's link or the mode changed |
+| `device` | `connected`, `key_unit_online`, `mode` | the receiver, the keypad's link or the mode changed; for another active device, `connected` |
 | `battery` | `battery` | level or charging changed |
 | `config` | `error` (`null`: applied) | the config file was read again |
 | `button` | `button` (`key1` top, `key2` middle, `key3` bottom, `knob` press), `pressed` | a press or release |
@@ -178,7 +178,7 @@ current state.
 | `control` | `device`, `control`, `pressed` | a control of a device was pressed or released (any device; the AU05 also sends `button`) |
 | `control_turn` | `device`, `control`, `delta` | a turning control moved (the AU05 also sends `knob`) |
 | `control_gesture` | `device`, `control`, `gesture` | a gesture on a control of any device (the AU05 also sends `gesture`) |
-| `active_device` | `device` (`null`: none) | the active device, or how it was chosen, changed (`device.use`): read `status` again |
+| `active_device` | `device` (`null`: none) | the active device, or how it was chosen, changed (`device.use`), or the active device was set up: read `status` again |
 
 Clients skip events whose `kind` they do not know, so older clients ignore
 the `control*` and `active_device` events.

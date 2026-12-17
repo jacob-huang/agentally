@@ -38,6 +38,7 @@ const BATTERY: &str = "org.bluez.Battery1";
 const CHARACTERISTIC: &str = "org.bluez.GattCharacteristic1";
 const DESCRIPTOR: &str = "org.bluez.GattDescriptor1";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 /// HID Report characteristic.
 const REPORT_UUID: &str = "00002a4d-0000-1000-8000-00805f9b34fb";
 /// Report Reference descriptor.
@@ -52,7 +53,8 @@ const ENABLE_EVERY: Duration = Duration::from_millis(500);
 const ENABLE_FOR: Duration = Duration::from_secs(5);
 
 const NO_ACCESS: &str = "cannot enable the Siri Remote: no access to its hidraw node \
-     (is the udev rule installed? run agentally setup again)";
+     (update or reinstall agentally — install.sh users: re-run ./install.sh — then \
+     reconnect the remote)";
 const LOST: &str = "Siri Remote: lost the Bluetooth service";
 
 /// Whether a BlueZ `Modalias` is the Siri Remote (A2540).
@@ -169,13 +171,7 @@ fn report_descriptors(
 }
 
 fn managed_objects(bus: &Connection) -> zbus::Result<ManagedObjects> {
-    call(
-        bus,
-        "/",
-        "org.freedesktop.DBus.ObjectManager",
-        "GetManagedObjects",
-        &(),
-    )
+    call(bus, "/", OBJECT_MANAGER, "GetManagedObjects", &())
 }
 
 /// The button characteristic (report 0xFB, input) of the device.
@@ -236,6 +232,34 @@ where
         .ok_or_else(|| zbus::Error::Failure(format!("{method}: no reply")))
 }
 
+/// Whether the system bus connection is broken after `e`, so the next
+/// call needs a new one.
+/// An error reply (bluetoothd not running: `ServiceUnknown`) leaves the
+/// connection as it was.
+fn bus_broken(e: &zbus::Error) -> bool {
+    matches!(
+        e,
+        zbus::Error::InputOutput(_)
+            | zbus::Error::Connection(..)
+            | zbus::Error::Handshake(_)
+            | zbus::Error::Address(_)
+    )
+}
+
+/// Whether `InterfacesRemoved` for `object` takes away the remote at
+/// `device` (a `bluetoothctl remove`).
+fn removed(device: &str, object: &str, interfaces: &[String]) -> bool {
+    object == device && interfaces.iter().any(|i| i == DEVICE)
+}
+
+/// Whether a `Device1` change unpairs the remote.
+fn unpaired(changed: &HashMap<String, OwnedValue>) -> bool {
+    matches!(
+        changed.get("Paired").map(|v| &**v),
+        Some(Value::Bool(false))
+    )
+}
+
 /// What the watcher thread tells the driver.
 enum Watch {
     Link(LinkEvent),
@@ -243,8 +267,10 @@ enum Watch {
     Buttons(Option<OwnedObjectPath>),
 }
 
-/// Follows the remote's properties until the connection closes or BlueZ
-/// leaves the bus; dropping `tx` then tells the driver.
+/// Follows the remote's properties until the connection closes, BlueZ
+/// leaves the bus, or the remote is removed or unpaired (a re-pair gives it
+/// a new object, which the driver's next open finds); dropping `tx` then
+/// tells the driver.
 fn watch(bus: Connection, device: OwnedObjectPath, tx: Sender<Watch>) {
     if let Err(e) = watch_until_lost(&bus, &device, &tx) {
         if !bus.is_closed() {
@@ -272,11 +298,18 @@ fn watch_until_lost(
         .member("NameOwnerChanged")?
         .arg(0, BLUEZ)?
         .build();
+    let gone = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(BLUEZ)?
+        .interface(OBJECT_MANAGER)?
+        .member("InterfacesRemoved")?
+        .build();
     // Subscribed before the first read, so no change falls in between.
     let messages = MessageIterator::from(bus);
     let dbus = DBusProxy::new(bus)?;
     dbus.add_match_rule(changes.clone())?;
     dbus.add_match_rule(owner.clone())?;
+    dbus.add_match_rule(gone.clone())?;
 
     let send = |w: Watch| tx.send(w).is_ok();
     // Battery and the button characteristic, read again on each connect.
@@ -311,6 +344,13 @@ fn watch_until_lost(
         if owner.matches(&msg)? {
             return Ok(());
         }
+        if gone.matches(&msg)? {
+            let (object, interfaces): (OwnedObjectPath, Vec<String>) = msg.body().deserialize()?;
+            if removed(device.as_str(), object.as_str(), &interfaces) {
+                return Ok(());
+            }
+            continue;
+        }
         if changes.matches(&msg)? {
             let path = msg
                 .header()
@@ -322,6 +362,9 @@ fn watch_until_lost(
             let get = |name: &str| changed.get(name).map(|v| &**v);
             match iface.as_str() {
                 DEVICE if path == device.as_str() => {
+                    if unpaired(&changed) {
+                        return Ok(());
+                    }
                     if let Some(Value::Bool(c)) = get("Connected") {
                         connected = *c;
                     }
@@ -480,6 +523,15 @@ impl SiriRemote {
         self.bus.as_ref()
     }
 
+    /// After a failed call: a new connection next time only if this one is
+    /// broken. BlueZ not running keeps it (a new connection, and its
+    /// executor thread, every probe would be waste).
+    fn drop_broken_bus(&mut self, e: &zbus::Error) {
+        if bus_broken(e) || self.bus.as_ref().is_some_and(|b| b.is_closed()) {
+            self.bus = None;
+        }
+    }
+
     fn subscribe(&mut self) {
         let Some(o) = self.open.as_mut() else { return };
         let Some(path) = o.buttons.clone() else {
@@ -574,9 +626,8 @@ impl Driver for SiriRemote {
         let now = Instant::now();
         if self.open.is_none() {
             let objects = self.bus().map(managed_objects);
-            if !matches!(objects, Some(Ok(_))) {
-                // A new connection next time (BlueZ or the bus may be back).
-                self.bus = None;
+            if let Some(Err(e)) = &objects {
+                self.drop_broken_bus(e);
             }
             // No BlueZ counts as disconnected, so the bridge runs out.
             let connected = match objects {
@@ -599,7 +650,7 @@ impl Driver for SiriRemote {
         let remote = match managed_objects(&bus) {
             Ok(objects) => find_remote(&objects),
             Err(e) => {
-                self.bus = None;
+                self.drop_broken_bus(&e);
                 self.note(Op::Open, format!("Siri Remote: waiting for BlueZ ({e})"));
                 return Ok(false);
             }
@@ -679,8 +730,12 @@ impl Driver for SiriRemote {
 
     fn show(&mut self, _cfg: &agentally_config::Config, _agent: AgentState) {}
 
+    /// Connected: open and following a paired remote (the watcher runs), as
+    /// the AU05 reports its receiver, not the key unit. The remote itself
+    /// drops its link when idle; menus take `connected == false` for "no
+    /// device" and hide the sessions.
     fn fill_status(&self, s: &mut Status) {
-        s.connected = self.link.connected();
+        s.connected = self.open.is_some();
         s.battery = self.link.battery().map(|p| Battery {
             millivolts: 0,
             percent: Some(p),
@@ -746,6 +801,62 @@ mod tests {
         assert!(r.seen(false, t + Duration::from_secs(1)));
         assert!(r.seen(false, t + Duration::from_secs(30)));
         assert!(!r.seen(false, t + Duration::from_secs(32)));
+    }
+
+    #[test]
+    fn only_a_broken_connection_drops_the_bus() {
+        let io = std::io::Error::new(std::io::ErrorKind::BrokenPipe, "gone");
+        assert!(bus_broken(&zbus::Error::InputOutput(Arc::new(io))));
+        // bluetoothd not running: an error reply on a working connection.
+        let call = zbus::Message::method_call("/", "GetManagedObjects")
+            .unwrap()
+            .build(&())
+            .unwrap();
+        let reply =
+            zbus::Message::error(&call.header(), "org.freedesktop.DBus.Error.ServiceUnknown")
+                .unwrap()
+                .build(&())
+                .unwrap();
+        assert!(!bus_broken(&zbus::Error::from(reply)));
+        assert!(!bus_broken(&zbus::Error::FDO(Box::new(
+            zbus::fdo::Error::NameHasNoOwner("org.bluez".into())
+        ))));
+    }
+
+    #[test]
+    fn removing_or_unpairing_the_remote_ends_the_watch() {
+        let ifaces = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(removed(DEV, DEV, &ifaces(&[PROPERTIES, DEVICE])));
+        assert!(!removed(DEV, DEV, &ifaces(&[BATTERY])));
+        assert!(!removed(DEV, "/org/bluez/hci0/dev_11", &ifaces(&[DEVICE])));
+        assert!(!removed(
+            DEV,
+            &format!("{DEV}/service0034"),
+            &ifaces(&[DEVICE])
+        ));
+        let change = |k: &str, b: bool| HashMap::from([(k.to_owned(), v(Value::from(b)))]);
+        assert!(unpaired(&change("Paired", false)));
+        assert!(!unpaired(&change("Paired", true)));
+        assert!(!unpaired(&change("Connected", false)));
+    }
+
+    #[test]
+    fn connected_means_following_a_remote_not_its_link() {
+        // A link that is up, in a driver that is not open: not connected.
+        let (mut r, t) = (SiriRemote::probe(), Instant::now());
+        r.seen(true, t);
+        let mut s = Status::default();
+        r.fill_status(&mut s);
+        assert!(!s.connected);
+    }
+
+    #[test]
+    fn no_access_says_how_to_get_the_rule_in_one_line() {
+        assert_eq!(
+            NO_ACCESS,
+            "cannot enable the Siri Remote: no access to its hidraw node (update or reinstall \
+             agentally — install.sh users: re-run ./install.sh — then reconnect the remote)"
+        );
     }
 
     #[test]
