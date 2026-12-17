@@ -7,6 +7,7 @@
 //! D-Bus activation: a stopped bluetoothd stays stopped.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -38,7 +39,37 @@ const MIN_RSSI: i16 = -65;
 /// remembers another host and refuses to pair) (BlueZ strips the company id)
 /// at RSSI −65 dBm or stronger.
 pub fn pairing_advert(company: u16, data: &[u8], rssi: i16) -> bool {
-    company == APPLE && rssi >= MIN_RSSI && matches!(data, [0x07, 0x0d, 0x02, 0x14, 0x03, ..])
+    company == APPLE && rssi >= MIN_RSSI && pairing_mode(data)
+}
+
+/// Apple data of a Siri Remote in pairing mode (`07 0d 02 14 03 …`).
+fn pairing_mode(data: &[u8]) -> bool {
+    matches!(data, [0x07, 0x0d, 0x02, 0x14, 0x03, ..])
+}
+
+/// The identity address in a pairing-mode advertisement
+/// (`07 0d 02 14 03 02 <6 bytes> …`), as BlueZ writes addresses
+/// ("AA:BB:CC:DD:EE:FF"): the address the remote has once paired, where the
+/// advertisement itself comes from a random one.
+pub fn advert_identity(data: &[u8]) -> Option<String> {
+    if !pairing_mode(data) {
+        return None;
+    }
+    match data.get(5..12)? {
+        [0x02, address @ ..] => Some(
+            address
+                .iter()
+                .map(|b| format!("{b:02X}"))
+                .collect::<Vec<_>>()
+                .join(":"),
+        ),
+        _ => None,
+    }
+}
+
+/// Whether an advertised identity is not the paired remote's.
+fn is_other(identity: &str, paired: &str) -> bool {
+    !identity.eq_ignore_ascii_case(paired)
 }
 
 /// Whether an advertisement is a Siri Remote close by that is not in pairing
@@ -121,6 +152,15 @@ impl Advert {
     fn is_remote(&self) -> bool {
         self.rssi
             .is_some_and(|r| self.data.iter().any(|(c, d)| pairing_advert(*c, d, r)))
+    }
+
+    /// A remote in pairing mode, close by, that is not the one at `paired`.
+    fn is_other_remote(&self, paired: &str) -> bool {
+        self.rssi.is_some_and(|r| {
+            self.data.iter().any(|(c, d)| {
+                pairing_advert(*c, d, r) && advert_identity(d).is_some_and(|i| is_other(&i, paired))
+            })
+        })
     }
 }
 
@@ -509,6 +549,96 @@ pub fn pair(timeout: Duration) -> Result<(), String> {
     }
 }
 
+/// How often [`watch_other`] looks whether it should stop.
+const STOP_POLL: Duration = Duration::from_millis(250);
+
+/// Discovery until a Siri Remote in pairing mode, close by, shows up whose
+/// identity is not `paired` (the address of the remote BlueZ has paired):
+/// its device path. None once `timeout` passes or `stop` is set; discovery
+/// ends with it.
+pub fn watch_other(
+    paired: &str,
+    timeout: Duration,
+    stop: &AtomicBool,
+) -> Result<Option<String>, String> {
+    let bus = system_bus()?;
+    let deadline = Instant::now() + timeout;
+    // Following signals before the first read, so nothing falls in between.
+    let adverts_rx = watch(&bus)?;
+    let objects = managed_objects(&bus)?;
+    let adapter = adapter(&objects)?;
+    let mut discovery = Discovery {
+        bus: &bus,
+        adapter: &adapter,
+        on: false,
+    };
+    discovery.start()?;
+    let mut adverts: HashMap<String, Advert> = HashMap::new();
+    for p in objects.keys() {
+        if let Some(d) = props(&objects, p, DEVICE) {
+            adverts.entry(p.to_string()).or_default().update(d);
+        }
+    }
+    let below = format!("{adapter}/");
+    loop {
+        let found = adverts
+            .iter()
+            .find(|(p, a)| p.starts_with(&below) && a.is_other_remote(paired))
+            .map(|(p, _)| p.clone());
+        if found.is_some() {
+            return Ok(found);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || stop.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        match adverts_rx.recv_timeout(left.min(STOP_POLL)) {
+            Ok((path, props)) => adverts.entry(path).or_default().update(&props),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err("lost the connection to BlueZ".into())
+            }
+        }
+    }
+}
+
+/// Unpairs the paired remote, `old_address` (`RemoveDevice`), then pairs,
+/// trusts and connects the one at `new_path`. The old one stays paired if
+/// the new one has gone from BlueZ meanwhile.
+pub fn replace(old_address: &str, new_path: &str) -> Result<(), String> {
+    let bus = system_bus()?;
+    let objects = managed_objects(&bus)?;
+    if props(&objects, new_path, DEVICE).is_none() {
+        return Err(format!(
+            "the other {} is gone (out of pairing mode?); nothing changed. Put it in pairing \
+             mode again and run this again",
+            SIRI_REMOTE.name
+        ));
+    }
+    let _agent = Registered::new(&bus)?;
+    // One remote per computer: every paired one goes (BlueZ may not have
+    // told its address, `<address>`).
+    for old in objects
+        .keys()
+        .filter(|p| p.as_str() != new_path && is_paired_remote(&objects, p))
+    {
+        let (adapter, _) = old
+            .as_str()
+            .rsplit_once('/')
+            .ok_or_else(|| format!("{old}: no adapter"))?;
+        call::<_, ()>(&bus, adapter, ADAPTER, "RemoveDevice", &(old,))
+            .map_err(|e| format!("could not unpair the remote {old_address}: {e}"))?;
+    }
+    println!("Pairing the new remote…");
+    bond(&bus, new_path).map_err(|e| {
+        format!(
+            "the remote {old_address} is unpaired, but pairing the new one failed ({e}); \
+             put it in pairing mode again and run agentally device setup {}",
+            SIRI_REMOTE.id
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,6 +698,55 @@ mod tests {
         }
         assert!(!pairing_advert(0x004C, &ADVERT[..4], -50));
         assert!(!pairing_advert(0x004C, &[], -50));
+    }
+
+    /// A remote in pairing mode, as captured.
+    const CAPTURED: [u8; 15] = [
+        0x07, 0x0d, 0x02, 0x14, 0x03, 0x02, 0x58, 0x0a, 0xd4, 0xab, 0x52, 0x5b, 0x4a, 0x4c, 0x4b,
+    ];
+
+    #[test]
+    fn advert_identity_reads_bytes_6_to_11() {
+        assert_eq!(
+            advert_identity(&CAPTURED).as_deref(),
+            Some("58:0A:D4:AB:52:5B")
+        );
+        let mut other = CAPTURED;
+        other[2] = 0x00;
+        assert_eq!(advert_identity(&other), None);
+        assert_eq!(advert_identity(&CAPTURED[..11]), None);
+        assert_eq!(advert_identity(&[]), None);
+    }
+
+    #[test]
+    fn other_remote_differs_from_the_paired_one() {
+        assert!(!is_other("58:0A:D4:AB:52:5B", "58:0A:D4:AB:52:5B"));
+        assert!(!is_other("58:0A:D4:AB:52:5B", "58:0a:d4:ab:52:5b"));
+        assert!(is_other("58:0A:D4:AB:52:5B", "AA:BB:CC:DD:EE:FF"));
+    }
+
+    #[test]
+    fn another_remote_needs_pairing_mode_a_strong_signal_and_another_identity() {
+        let props =
+            |k: &str, v: Value| HashMap::from([(k.to_owned(), OwnedValue::try_from(v).unwrap())]);
+        let advert = |data: &[u8], rssi: i16| {
+            let mut a = Advert::default();
+            a.update(&props(
+                "ManufacturerData",
+                Value::from(HashMap::from([(0x004Cu16, Value::new(data.to_vec()))])),
+            ));
+            a.update(&props("RSSI", Value::from(rssi)));
+            a
+        };
+        let paired = "AA:BB:CC:DD:EE:FF";
+        assert!(advert(&CAPTURED, -50).is_other_remote(paired));
+        // The paired remote itself, in pairing mode again.
+        assert!(!advert(&CAPTURED, -50).is_other_remote("58:0a:d4:ab:52:5b"));
+        assert!(!advert(&CAPTURED, -70).is_other_remote(paired));
+        let mut refuses = CAPTURED;
+        refuses[2] = 0x00;
+        assert!(!advert(&refuses, -50).is_other_remote(paired));
+        assert!(!Advert::default().is_other_remote(paired));
     }
 
     #[test]

@@ -154,7 +154,7 @@ fn needs_confirmation(yes: bool, tty: bool) -> Result<bool, String> {
 }
 
 /// `y` or `yes`, in any case.
-fn confirmed(answer: &str) -> bool {
+pub(crate) fn confirmed(answer: &str) -> bool {
     matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 

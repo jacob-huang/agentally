@@ -7,6 +7,8 @@
   through Bluetooth settings), so it can be set up on another computer.
 - `device.remove` in the socket API removes a device from this computer
   (see `agentally device remove`).
+- Setting up the Apple TV Siri Remote on Linux while another remote is
+  paired offers to replace it.
 
 ## 0.3.21
 
