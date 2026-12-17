@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.21
 
 - Siri Remote setup on Linux says when a remote is nearby but not in pairing
   mode (it still remembers another host). The Waybar example names the active
