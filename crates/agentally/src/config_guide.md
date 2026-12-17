@@ -72,8 +72,9 @@ Each device has its own layout; the AU05's are the plain `[bindings.*]`,
 `[devices.au05.*]`; never set one thing both ways). The Apple TV Siri Remote
 (`siri_remote`) has controls `select`, `up`, `down`, `left`, `right`, `back`,
 `tv`, `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`, no
-lights, and only the same gestures (nothing turns). Its driver is not
-available yet, so its layout can be written but does nothing. Which
+lights, and only the same gestures (nothing turns). It is driven on Linux and
+macOS: set it up with `agentally device setup siri_remote`; its layout is
+`[devices.siri_remote.*]`. Which
 device is driven: `agentally device list`, `agentally device use <id|auto>`.
 
     [devices.siri_remote]

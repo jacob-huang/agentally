@@ -125,7 +125,8 @@ Key names: `a`–`z`, `0`–`9`, `F1`–`F24`, `Return` (`Enter`), `Escape` (`Es
 `PageDown`, `Up`, `Down`, `Left`, `Right`, `minus`, `equal`, `bracketleft`,
 `bracketright`, `backslash`, `semicolon`, `apostrophe`, `grave`, `comma`,
 `period`, `slash`, `CapsLock`, `Print`, `Pause`, `Menu`, `VolumeUp`,
-`VolumeDown`, `Mute`, `MicMute`, `PlayPause`, `Next`, `Previous`, `Stop`.
+`VolumeDown`, `Mute`, `MicMute`, `PlayPause`, `Next`, `Previous`, `Stop`. On macOS the volume, mute and media keys are sent as media keys,
+so modifiers bound with them are ignored.
 Modifiers: `ctrl`, `shift`, `alt`, `altgr`, `super` (also `meta`, `win`,
 `cmd`). Names are case-insensitive.
 

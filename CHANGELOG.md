@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Siri Remote setup on Linux says when a remote is nearby but not in pairing
+  mode (it still remembers another host). The Waybar example names the active
+  device.
 - **Apple TV Siri Remote (2nd generation) support** on Linux and macOS: its buttons
   run the actions of `[devices.siri_remote]`, and the battery shows on
   Linux. Pair it with `agentally device setup siri_remote`. On Linux the

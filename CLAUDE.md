@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Agentally (called vibekey before 0.3.0; the old names survive as compat links)
-drives the Ulanzi AU05 keypad on Linux and macOS: a daemon `agentallyd` owns
+drives the Ulanzi Vibekey AU05 keypad on Linux and macOS: a daemon `agentallyd` owns
 the USB receiver, turns key and knob gestures into actions, lights the keys
 from coding agents' states, and serves a local socket to the CLI and the
 desktop indicators. The repository is public (`jacob-huang/agentally`).

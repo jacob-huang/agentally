@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use agentally_api::devices::SIRI_REMOTE;
 use zbus::blocking::{fdo::DBusProxy, Connection, MessageIterator, Proxy};
 use zbus::fdo::ManagedObjects;
 use zbus::message::Type;
@@ -38,6 +39,32 @@ const MIN_RSSI: i16 = -65;
 /// at RSSI −65 dBm or stronger.
 pub fn pairing_advert(company: u16, data: &[u8], rssi: i16) -> bool {
     company == APPLE && rssi >= MIN_RSSI && matches!(data, [0x07, 0x0d, 0x02, 0x14, 0x03, ..])
+}
+
+/// Whether an advertisement is a Siri Remote close by that is not in pairing
+/// mode: the same type as [`pairing_advert`] with another byte 2 (it still
+/// remembers another host).
+fn nearby_unpairable_advert(company: u16, data: &[u8], rssi: i16) -> bool {
+    company == APPLE
+        && rssi >= MIN_RSSI
+        && matches!(data, [0x07, 0x0d, b, 0x14, 0x03, ..] if *b != 0x02)
+}
+
+/// The error when no pairing-mode advertisement came within `secs`.
+fn timeout_message(secs: u64, seen_not_pairable: bool) -> String {
+    let name = SIRI_REMOTE.name;
+    if seen_not_pairable {
+        format!(
+            "an {name} is nearby but not in pairing mode (it may still remember another \
+             computer or Apple TV). Hold Back (‹) + Volume Up for about 5 seconds, close to the \
+             computer, and run this again"
+        )
+    } else {
+        format!(
+            "no {name} in pairing mode came close enough within {secs} s; hold Back (‹) + \
+             Volume Up for about 5 seconds, close to the computer, and run this again"
+        )
+    }
 }
 
 /// `Device1.ManufacturerData` (`a{qv}`, each value `ay`) as (company, bytes).
@@ -81,6 +108,14 @@ impl Advert {
         if let Some(Value::I16(r)) = props.get("RSSI").map(|v| &**v) {
             self.rssi = Some(*r);
         }
+    }
+
+    fn is_nearby_unpairable(&self) -> bool {
+        self.rssi.is_some_and(|r| {
+            self.data
+                .iter()
+                .any(|(c, d)| nearby_unpairable_advert(*c, d, r))
+        })
     }
 
     fn is_remote(&self) -> bool {
@@ -447,27 +482,25 @@ pub fn pair(timeout: Duration) -> Result<(), String> {
                 Ok(()) => return Ok(()),
                 Err(e) if failures.failed() => {
                     return Err(format!(
-                        "the Apple TV Siri Remote refused to pair ({e}): it is probably not in pairing \
+                        "the {} refused to pair ({e}): it is probably not in pairing \
                          mode. Hold Back (‹) + Volume Up for about 5 seconds, close to the computer, \
-                         and run this again"
+                         and run this again",
+                        SIRI_REMOTE.name
                     ))
                 }
                 Err(e) if Instant::now() < deadline => {
                     println!("Pairing failed ({e}); trying again.");
                     discovery.start()?;
                 }
-                Err(e) => return Err(format!("pairing the Apple TV Siri Remote failed: {e}")),
+                Err(e) => return Err(format!("pairing the {} failed: {e}", SIRI_REMOTE.name)),
             }
         }
         let left = deadline.saturating_duration_since(Instant::now());
         match adverts_rx.recv_timeout(left) {
             Ok((path, props)) => adverts.entry(path).or_default().update(&props),
             Err(RecvTimeoutError::Timeout) => {
-                return Err(format!(
-                    "no Apple TV Siri Remote in pairing mode came close enough within {} s; hold Back (‹) + \
-                     Volume Up for about 5 seconds, close to the computer, and run this again",
-                    timeout.as_secs()
-                ))
+                let seen = adverts.values().any(Advert::is_nearby_unpairable);
+                return Err(timeout_message(timeout.as_secs(), seen));
             }
             Err(RecvTimeoutError::Disconnected) => {
                 return Err("lost the connection to BlueZ".into())
@@ -483,6 +516,39 @@ mod tests {
     const ADVERT: [u8; 15] = [
         0x07, 0x0d, 0x02, 0x14, 0x03, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x4a, 0x4c, 0x4b,
     ];
+
+    #[test]
+    fn a_timeout_says_whether_a_remote_was_nearby() {
+        let nothing = timeout_message(60, false);
+        assert!(nothing.starts_with("no Apple TV Siri Remote in pairing mode came close"));
+        assert!(nothing.contains("within 60 s"));
+        let nearby = timeout_message(60, true);
+        assert!(nearby.starts_with(
+            "an Apple TV Siri Remote is nearby but not in pairing mode (it may still remember \
+             another computer or Apple TV). Hold Back (‹) + Volume Up for about 5 seconds, close \
+             to the computer, and run this again"
+        ));
+    }
+
+    #[test]
+    fn a_nearby_remote_that_refuses_is_told_apart() {
+        for other in [0x00, 0x01, 0x03] {
+            let mut a = ADVERT;
+            a[2] = other;
+            assert!(nearby_unpairable_advert(0x004C, &a, -50));
+            assert!(!nearby_unpairable_advert(0x004C, &a, -70));
+        }
+        assert!(!nearby_unpairable_advert(0x004C, &ADVERT, -50));
+        assert!(!nearby_unpairable_advert(
+            0x0075,
+            &[0x07, 0x0d, 0x00, 0x14, 0x03],
+            -50
+        ));
+        let mut airpods = ADVERT;
+        airpods[1] = 0x19;
+        airpods[2] = 0x00;
+        assert!(!nearby_unpairable_advert(0x004C, &airpods, -50));
+    }
 
     #[test]
     fn pairing_advert_needs_the_remote_and_a_strong_signal() {
