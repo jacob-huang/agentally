@@ -26,7 +26,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agentally"
-version = "0.3.21"
+version = "0.3.22"
 dependencies = [
  "agentally-api",
  "agentally-config",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "agentally-api"
-version = "0.3.21"
+version = "0.3.22"
 dependencies = [
  "serde",
  "serde_json",
@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "agentally-config"
-version = "0.3.21"
+version = "0.3.22"
 dependencies = [
  "agentally-api",
  "serde",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "agentally-hid"
-version = "0.3.21"
+version = "0.3.22"
 dependencies = [
  "agentally-proto",
  "hidapi",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "agentally-menubar"
-version = "0.3.21"
+version = "0.3.22"
 dependencies = [
  "ab_glyph",
  "agentally-api",
@@ -82,11 +82,11 @@ dependencies = [
 
 [[package]]
 name = "agentally-proto"
-version = "0.3.21"
+version = "0.3.22"
 
 [[package]]
 name = "agentallyd"
-version = "0.3.21"
+version = "0.3.22"
 dependencies = [
  "agentally-api",
  "agentally-config",

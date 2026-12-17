@@ -18,7 +18,7 @@ an M1 Mac mini with macOS 27). An unofficial project, not affiliated with
 Ulanzi; see [Licence and notices](#licence-and-notices). Called vibekey
 before 0.3.0; updating moves everything to the new name.
 
-![The GNOME top bar with four agents: Claude Code waiting (amber circle 1), Codex working (blue square 2), Claude Code done (green circle 3) and pi working (blue triangle 4); the open menu lists them with their folders and how long ago each changed, the keypad's battery and the legend, then agentally's version, Configure with Claude Code…, Coding agent, the Dictation submenu open (Dictation: types at the cursor, with Type at the cursor checked over Send to the waiting agent in Orca), Show settings… and Quit agentally](docs/screenshots/linux-gnome.png)
+![The GNOME top bar with four agents: Claude Code waiting (amber circle 1), Codex working (blue square 2), Claude Code done (green circle 3) and pi working (blue triangle 4); the open menu names the active Apple TV Siri Remote and its battery, lists the agents with their folders and how long ago each changed, then the legend, agentally's version, Configure with Claude Code…, Coding agent, Dictation: types at the cursor, the Device submenu open (Automatic, Ulanzi Vibekey AU05 not connected, Apple TV Siri Remote checked, then Remove Ulanzi Vibekey AU05… and Remove Apple TV Siri Remote…), Show settings… and Quit agentally](docs/screenshots/linux-gnome.png)
 
 The GNOME top bar with made-up agents. The macOS menu bar and the tray on
 KDE Plasma, Cinnamon, XFCE and other Linux desktops show the same marks and

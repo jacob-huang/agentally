@@ -7,17 +7,17 @@
 #
 #   tools/gnome-screenshot.sh [SUBMENU] [OUT.png]
 #
-# SUBMENU is the submenu shown open: dictation (default), agent, device or
-# none. `device` also makes up a second device (the Siri Remote, active; the
-# keypad set up but not connected), so the header names it and the Device
-# submenu shows. OUT defaults to docs/screenshots/linux-gnome.png.
+# SUBMENU is the submenu shown open: device (default, the README's),
+# dictation, agent or none. `device` also makes up a second device (the Siri
+# Remote, active; the keypad set up but not connected), so the header names
+# it and the Device submenu shows. OUT defaults to docs/screenshots/linux-gnome.png.
 # Needs gnome-shell, gdbus, dbus-run-session and python3 with PIL; optipng
 # makes the file smaller when present.
 set -euo pipefail
 
 if [ -z "${AGENTALLY_SHOT_DIR:-}" ]; then
     repo=$(cd "$(dirname "$0")/.." && pwd)
-    submenu=${1:-dictation}
+    submenu=${1:-device}
     out=$(realpath -m "${2:-$repo/docs/screenshots/linux-gnome.png}")
     case $submenu in dictation|agent|device|none) ;; *) sed -n '9,14p' "$0"; exit 2 ;; esac
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$repo/Cargo.toml" | head -1)
@@ -53,7 +53,7 @@ fi
 # Inside the private D-Bus session.
 S=$AGENTALLY_SHOT_DIR
 export GSETTINGS_BACKEND=memory XDG_DATA_HOME=$S/data XDG_STATE_HOME=$S/state
-gnome-shell --headless --wayland --no-x11 --virtual-monitor 1280x800 \
+gnome-shell --headless --wayland --no-x11 --virtual-monitor 1280x1080 \
     --wayland-display agentally-shot-0 > "$S/shell.log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null || true' EXIT
@@ -83,8 +83,8 @@ STATUS="{\"connected\": true, \"daemon\": \"$AGENTALLY_SHOT_VERSION\", \"agent_s
 if [ "$AGENTALLY_SHOT_SUBMENU" = device ]; then
     STATUS="$STATUS, \"device\": {\"id\": \"siri_remote\", \"name\": \"Apple TV Siri Remote\",
  \"controls\": [], \"lights\": false, \"battery\": true, \"settings\": false, \"automatic\": false},
- \"devices\": [{\"id\": \"au05\", \"name\": \"Ulanzi Vibekey AU05\", \"set_up\": true, \"present\": false, \"active\": false},
- {\"id\": \"siri_remote\", \"name\": \"Apple TV Siri Remote\", \"set_up\": true, \"present\": true, \"active\": true}]"
+ \"devices\": [{\"id\": \"au05\", \"name\": \"Ulanzi Vibekey AU05\", \"supported\": true, \"set_up\": true, \"present\": false, \"active\": false},
+ {\"id\": \"siri_remote\", \"name\": \"Apple TV Siri Remote\", \"supported\": true, \"set_up\": true, \"present\": true, \"active\": true}]"
 fi
 STATUS="$STATUS}"
 AGENTS='[{"id":"claude","name":"Claude Code","picked":true},{"id":"codex","name":"Codex"},{"id":"pi","name":"pi"}]'
