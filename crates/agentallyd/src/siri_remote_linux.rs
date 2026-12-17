@@ -52,10 +52,10 @@ const INPUT: u8 = 1;
 const ENABLE_EVERY: Duration = Duration::from_millis(500);
 const ENABLE_FOR: Duration = Duration::from_secs(5);
 
-const NO_ACCESS: &str = "cannot enable the Siri Remote: no access to its hidraw node \
+const NO_ACCESS: &str = "cannot enable the Apple TV Siri Remote: no access to its hidraw node \
      (update or reinstall agentally — install.sh users: re-run ./install.sh — then \
      reconnect the remote)";
-const LOST: &str = "Siri Remote: lost the Bluetooth service";
+const LOST: &str = "Apple TV Siri Remote: lost the Bluetooth service";
 
 /// Whether a BlueZ `Modalias` is the Siri Remote (A2540).
 pub fn is_remote_modalias(m: &str) -> bool {
@@ -573,7 +573,7 @@ impl SiriRemote {
         let Some(path) = o.buttons.clone() else {
             self.note(
                 Op::Subscribe,
-                "Siri Remote: its button characteristic was not found".into(),
+                "Apple TV Siri Remote: its button characteristic was not found".into(),
             );
             return;
         };
@@ -584,7 +584,7 @@ impl SiriRemote {
             }
             Err(e) => self.note(
                 Op::Subscribe,
-                format!("Siri Remote: cannot subscribe to its buttons ({e})"),
+                format!("Apple TV Siri Remote: cannot subscribe to its buttons ({e})"),
             ),
         }
     }
@@ -613,7 +613,7 @@ impl SiriRemote {
         o.enable = None;
         let line = match e {
             FeatureError::NoAccess(_) => NO_ACCESS.to_owned(),
-            e => format!("cannot enable the Siri Remote: {e}"),
+            e => format!("cannot enable the Apple TV Siri Remote: {e}"),
         };
         self.device_error = Some(line.clone());
         self.note(Op::Enable, line);
@@ -680,19 +680,25 @@ impl Driver for SiriRemote {
             return Ok(true);
         }
         let Some(bus) = self.bus().cloned() else {
-            self.note(Op::Open, "Siri Remote: no system D-Bus".into());
+            self.note(Op::Open, "Apple TV Siri Remote: no system D-Bus".into());
             return Ok(false);
         };
         let remote = match managed_objects(&bus) {
             Ok(objects) => find_remote(&objects),
             Err(e) => {
                 self.drop_broken_bus(&e);
-                self.note(Op::Open, format!("Siri Remote: waiting for BlueZ ({e})"));
+                self.note(
+                    Op::Open,
+                    format!("Apple TV Siri Remote: waiting for BlueZ ({e})"),
+                );
                 return Ok(false);
             }
         };
         let Some(remote) = remote else {
-            self.note(Op::Open, "Siri Remote: waiting for a paired remote".into());
+            self.note(
+                Op::Open,
+                "Apple TV Siri Remote: waiting for a paired remote".into(),
+            );
             return Ok(false);
         };
         let (tx, rx) = mpsc::channel();
@@ -700,7 +706,7 @@ impl Driver for SiriRemote {
         let thread = std::thread::Builder::new()
             .name("siri-remote".into())
             .spawn(move || watch(b, path, tx))
-            .map_err(|e| format!("Siri Remote: cannot start its watcher ({e})"))?;
+            .map_err(|e| format!("Apple TV Siri Remote: cannot start its watcher ({e})"))?;
         self.done(Op::Open);
         log!("Siri Remote: following {}", remote.path);
         // A fresh link: the watcher reports the current state first.
@@ -911,7 +917,7 @@ mod tests {
     fn no_access_says_how_to_get_the_rule_in_one_line() {
         assert_eq!(
             NO_ACCESS,
-            "cannot enable the Siri Remote: no access to its hidraw node (update or reinstall \
+            "cannot enable the Apple TV Siri Remote: no access to its hidraw node (update or reinstall \
              agentally — install.sh users: re-run ./install.sh — then reconnect the remote)"
         );
     }

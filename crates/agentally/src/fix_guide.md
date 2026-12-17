@@ -1,6 +1,6 @@
 # Fixing agentally: a guide for coding agents
 
-The user wants agentally working again. It drives the Ulanzi AU05 keypad
+The user wants agentally working again. It drives the Ulanzi Vibekey AU05 keypad
 (three keys, a knob, four LEDs, a microphone): the LEDs show the state of
 the user's coding agents, the keys and knob act on them, the top key
 dictates. agentallyd is the daemon, `agentally` its command line, and a

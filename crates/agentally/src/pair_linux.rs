@@ -432,7 +432,7 @@ pub fn pair(timeout: Duration) -> Result<(), String> {
                     println!("Pairing failed ({e}); trying again.");
                     discovery.start()?;
                 }
-                Err(e) => return Err(format!("pairing the Siri Remote failed: {e}")),
+                Err(e) => return Err(format!("pairing the Apple TV Siri Remote failed: {e}")),
             }
         }
         let left = deadline.saturating_duration_since(Instant::now());
@@ -440,7 +440,7 @@ pub fn pair(timeout: Duration) -> Result<(), String> {
             Ok((path, props)) => adverts.entry(path).or_default().update(&props),
             Err(RecvTimeoutError::Timeout) => {
                 return Err(format!(
-                    "no Siri Remote in pairing mode came close enough within {} s; hold Back (‹) + \
+                    "no Apple TV Siri Remote in pairing mode came close enough within {} s; hold Back (‹) + \
                      Volume Up for about 5 seconds, close to the computer, and run this again",
                     timeout.as_secs()
                 ))

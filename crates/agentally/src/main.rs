@@ -26,7 +26,7 @@ use agentally_api::{AgentState, Event, Message, Mode, Request, Status, TESTED_FI
 use clap::{Parser, Subcommand};
 
 /// Agentally: your AI coding agents on a keypad.
-/// Talks to agentallyd, the daemon that drives the Ulanzi AU05 keypad: agent
+/// Talks to agentallyd, the daemon that drives the Ulanzi Vibekey AU05 keypad: agent
 /// state on its LEDs, the knob to the agent that needs you, voice dictation.
 /// `agentally <command> --help` shows a command's options.
 #[derive(Parser)]
@@ -279,7 +279,7 @@ enum ConfigAction {
     Defaults,
     /// How to configure agentally, written for coding agents, with this
     /// computer's current setup. Start with: "Run `agentally config guide`
-    /// and help me set up my Ulanzi AU05 keypad."
+    /// and help me set up my Ulanzi Vibekey AU05 keypad."
     Guide,
     /// Open the config file in the desktop's text editor, creating it (with
     /// no settings, only comments) if there is none.
@@ -1278,12 +1278,12 @@ mod tests {
         );
         s.connected = false;
         s.battery = None;
-        s.device_error = Some("cannot enable the Siri Remote: no access".into());
+        s.device_error = Some("cannot enable the Apple TV Siri Remote: no access".into());
         assert_eq!(
             device_lines(&s),
             [
                 "connection        not connected",
-                "device error      cannot enable the Siri Remote: no access"
+                "device error      cannot enable the Apple TV Siri Remote: no access"
             ]
         );
     }

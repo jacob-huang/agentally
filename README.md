@@ -7,7 +7,7 @@ it: on the LEDs of a small keypad and in the top bar (GNOME), the tray
 (KDE Plasma, Cinnamon, XFCE) or the menu bar (macOS). The knob takes
 you to the agent that needs you, a key dictates to it, another submits.
 
-It drives the [Ulanzi AU05](https://www.ulanzi.com/products/au05-vibe-key-ai-voice-input-keypad-i018)
+It drives the [Ulanzi Vibekey AU05](https://www.ulanzi.com/products/au05-vibe-key-ai-voice-input-keypad-i018)
 keypad (sold as the Vibe Key): three keys, a knob and a microphone,
 wireless. Agentally runs it without Ulanzi Studio: a small daemon owns the
 USB receiver, shows the agents' state on the LEDs, turns key presses into
@@ -82,20 +82,20 @@ menu.
 
 ## Devices
 
-- **Ulanzi AU05 keypad**: supported, everything on this page.
-- **Siri Remote (2nd generation)**: supported on Linux and macOS, see
+- **Ulanzi Vibekey AU05 keypad**: supported, everything on this page.
+- **Apple TV Siri Remote (2nd generation)**: supported on Linux and macOS, see
   below. Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
 
 `agentally device list` shows the devices, `agentally device use <id|auto>`
 chooses one (automatic is the default), and the menus' **Device** submenu
 switches between the devices set up and offers to set up the others
-(**Set up Siri Remote…**). Each device has its own bindings under
+(**Set up Apple TV Siri Remote…**). Each device has its own bindings under
 `[devices.<id>]` ([docs/CONFIG.md](docs/CONFIG.md#devices)); with only a
 keypad nothing else changes.
 
-### Siri Remote
+### Apple TV Siri Remote
 
-Run `agentally device setup siri_remote` (or **Set up Siri Remote…** in the
+Run `agentally device setup siri_remote` (or **Set up Apple TV Siri Remote…** in the
 Device menu). Hold Back (‹) and Volume Up for about 5 seconds, close to the
 computer, until it pairs; keep an Apple TV that knows the remote unplugged,
 or it takes the remote back. The remote counts as set up after its first
@@ -114,7 +114,7 @@ while it is the active device, and gives them back when you switch.
 | TV | Shift+Tab |
 | Volume and mute | Volume and mute |
 
-The Siri Remote has no lights. Change any of this under
+The Apple TV Siri Remote has no lights. Change any of this under
 `[devices.siri_remote]` ([docs/CONFIG.md](docs/CONFIG.md#devices)).
 
 ## What the lights mean
@@ -153,7 +153,7 @@ Everything above can be changed: what each key, gesture and knob turn does,
 the light patterns, voice input, bindings per application. Paste this into
 Claude Code, Codex or any other coding agent, and add what you want:
 
-    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.
+    Run `agentally config guide` and help me set up my Ulanzi Vibekey AU05 keypad.
 
 For example "…: make the bottom key press Ctrl+C" or "…: dim the lights
 while agents work". `agentally config guide` tells the agent how

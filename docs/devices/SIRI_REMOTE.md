@@ -1,11 +1,11 @@
-# Siri Remote (2nd generation, A2540)
+# Apple TV Siri Remote (2nd generation, A2540)
 
 Findings from step 1 of the multi-device design
 (`docs/superpowers/specs/2026-12-16-multi-device-design.md`), recorded on
 2026-12-16 with the remote paired to `ser9max` (Ubuntu, kernel 7.0,
 BlueZ 5.85). The capture is in `fixtures/siri_remote/linux-gatt.txt`.
 
-> **Status:** agentally supports the Siri Remote as of the next release
+> **Status:** agentally supports the Apple TV Siri Remote as of the next release
 > (see the changelog). This page keeps the measurements the drivers rest on.
 
 ## How agentally drives it

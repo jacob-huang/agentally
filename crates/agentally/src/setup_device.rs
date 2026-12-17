@@ -16,7 +16,8 @@ use crate::presstest;
 use crate::terminal::{self, Run};
 
 /// How to put the remote in pairing mode.
-const PAIRING: &str = "Put the Siri Remote in pairing mode: hold Back (‹) + Volume Up for about \
+const PAIRING: &str =
+    "Put the Apple TV Siri Remote in pairing mode: hold Back (‹) + Volume Up for about \
      5 seconds, close to the computer; keep an Apple TV it knows unplugged.";
 const PAIR_SECONDS: u64 = 60;
 /// How long the device has to show up once it is chosen.
@@ -357,7 +358,7 @@ fn after_switch(path: &PathBuf, kind: &DeviceKind, was_set_up: bool) -> Result<b
 #[cfg(target_os = "linux")]
 fn pair() -> Result<Option<String>, String> {
     if let Some(address) = crate::pair_linux::paired()? {
-        println!("The Siri Remote is paired but not connected: press any button on it.");
+        println!("The Apple TV Siri Remote is paired but not connected: press any button on it.");
         return Ok(Some(address));
     }
     println!("{PAIRING}");
@@ -394,7 +395,7 @@ fn pair() -> Result<Option<String>, String> {
         ),
         Some(3) => Err("Bluetooth is off: turn it on, then run this again".into()),
         Some(1) => Err(format!(
-            "no Siri Remote in pairing mode came close enough within {PAIR_SECONDS} s; hold \
+            "no Apple TV Siri Remote in pairing mode came close enough within {PAIR_SECONDS} s; hold \
              Back (‹) + Volume Up for about 5 seconds, close to the computer, and run this again"
         )),
         _ => Err(format!("{} failed ({status})", helper.display())),
@@ -403,7 +404,7 @@ fn pair() -> Result<Option<String>, String> {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn pair() -> Result<Option<String>, String> {
-    Err("pairing the Siri Remote works on Linux and macOS only".into())
+    Err("pairing the Apple TV Siri Remote works on Linux and macOS only".into())
 }
 
 #[cfg(test)]
@@ -423,7 +424,6 @@ mod tests {
         DeviceInfo {
             id: id.into(),
             name: "x".into(),
-            short: "x".into(),
             controls: vec![],
             lights: true,
             battery: true,
@@ -455,12 +455,12 @@ mod tests {
     #[test]
     fn no_press_says_not_set_up_only_when_it_was_not() {
         assert_eq!(
-            no_press_message("Siri Remote", false),
-            "no press seen from the Siri Remote; the device is not set up"
+            no_press_message("Apple TV Siri Remote", false),
+            "no press seen from the Apple TV Siri Remote; the device is not set up"
         );
         assert_eq!(
-            no_press_message("Siri Remote", true),
-            "no press seen from the Siri Remote"
+            no_press_message("Apple TV Siri Remote", true),
+            "no press seen from the Apple TV Siri Remote"
         );
     }
 
@@ -472,7 +472,7 @@ mod tests {
         );
         assert_eq!(
             press_prompt(&devices::AU05),
-            "Press any button on the Ulanzi AU05."
+            "Press any button on the Ulanzi Vibekey AU05."
         );
     }
 
@@ -493,13 +493,16 @@ mod tests {
             Ok(false),
             &restore,
             |_| Ok(()),
-            "Siri Remote",
+            "Apple TV Siri Remote",
             false,
             Some("the hint"),
         );
         assert_eq!(
             r,
-            Err("no press seen from the Siri Remote; the device is not set up\nthe hint".into())
+            Err(
+                "no press seen from the Apple TV Siri Remote; the device is not set up\nthe hint"
+                    .into()
+            )
         );
         // Not on other errors.
         let restore = Restore::new(Some("au05".into()));
@@ -507,7 +510,7 @@ mod tests {
             Err("timed out".into()),
             &restore,
             |_| Ok(()),
-            "Siri Remote",
+            "Apple TV Siri Remote",
             false,
             Some("the hint"),
         );
@@ -528,7 +531,7 @@ mod tests {
                 sent.borrow_mut().push(c.to_owned());
                 Ok(())
             },
-            "Siri Remote",
+            "Apple TV Siri Remote",
             was_set_up,
             None,
         );
@@ -546,13 +549,13 @@ mod tests {
         let (r, sent, restore) = finished(Ok(false), false);
         assert_eq!(
             r,
-            Err("no press seen from the Siri Remote; the device is not set up".into())
+            Err("no press seen from the Apple TV Siri Remote; the device is not set up".into())
         );
         assert_eq!(sent, ["au05"]);
         assert_eq!(restore.run(|_| panic!("sent twice")), None);
 
         let (r, sent, _) = finished(Ok(false), true);
-        assert_eq!(r, Err("no press seen from the Siri Remote".into()));
+        assert_eq!(r, Err("no press seen from the Apple TV Siri Remote".into()));
         assert_eq!(sent, ["au05"]);
 
         // A timed-out reply or a lost daemon after the switch: back as well.

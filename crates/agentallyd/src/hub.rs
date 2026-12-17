@@ -401,7 +401,8 @@ mod problem_tests {
     fn a_device_error_is_a_problem() {
         let s = Status {
             device_error: Some(
-                "cannot enable the Siri Remote: no access to its hidraw node (…)\nmore".into(),
+                "cannot enable the Apple TV Siri Remote: no access to its hidraw node (…)\nmore"
+                    .into(),
             ),
             ..Status::default()
         };
@@ -410,7 +411,7 @@ mod problem_tests {
         assert_eq!(p[0].kind, "device");
         assert_eq!(
             p[0].text,
-            "Cannot enable the Siri Remote: no access to its hidraw node (…)"
+            "Cannot enable the Apple TV Siri Remote: no access to its hidraw node (…)"
         );
     }
 }

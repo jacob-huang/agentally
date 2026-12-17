@@ -13,7 +13,7 @@ sock_path, sessions_path, log_path = sys.argv[1:4]
 subscribers = []
 lock = threading.Lock()
 two_devices = os.environ.get("FAKE_DEVICES") == "1"
-NAMES = {"au05": ("Ulanzi AU05", "Keypad"), "siri_remote": ("Siri Remote", "Siri Remote")}
+NAMES = {"au05": "Ulanzi Vibekey AU05", "siri_remote": "Apple TV Siri Remote"}
 active = {"id": "au05", "automatic": True}
 
 
@@ -47,15 +47,15 @@ def status():
         "input_grab_error": None, "update": None,
     }
     if two_devices:
-        name, short = NAMES[active["id"]]
+        name = NAMES[active["id"]]
         st["device"] = {
-            "id": active["id"], "name": name, "short": short, "controls": [],
+            "id": active["id"], "name": name, "controls": [],
             "lights": active["id"] == "au05", "battery": True,
             "settings": active["id"] == "au05", "automatic": active["automatic"],
         }
         st["devices"] = [
             {"id": i, "name": n, "set_up": True, "present": True, "active": i == active["id"]}
-            for i, (n, _) in NAMES.items()
+            for i, n in NAMES.items()
         ]
     return st
 

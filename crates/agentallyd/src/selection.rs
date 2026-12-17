@@ -300,7 +300,7 @@ mod tests {
         let r = rem(Choice::Auto, BOTH, &["au05"]);
         assert_eq!(
             check("siri_remote", &r, &["au05"]),
-            Err("the Siri Remote is not supported yet".into())
+            Err("the Apple TV Siri Remote is not supported yet".into())
         );
     }
 
@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(
             check("siri_remote", &r, BOTH),
             Err(
-                "the Siri Remote is not set up yet; run: agentally device setup siri_remote".into()
+                "the Apple TV Siri Remote is not set up yet; run: agentally device setup siri_remote".into()
             )
         );
     }

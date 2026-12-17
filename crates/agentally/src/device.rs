@@ -307,13 +307,12 @@ mod tests {
     fn device_list_marks_the_active_one_and_how_it_was_chosen() {
         let mut s = Status {
             devices: vec![
-                known("au05", "Ulanzi AU05", true, true, true),
-                known("siri_remote", "Siri Remote", false, false, false),
+                known("au05", "Ulanzi Vibekey AU05", true, true, true),
+                known("siri_remote", "Apple TV Siri Remote", false, false, false),
             ],
             device: Some(DeviceInfo {
                 id: "au05".into(),
-                name: "Ulanzi AU05".into(),
-                short: "Keypad".into(),
+                name: "Ulanzi Vibekey AU05".into(),
                 controls: vec![],
                 lights: true,
                 battery: true,
@@ -325,8 +324,8 @@ mod tests {
         assert_eq!(
             device_list_lines(&s),
             [
-                "Ulanzi AU05: set up, connected  ← active (automatic)",
-                "Siri Remote: not set up, not connected"
+                "Ulanzi Vibekey AU05: set up, connected  ← active (automatic)",
+                "Apple TV Siri Remote: not set up, not connected"
             ]
         );
         s.device.as_mut().unwrap().automatic = false;
@@ -341,13 +340,13 @@ mod tests {
         };
         assert_eq!(
             device_list_lines(&s),
-            ["Ulanzi AU05: set up, connected  ← active (automatic)"]
+            ["Ulanzi Vibekey AU05: set up, connected  ← active (automatic)"]
         );
     }
 
     #[test]
     fn device_use_prints_the_name() {
-        assert_eq!(device_name("au05"), "Ulanzi AU05");
+        assert_eq!(device_name("au05"), "Ulanzi Vibekey AU05");
         assert_eq!(device_name("nope"), "nope");
     }
 

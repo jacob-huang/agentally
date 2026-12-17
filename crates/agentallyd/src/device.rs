@@ -1191,7 +1191,6 @@ fn device_info(k: &DeviceKind, automatic: bool) -> DeviceInfo {
     DeviceInfo {
         id: k.id.into(),
         name: k.name.into(),
-        short: k.short.into(),
         controls: k.controls.iter().map(|c| c.name.into()).collect(),
         lights: k.lights,
         battery: k.battery,
@@ -1518,7 +1517,7 @@ mod tests {
         assert_eq!(ask("nope"), Err(devices::unknown_device("nope")));
         assert_eq!(
             ask("siri_remote"),
-            Err("the Siri Remote is not supported yet".into())
+            Err("the Apple TV Siri Remote is not supported yet".into())
         );
         assert_eq!(d.pending_setup, None);
         assert_eq!(current.unwrap().kind().id, "au05");

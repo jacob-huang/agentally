@@ -130,8 +130,8 @@ The stable fields of `status`:
 | `profile` | the bindings profile in effect for it (`null`: the base bindings) |
 | `update` | a newer agentally release, if the last check found one |
 | `problems` | what is wrong now, `[{"kind":"hooks","text":"Codex hooks are not reporting (Orca saw it work in web-shop)"}]`; absent when nothing is. `kind` is `config`, `key_actions`, `input_grab`, `device` (the active device's `device_error`) or `hooks` (more may come); `text` is one line for people. `hooks`: Orca saw the agent start working and its hooks did not report within 90 s; cleared by its next hook |
-| `device` | the active device, `{"id":"au05","name":"Ulanzi AU05","short":"Keypad","controls":["key1","key2","key3","knob"],"lights":true,"battery":true,"settings":true,"automatic":false}`, or `null`; absent from older daemons |
-| `devices` | every device the daemon knows, `[{"id":"au05","name":"Ulanzi AU05","set_up":true,"present":true,"active":true,"supported":true}]` (`supported`: this daemon has a driver for it); absent from older daemons |
+| `device` | the active device, `{"id":"au05","name":"Ulanzi Vibekey AU05","controls":["key1","key2","key3","knob"],"lights":true,"battery":true,"settings":true,"automatic":false}`, or `null`; absent from older daemons |
+| `devices` | every device the daemon knows, `[{"id":"au05","name":"Ulanzi Vibekey AU05","set_up":true,"present":true,"active":true,"supported":true}]` (`supported`: this daemon has a driver for it); absent from older daemons |
 
 Device ids are `au05` and `siri_remote`. Treat a missing `device` as the
 AU05.

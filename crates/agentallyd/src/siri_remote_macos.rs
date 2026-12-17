@@ -159,7 +159,7 @@ impl SiriRemote {
             }
             Err(e) => self.note(
                 Op::Map,
-                format!("Siri Remote: cannot keep its buttons from macOS ({e})"),
+                format!("Apple TV Siri Remote: cannot keep its buttons from macOS ({e})"),
             ),
         }
     }
@@ -215,7 +215,7 @@ impl Driver for SiriRemote {
         }
         if let Some(e) = access() {
             self.device_error = Some(e.clone());
-            self.note(Op::Open, format!("Siri Remote: {e}"));
+            self.note(Op::Open, format!("Apple TV Siri Remote: {e}"));
             return Ok(false);
         }
         self.device_error = None;
@@ -227,7 +227,7 @@ impl Driver for SiriRemote {
             Err(e) => {
                 self.note(
                     Op::Open,
-                    format!("Siri Remote: cannot open its buttons ({e})"),
+                    format!("Apple TV Siri Remote: cannot open its buttons ({e})"),
                 );
                 return Ok(false);
             }

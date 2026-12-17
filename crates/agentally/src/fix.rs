@@ -43,12 +43,12 @@ pub fn message(problems: &[String], said: Option<&str>) -> String {
     let mut m = String::new();
     if let Some(s) = said.map(str::trim).filter(|s| !s.is_empty()) {
         m.push_str(&format!(
-            "Something is wrong with agentally (my Ulanzi AU05 keypad): {s}\n\n"
+            "Something is wrong with agentally (my Ulanzi Vibekey AU05 keypad): {s}\n\n"
         ));
     }
     if !problems.is_empty() {
         if m.is_empty() {
-            m.push_str("Something is wrong with agentally (my Ulanzi AU05 keypad).\n\n");
+            m.push_str("Something is wrong with agentally (my Ulanzi Vibekey AU05 keypad).\n\n");
         }
         m.push_str("agentally reports:\n");
         for p in problems {
@@ -200,14 +200,14 @@ mod tests {
             Some("the lights do not follow Codex"),
         );
         assert!(m.starts_with(
-            "Something is wrong with agentally (my Ulanzi AU05 keypad): the lights do not \
+            "Something is wrong with agentally (my Ulanzi Vibekey AU05 keypad): the lights do not \
              follow Codex\n\nagentally reports:\n- Codex hooks are not reporting"
         ));
         assert!(m.ends_with(STEPS));
         assert!(m.contains("wait for my OK"));
         let reported = message(&["Key actions are off".into()], None);
         assert!(reported.starts_with(
-            "Something is wrong with agentally (my Ulanzi AU05 keypad).\n\nagentally reports:\n\
+            "Something is wrong with agentally (my Ulanzi Vibekey AU05 keypad).\n\nagentally reports:\n\
              - Key actions are off\n\nRun `agentally fix --guide`"
         ));
         let plain = message(&[], None);

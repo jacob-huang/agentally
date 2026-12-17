@@ -693,8 +693,6 @@ pub struct DeviceInfo {
     /// Catalog id: `au05`, `siri_remote`.
     pub id: String,
     pub name: String,
-    /// Short name for menus.
-    pub short: String,
     /// Names of its controls.
     pub controls: Vec<String>,
     pub lights: bool,

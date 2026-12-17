@@ -98,7 +98,7 @@ Priority: optional
 Homepage: https://github.com/jacob-huang/agentally
 Description: your AI coding agents on a keypad
  Agentally shows the state of AI coding agents (Claude Code, Codex, pi,
- Orca) on the LEDs of a Ulanzi AU05 keypad, in the GNOME top bar and in
+ Orca) on the LEDs of a Ulanzi Vibekey AU05 keypad, in the GNOME top bar and in
  the tray of other desktops (KDE Plasma, Cinnamon, XFCE), lets
  the knob pick the agent that needs you, and dictates to it through a
  local whisper.cpp server. A user daemon owns the USB receiver; taps,

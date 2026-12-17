@@ -7,7 +7,7 @@ defaults apply.
 
 The easiest way is to ask your coding agent:
 
-    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.
+    Run `agentally config guide` and help me set up my Ulanzi Vibekey AU05 keypad.
 
 | Command | What it does |
 | --- | --- |
@@ -359,8 +359,8 @@ reads only this table.
 
 ## Devices
 
-agentally drives one device at a time: the Ulanzi AU05 keypad (`au05`),
-and the Siri Remote (`siri_remote`; set it up with
+agentally drives one device at a time: the Ulanzi Vibekey AU05 keypad (`au05`),
+and the Apple TV Siri Remote (`siri_remote`; set it up with
 `agentally device setup siri_remote`). `agentally device list`
 shows them and `agentally device use <id|auto>` chooses; automatic (the
 default) uses the device that is attached, the one used last if several.
@@ -382,7 +382,7 @@ above:
     key2 = "breathe"
 
 - The controls are the device's own (`agentally config defaults` lists the
-  Siri Remote's: `select`, `up`, `down`, `left`, `right`, `back`, `tv`,
+  Apple TV Siri Remote's: `select`, `up`, `down`, `left`, `right`, `back`, `tv`,
   `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`), and
   only knobs turn.
 - The tables this page describes without `devices.` (`[bindings.*]`,

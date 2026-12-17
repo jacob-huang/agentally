@@ -498,24 +498,24 @@ export const Indicator = GObject.registerClass({
     }
 
     /// As the menu bar's view.rs. An older agentallyd names no device: it
-    /// drives the AU05 ("Keypad").
+    /// drives the AU05 ("Ulanzi Vibekey AU05").
     _headerText() {
         const st = this._status;
         if (!this._running)
             return 'agentallyd is not running';
-        const short = st.device?.short ?? 'Keypad';
+        const name = st.device?.name ?? 'Ulanzi Vibekey AU05';
         const au05 = !st.device || st.device.id === 'au05';
         if (!st.connected) {
             if (st.conflict)
-                return `${short}: ${st.conflict}`;
-            return au05 ? `${short}: receiver not connected` : `${short}: not connected`;
+                return `${name}: ${st.conflict}`;
+            return au05 ? `${name}: receiver not connected` : `${name}: not connected`;
         }
         if (st.key_unit_online === false)
-            return `${short}: off or asleep`;
+            return `${name}: off or asleep`;
         const b = st.battery;
         if (b?.percent === null || b?.percent === undefined)
-            return `${short}: connected`;
-        return `${short}: battery ${b.percent}%${b.charging ? ', charging' : ''}`;
+            return `${name}: connected`;
+        return `${name}: battery ${b.percent}%${b.charging ? ', charging' : ''}`;
     }
 
     /// The top bar: a mark per session (shape, state colour, ID inside), or

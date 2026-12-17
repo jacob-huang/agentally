@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use agentally_api::{Message, Request, Status};
+use agentally_api::{devices, Message, Request, Status};
 use agentally_config::Config;
 use serde_json::{json, Value};
 
@@ -136,10 +136,16 @@ pub(crate) fn this_computer(socket: &PathBuf, path: &Path) -> String {
                     _ => "built-in defaults".into(),
                 }
             ));
+            let name = s
+                .device
+                .as_ref()
+                .map_or(devices::AU05.name, |d| d.name.as_str());
+            let au05 = s.device.as_ref().is_none_or(|d| d.id == devices::AU05.id);
             line(if !s.connected {
                 match &s.conflict {
-                    Some(c) => format!("Keypad: {c}"),
-                    None => "Keypad: receiver not connected".into(),
+                    Some(c) => format!("{name}: {c}"),
+                    None if au05 => format!("{name}: receiver not connected"),
+                    None => format!("{name}: not connected"),
                 }
             } else {
                 let battery = s
@@ -148,10 +154,11 @@ pub(crate) fn this_computer(socket: &PathBuf, path: &Path) -> String {
                     .and_then(|b| b.percent)
                     .map_or(String::new(), |p| format!(", battery {p}%"));
                 match s.key_unit_online {
-                    Some(false) => {
-                        format!("Keypad: receiver connected, keypad off or asleep{battery}")
+                    Some(false) if au05 => {
+                        format!("{name}: receiver connected, keypad off or asleep{battery}")
                     }
-                    _ => format!("Keypad: connected{battery}"),
+                    Some(false) => format!("{name}: off or asleep{battery}"),
+                    _ => format!("{name}: connected{battery}"),
                 }
             });
             line(format!(

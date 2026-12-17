@@ -273,6 +273,6 @@ else
     echo "To change what the keys, knob and lights do, paste this into your coding agent"
     echo "and add what you want:"
     echo
-    echo '    Run `agentally config guide` and help me set up my Ulanzi AU05 keypad.'
+    echo '    Run `agentally config guide` and help me set up my Ulanzi Vibekey AU05 keypad.'
 fi
 exit "$checks"
