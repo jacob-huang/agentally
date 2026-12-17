@@ -932,6 +932,9 @@ fn print_status(s: &Status) {
         .is_some_and(|d| d.id != agentally_api::devices::AU05.id)
     {
         // The receiver lines below describe the AU05.
+        for line in device_lines(s) {
+            println!("{line}");
+        }
     } else if s.connected {
         print_device(s);
     } else {
@@ -970,6 +973,26 @@ fn print_status(s: &Status) {
     println!("subscribers       {}", s.subscribers);
 }
 
+/// The status lines of an active device other than the AU05: connection,
+/// battery, and why it gives no input.
+fn device_lines(s: &Status) -> Vec<String> {
+    let mut v = vec![format!(
+        "connection        {}",
+        if s.connected {
+            "connected"
+        } else {
+            "not connected"
+        }
+    )];
+    if let Some(b) = &s.battery {
+        v.push(format!("battery           {}", battery_text(b)));
+    }
+    if let Some(e) = &s.device_error {
+        v.push(format!("device error      {e}"));
+    }
+    v
+}
+
 fn print_device(s: &Status) {
     let or = |v: &Option<String>| v.clone().unwrap_or_else(|| "?".into());
     println!(
@@ -990,10 +1013,7 @@ fn print_device(s: &Status) {
     );
     println!("mode              {}", mode_name(s.mode));
     if let Some(b) = s.battery {
-        println!(
-            "battery           {}",
-            describe(&Event::Battery { battery: b }).trim_start_matches("battery ")
-        );
+        println!("battery           {}", battery_text(&b));
     }
     println!("heartbeats sent   {}", s.heartbeats_sent);
     if let Some(ms) = s.last_echo_ms_ago {
@@ -1238,6 +1258,33 @@ mod tests {
                 charging: None
             }),
             "?%"
+        );
+    }
+
+    #[test]
+    fn status_of_another_device_shows_connection_battery_and_error() {
+        let mut s = Status {
+            connected: true,
+            battery: Some(Battery {
+                millivolts: 0,
+                percent: Some(80),
+                charging: None,
+            }),
+            ..Status::default()
+        };
+        assert_eq!(
+            device_lines(&s),
+            ["connection        connected", "battery           80%"]
+        );
+        s.connected = false;
+        s.battery = None;
+        s.device_error = Some("cannot enable the Siri Remote: no access".into());
+        assert_eq!(
+            device_lines(&s),
+            [
+                "connection        not connected",
+                "device error      cannot enable the Siri Remote: no access"
+            ]
         );
     }
 

@@ -268,11 +268,21 @@ fn is_paired_remote(objects: &ManagedObjects, path: &str) -> bool {
         && matches!(p.get("Modalias").map(|v| &**v), Some(Value::Str(m)) if m.starts_with(MODALIAS))
 }
 
-/// Whether BlueZ has a Siri Remote paired already.
-pub fn paired() -> Result<bool, String> {
+/// The address of the Siri Remote BlueZ has paired already, if any.
+pub fn paired() -> Result<Option<String>, String> {
     let bus = system_bus()?;
-    let objects = managed_objects(&bus)?;
-    Ok(objects.keys().any(|p| is_paired_remote(&objects, p)))
+    Ok(paired_address(&managed_objects(&bus)?))
+}
+
+/// The paired remote's address among BlueZ's objects (`<address>` if BlueZ
+/// lists none).
+fn paired_address(objects: &ManagedObjects) -> Option<String> {
+    let path = objects.keys().find(|p| is_paired_remote(objects, p))?;
+    let address = props(objects, path, DEVICE).and_then(|d| match d.get("Address").map(|v| &**v) {
+        Some(Value::Str(a)) => Some(a.to_string()),
+        _ => None,
+    });
+    Some(address.unwrap_or_else(|| "<address>".into()))
 }
 
 /// The adapter to pair with: a powered one first.
@@ -462,6 +472,57 @@ mod tests {
         assert!(!pairing_advert(0x004C, &airpods, -50));
         assert!(!pairing_advert(0x004C, &ADVERT[..4], -50));
         assert!(!pairing_advert(0x004C, &[], -50));
+    }
+
+    #[test]
+    fn paired_address_is_the_paired_remotes() {
+        let device = |modalias: &str, paired: bool, address: Option<&str>| {
+            let mut p = HashMap::from([
+                (
+                    "Modalias".to_owned(),
+                    OwnedValue::try_from(Value::from(modalias.to_owned())).unwrap(),
+                ),
+                (
+                    "Paired".to_owned(),
+                    OwnedValue::try_from(Value::from(paired)).unwrap(),
+                ),
+            ]);
+            if let Some(a) = address {
+                p.insert(
+                    "Address".to_owned(),
+                    OwnedValue::try_from(Value::from(a.to_owned())).unwrap(),
+                );
+            }
+            HashMap::from([(
+                zbus::names::OwnedInterfaceName::try_from(DEVICE).unwrap(),
+                p,
+            )])
+        };
+        let path = |p: &str| zbus::zvariant::OwnedObjectPath::try_from(p).unwrap();
+        let mut o = ManagedObjects::new();
+        o.insert(
+            path("/org/bluez/hci0/dev_01"),
+            device(
+                "bluetooth:v004Cp0314d0001",
+                false,
+                Some("11:11:11:11:11:11"),
+            ),
+        );
+        o.insert(
+            path("/org/bluez/hci0/dev_02"),
+            device("bluetooth:v004Cp0315d0001", true, Some("22:22:22:22:22:22")),
+        );
+        assert_eq!(paired_address(&o), None);
+        o.insert(
+            path("/org/bluez/hci0/dev_03"),
+            device("bluetooth:v004Cp0314d0001", true, Some("AA:BB:CC:DD:EE:FF")),
+        );
+        assert_eq!(paired_address(&o).as_deref(), Some("AA:BB:CC:DD:EE:FF"));
+        o.insert(
+            path("/org/bluez/hci0/dev_03"),
+            device("bluetooth:v004Cp0314d0001", true, None),
+        );
+        assert_eq!(paired_address(&o).as_deref(), Some("<address>"));
     }
 
     #[test]

@@ -39,6 +39,9 @@ pub fn run(path: &PathBuf, id: &str, pause: bool) -> Result<(), String> {
         if let Err(e) = &outcome {
             eprintln!("agentally: {e}");
         }
+        if kind.id != devices::AU05.id {
+            drain_input();
+        }
         print!("\nPress Enter to close.");
         let _ = std::io::Write::flush(&mut std::io::stdout());
         let _ = std::io::stdin().read_line(&mut String::new());
@@ -50,6 +53,15 @@ pub fn run(path: &PathBuf, id: &str, pause: bool) -> Result<(), String> {
         0 => Ok(()),
         code => std::process::exit(code),
     }
+}
+
+/// Lets the setup press's own action land (a Select tap types Return into
+/// this terminal), then throws away what was typed, so it does not answer
+/// "Press Enter to close." at once.
+fn drain_input() {
+    std::thread::sleep(Duration::from_secs(1));
+    // SAFETY: flushes the input queue of descriptor 0; no memory involved.
+    unsafe { libc::tcflush(0, libc::TCIFLUSH) };
 }
 
 /// `device setup <id> --window`: setup in its own terminal window.
@@ -80,14 +92,37 @@ fn setup_args(id: &str) -> Vec<String> {
 }
 
 /// The choice to go back to when setup fails: what was active before,
-/// unless that was this device chosen already (setup changed nothing).
+/// unless that was this device chosen already (setup changed nothing);
+/// automatic when nothing was active.
 fn restore_to(status: &Status, id: &str) -> Option<String> {
-    let d = status.device.as_ref()?;
+    let Some(d) = status.device.as_ref() else {
+        return Some("auto".into());
+    };
     match (d.automatic, d.id == id) {
         (true, _) => Some("auto".into()),
         (false, true) => None,
         (false, false) => Some(d.id.clone()),
     }
+}
+
+/// What to press to finish setup. On the Siri Remote the Siri button: a
+/// tap does nothing by default, where Select types Return (into this very
+/// terminal) and Play/Pause switches to Orca.
+fn press_prompt(kind: &DeviceKind) -> String {
+    if kind.id == devices::SIRI_REMOTE.id {
+        "Tap the Siri button on the remote (a tap does nothing by default).".into()
+    } else {
+        format!("Press any button on the {}.", kind.name)
+    }
+}
+
+/// What to add when no press came from a remote that BlueZ had paired
+/// before this run: it may have bonded with something else since.
+fn stale_bond_hint(address: &str, id: &str) -> String {
+    format!(
+        "If it was paired with another computer or Apple TV since, remove it here with \
+         `bluetoothctl remove {address}` and run agentally device setup {id} again."
+    )
 }
 
 /// What failed setup says when no press came.
@@ -135,13 +170,17 @@ fn finish(
     send: impl FnOnce(&str) -> Result<(), String>,
     name: &str,
     was_set_up: bool,
+    hint: Option<&str>,
 ) -> Result<(), String> {
     let error = match outcome {
         Ok(true) => {
             restore.disarm();
             return Ok(());
         }
-        Ok(false) => no_press_message(name, was_set_up),
+        Ok(false) => match hint {
+            Some(h) => format!("{}\n{h}", no_press_message(name, was_set_up)),
+            None => no_press_message(name, was_set_up),
+        },
         Err(e) => e,
     };
     if let Some(Err(e)) = restore.run(send) {
@@ -231,9 +270,14 @@ fn set_up_device(path: &PathBuf, kind: &DeviceKind) -> Result<(), String> {
             kind.name
         ));
     }
-    if !present(&before, kind.id) && kind.id == devices::SIRI_REMOTE.id {
-        pair()?;
-    }
+    // Paired before this run (Linux): its address, for the hint should no
+    // press come.
+    let paired_before = if !present(&before, kind.id) && kind.id == devices::SIRI_REMOTE.id {
+        pair()?
+    } else {
+        None
+    };
+    let hint = paired_before.map(|a| stale_bond_hint(&a, kind.id));
 
     // Active once agentallyd answers; set up on its first press.
     let was_set_up = set_up(&before, kind.id);
@@ -272,6 +316,7 @@ fn set_up_device(path: &PathBuf, kind: &DeviceKind) -> Result<(), String> {
         |c| use_choice(path, c),
         kind.name,
         was_set_up,
+        hint.as_deref(),
     )
 }
 
@@ -290,7 +335,7 @@ fn after_switch(path: &PathBuf, kind: &DeviceKind, was_set_up: bool) -> Result<b
         println!("The {} is not connected yet; a press wakes it.", kind.name);
     }
 
-    println!("Press any button on the {}.", kind.name);
+    println!("{}", press_prompt(kind));
     let pressed = presstest::wait_for(path, kind.id, PRESS_SECONDS)? == 0;
     let after = status(path).ok();
     // A press before the wait began (one that woke it) set it up as well.
@@ -308,19 +353,21 @@ fn after_switch(path: &PathBuf, kind: &DeviceKind, was_set_up: bool) -> Result<b
     Ok(false)
 }
 
+/// Pairs the remote unless BlueZ has it paired already; then its address.
 #[cfg(target_os = "linux")]
-fn pair() -> Result<(), String> {
-    if crate::pair_linux::paired()? {
+fn pair() -> Result<Option<String>, String> {
+    if let Some(address) = crate::pair_linux::paired()? {
         println!("The Siri Remote is paired but not connected: press any button on it.");
-    } else {
-        println!("{PAIRING}");
+        return Ok(Some(address));
     }
-    crate::pair_linux::pair(Duration::from_secs(PAIR_SECONDS))
+    println!("{PAIRING}");
+    crate::pair_linux::pair(Duration::from_secs(PAIR_SECONDS))?;
+    Ok(None)
 }
 
 /// The CoreBluetooth helper in the app, next to this program.
 #[cfg(target_os = "macos")]
-fn pair() -> Result<(), String> {
+fn pair() -> Result<Option<String>, String> {
     use std::process::{Command, Stdio};
     println!("{PAIRING}");
     let helper = std::env::current_exe()
@@ -339,7 +386,7 @@ fn pair() -> Result<(), String> {
         .status()
         .map_err(|e| format!("{}: {e}", helper.display()))?;
     match status.code() {
-        Some(0) => Ok(()),
+        Some(0) => Ok(None),
         Some(2) => Err(
             "allow Bluetooth for Terminal (or Agentally) in System Settings > Privacy & \
              Security > Bluetooth, then run this again"
@@ -355,7 +402,7 @@ fn pair() -> Result<(), String> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn pair() -> Result<(), String> {
+fn pair() -> Result<Option<String>, String> {
     Err("pairing the Siri Remote works on Linux and macOS only".into())
 }
 
@@ -394,8 +441,9 @@ mod tests {
         assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("auto"));
         s.device = Some(info("au05", false));
         assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("au05"));
+        // Nothing active before: back to automatic.
         s.device = None;
-        assert_eq!(restore_to(&s, "siri_remote"), None);
+        assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("auto"));
         // Set up and chosen already: setup switched nothing.
         s.device = Some(info("siri_remote", false));
         assert_eq!(restore_to(&s, "siri_remote"), None);
@@ -416,6 +464,56 @@ mod tests {
         );
     }
 
+    #[test]
+    fn setup_asks_for_the_siri_button() {
+        assert_eq!(
+            press_prompt(&devices::SIRI_REMOTE),
+            "Tap the Siri button on the remote (a tap does nothing by default)."
+        );
+        assert_eq!(
+            press_prompt(&devices::AU05),
+            "Press any button on the Ulanzi AU05."
+        );
+    }
+
+    #[test]
+    fn a_stale_bond_hint_names_the_address() {
+        assert_eq!(
+            stale_bond_hint("AA:BB:CC:DD:EE:FF", "siri_remote"),
+            "If it was paired with another computer or Apple TV since, remove it here with \
+             `bluetoothctl remove AA:BB:CC:DD:EE:FF` and run agentally device setup siri_remote \
+             again."
+        );
+    }
+
+    #[test]
+    fn no_press_from_a_remote_paired_before_adds_the_hint() {
+        let restore = Restore::new(Some("au05".into()));
+        let r = finish(
+            Ok(false),
+            &restore,
+            |_| Ok(()),
+            "Siri Remote",
+            false,
+            Some("the hint"),
+        );
+        assert_eq!(
+            r,
+            Err("no press seen from the Siri Remote; the device is not set up\nthe hint".into())
+        );
+        // Not on other errors.
+        let restore = Restore::new(Some("au05".into()));
+        let r = finish(
+            Err("timed out".into()),
+            &restore,
+            |_| Ok(()),
+            "Siri Remote",
+            false,
+            Some("the hint"),
+        );
+        assert_eq!(r, Err("timed out".into()));
+    }
+
     /// `finish` with a sender that records what it was asked.
     fn finished(
         outcome: Result<bool, String>,
@@ -432,6 +530,7 @@ mod tests {
             },
             "Siri Remote",
             was_set_up,
+            None,
         );
         (r, sent.into_inner(), restore)
     }
