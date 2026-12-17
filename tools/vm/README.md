@@ -34,7 +34,9 @@ scp -P 2222 target/debian/agentally_*.deb tools/vm/fakedaemon.py tools/vm/sessio
 tools/vm/vm.sh ssh kde 'sudo apt-get install -y /tmp/agentally_*.deb && agentally setup --no-voice --no-hooks'
 ```
 
-Then, in the machine, show eight agents from the stand-in (the tray started
+Then, in the machine, show eight agents from the stand-in (`FAKE_DEVICES=1`
+in its environment also sets up a second device, for the Device submenu;
+the tray started
 at login talks to the real daemon; stop it first, in a separate command so
 `pkill` does not match its own command line):
 

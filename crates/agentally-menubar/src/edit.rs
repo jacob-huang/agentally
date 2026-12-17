@@ -1,7 +1,8 @@
 //! Menu items that run the `agentally` command: "Configure with …"
 //! (`agentally config agent`), "Fix with …" (`--fix`), "Show settings…"
-//! (`agentally config summary --window`), the coding agent choice, and
-//! "Quit agentally" (`agentally stop`).
+//! (`agentally config summary --window`), the coding agent choice, the
+//! device choice (`agentally device use`), and "Quit agentally"
+//! (`agentally stop`).
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -88,6 +89,13 @@ pub fn choose(id: &str) {
 /// goes back to the config). agentallyd announces it, and the menus follow.
 pub fn deliver(mode: &str) {
     run(&["voice", "deliver", mode]);
+}
+
+/// Make `id` the active device (`agentally device use ID`; "auto" for
+/// automatic). agentallyd announces it, and the menus follow; a refusal
+/// goes to stderr, as with dictation.
+pub fn use_device(id: &str) {
+    run(&["device", "use", id]);
 }
 
 /// Quit agentally until the next login: stop agentallyd and the

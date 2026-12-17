@@ -1,5 +1,38 @@
 # Changes
 
+## Unreleased
+
+- `voice.source = "auto"` follows the active device: the AU05's own
+  microphone while it is active, the system's default input otherwise.
+- `agentally device list` and `agentally device use <id|auto>` show and
+  choose the device agentally drives; `agentally status` names it
+  (`device: Ulanzi AU05 (automatic)`), `agentally check` runs the keypad's
+  checks only when the AU05 is active, and the setup press test names the
+  control by its label on any device.
+- `agentally config summary --device auto` means the active device, and
+  `--window` honours `--device`.
+- The menus' first line names the active device (**Siri Remote: battery
+  80%**; the AU05 is still **Keypad**), and once a second device is set
+  up a **Device** submenu switches between them: **Automatic**, then each
+  device set up, marked when active and "(not connected)" when absent.
+- `[devices.<id>]` gives each device its own layout: `bindings.<control>`,
+  `voice_cancel`, `lights.<state>` (devices with lights) and
+  `[profiles.<name>.devices.<id>.bindings.<control>]`, with a default Siri
+  Remote layout. The old AU05 tables (`[bindings.*]`, `[lights.*]`,
+  `[device]`, `voice.cancel`, `[profiles.<name>.bindings.*]`) keep
+  meaning the AU05; setting one both ways is an error. Nothing changes for
+  a keypad alone. The Siri Remote has no driver yet: choosing it answers
+  "the Siri Remote is not supported yet".
+- `device.use` and the `active_device` and `control*` events in the socket
+  API ([docs/API.md](docs/API.md)); the daemon remembers the choice in
+  `$XDG_STATE_HOME/agentally/devices.json`. Choosing the device already
+  active changes nothing and no longer discards dictation.
+- A tray or menu bar still running from before the upgrade keeps working
+  but re-reads the status on each key press until it is restarted (at the
+  next login, or `agentally stop` then `agentally start`).
+- GNOME no longer shows "battery null%" when the keypad reports no
+  percent; it says "Keypad: connected", as the tray and macOS menu do.
+
 ## 0.3.20
 
 - The menus say where dictation goes (**Dictation: types at the cursor**,

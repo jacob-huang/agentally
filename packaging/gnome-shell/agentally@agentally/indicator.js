@@ -3,9 +3,9 @@
 // in fixed order by number. The shape says which agent it is: a circle for
 // Claude Code, a square for Codex, a triangle for pi, a diamond for others.
 // With no sessions, one grey circle; a ring when the receiver or the daemon
-// is missing. The menu shows the keypad, its battery and every session; a
-// session in an Orca terminal can be clicked to bring that terminal to the
-// front, as the knob tap does.
+// is missing. The menu shows the device (the keypad), its battery and every
+// session; a session in an Orca terminal can be clicked to bring that
+// terminal to the front, as the knob tap does.
 //
 // Updates come from agentallyd's event stream (agent, device and battery
 // events), with a full refresh when the menu opens and every 30 s.
@@ -287,6 +287,10 @@ export const Indicator = GObject.registerClass({
         this._dictation = new PopupMenu.PopupSubMenuMenuItem('Dictation');
         this._dictationKey = null;
         this.menu.addMenuItem(this._dictation);
+        // Which device is active: only when another one is set up.
+        this._deviceMenu = new PopupMenu.PopupSubMenuMenuItem('Device');
+        this._deviceKey = null;
+        this.menu.addMenuItem(this._deviceMenu);
         this._showSettings = this.menu.addAction('Show settings…',
             () => runAgentally(['config', 'summary', '--window']));
         this.menu.addAction('Quit agentally', () => runAgentally(['stop'], () => this._refresh()));
@@ -370,6 +374,41 @@ export const Indicator = GObject.registerClass({
         }
     }
 
+    /// The "Device" submenu, as the menu bar's view.rs: "Automatic", then
+    /// the devices set up; shown only when one other than the active device
+    /// is set up. Switches with `agentally device use`.
+    _renderDevices() {
+        const known = this._running ? this._status?.devices ?? [] : [];
+        const show = known.some(d => d.set_up && !d.active);
+        this._deviceMenu.visible = show;
+        if (!show) {
+            this._deviceKey = null;
+            return;
+        }
+        const automatic = Boolean(this._status?.device?.automatic);
+        const items = [{id: 'auto', label: 'Automatic', active: automatic}];
+        for (const d of known.filter(k => k.set_up || k.active)) {
+            items.push({
+                id: d.id,
+                label: d.present ? d.name : `${d.name} (not connected)`,
+                active: d.active,
+            });
+        }
+        // Rebuilt only on a change: an open submenu would close.
+        const key = JSON.stringify(items);
+        if (key === this._deviceKey)
+            return;
+        this._deviceKey = key;
+        this._deviceMenu.menu.removeAll();
+        // "Automatic" and the device it picked are both marked.
+        for (const it of items) {
+            const item = new PopupMenu.PopupMenuItem(it.label);
+            item.setOrnament(it.active ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+            item.connect('activate', () => runAgentally(['device', 'use', it.id]));
+            this._deviceMenu.menu.addMenuItem(item);
+        }
+    }
+
     _problemList() {
         return this._running ? this._status?.problems ?? [] : [];
     }
@@ -413,7 +452,7 @@ export const Indicator = GObject.registerClass({
 
     _onMessage(m) {
         if (m.type === 'subscribed' ||
-            (m.type === 'event' && ['agent', 'sessions', 'device', 'battery', 'config', 'voice_deliver'].includes(m.event?.kind)))
+            (m.type === 'event' && ['agent', 'sessions', 'device', 'battery', 'config', 'voice_deliver', 'active_device'].includes(m.event?.kind)))
             this._refresh();
     }
 
@@ -449,18 +488,25 @@ export const Indicator = GObject.registerClass({
         return this._status.agent_state ?? 'idle';
     }
 
+    /// As the menu bar's view.rs. An older agentallyd names no device: it
+    /// drives the AU05 ("Keypad").
     _headerText() {
         const st = this._status;
         if (!this._running)
             return 'agentallyd is not running';
-        if (!st.connected)
-            return st.conflict ? `Keypad: ${st.conflict}` : 'Keypad: receiver not connected';
+        const short = st.device?.short ?? 'Keypad';
+        const au05 = !st.device || st.device.id === 'au05';
+        if (!st.connected) {
+            if (st.conflict)
+                return `${short}: ${st.conflict}`;
+            return au05 ? `${short}: receiver not connected` : `${short}: not connected`;
+        }
         if (st.key_unit_online === false)
-            return 'Keypad: off or asleep';
+            return `${short}: off or asleep`;
         const b = st.battery;
-        if (!b)
-            return 'Keypad: connected';
-        return `Keypad: battery ${b.percent}%${b.charging ? ', charging' : ''}`;
+        if (b?.percent === null || b?.percent === undefined)
+            return `${short}: connected`;
+        return `${short}: battery ${b.percent}%${b.charging ? ', charging' : ''}`;
     }
 
     /// The top bar: a mark per session (shape, state colour, ID inside), or
@@ -503,6 +549,7 @@ export const Indicator = GObject.registerClass({
         this._summary.visible = this._running;
         this._renderProblems();
         this._renderDictation();
+        this._renderDevices();
         this._version.label.text = this._versionText();
         const update = this._running ? this._status?.update : null;
         this._update.visible = Boolean(update);

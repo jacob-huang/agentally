@@ -7,6 +7,7 @@
 //! `Message::Event` lines until the client disconnects.
 
 pub mod agents;
+pub mod devices;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -176,6 +177,12 @@ pub enum Request {
     DeviceSettings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         set: Option<DeviceChange>,
+    },
+    /// Make this device the active one, remembered across restarts.
+    /// `"auto"` means automatic: whichever present device was used last.
+    #[serde(rename = "device.use")]
+    UseDevice {
+        device: String,
     },
 }
 
@@ -647,6 +654,57 @@ pub enum Event {
     /// The config file was read again (it changed): `error` is why it was
     /// not applied (the previous config stays in effect), `None` if it was.
     Config { error: Option<String> },
+    /// A control of the active device was pressed or released (sent for
+    /// every device; for the AU05 `Button` is sent as well).
+    Control {
+        device: String,
+        control: String,
+        pressed: bool,
+    },
+    /// A turning control moved: +1 per step clockwise, -1 counter-clockwise.
+    ControlTurn {
+        device: String,
+        control: String,
+        delta: i32,
+    },
+    /// A gesture on a control of any device.
+    ControlGesture {
+        device: String,
+        control: String,
+        gesture: Gesture,
+    },
+    /// The active device, or how it was chosen, changed (also after every
+    /// `device.use`); `None` means none. Read `status` again.
+    ActiveDevice { device: Option<String> },
+}
+
+/// The active device as the menus need to know it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    /// Catalog id: `au05`, `siri_remote`.
+    pub id: String,
+    pub name: String,
+    /// Short name for menus.
+    pub short: String,
+    /// Names of its controls.
+    pub controls: Vec<String>,
+    pub lights: bool,
+    pub battery: bool,
+    pub settings: bool,
+    /// It was chosen automatically, not by the user.
+    pub automatic: bool,
+}
+
+/// A device the daemon knows about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownDevice {
+    pub id: String,
+    pub name: String,
+    /// It has been set up (paired or used) before.
+    pub set_up: bool,
+    /// It is plugged in or in range now.
+    pub present: bool,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -722,6 +780,12 @@ pub struct Status {
     /// What is wrong now, for the menus; empty from agentallyd before 0.3.18.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
+    /// The active device; `None` from an older daemon or when there is none.
+    #[serde(default)]
+    pub device: Option<DeviceInfo>,
+    /// Every device the daemon knows about.
+    #[serde(default)]
+    pub devices: Vec<KnownDevice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -763,6 +827,117 @@ impl VoiceState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn au05_controls_are_the_four_buttons() {
+        let names: Vec<_> = devices::AU05.controls.iter().map(|c| c.name).collect();
+        assert_eq!(names, ["key1", "key2", "key3", "knob"]);
+        let turning: Vec<_> = devices::AU05
+            .controls
+            .iter()
+            .filter(|c| c.turns)
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(turning, ["knob"]);
+    }
+
+    #[test]
+    fn every_au05_control_parses_as_a_button() {
+        for c in devices::AU05.controls {
+            assert!(Button::parse(c.name).is_some(), "{}", c.name);
+        }
+    }
+
+    #[test]
+    fn siri_remote_has_no_lights_and_no_turning_control() {
+        let d = &devices::SIRI_REMOTE;
+        assert!(!d.lights);
+        assert!(d.controls.iter().all(|c| !c.turns));
+        assert!(d.control("select").is_some());
+        assert!(d.control("key1").is_none());
+    }
+
+    #[test]
+    fn find_knows_both_ids_and_nothing_else() {
+        assert_eq!(devices::find("au05").unwrap().id, "au05");
+        assert_eq!(devices::find("siri_remote").unwrap().id, "siri_remote");
+        assert!(devices::find("auto").is_none());
+    }
+
+    #[test]
+    fn status_without_device_fields_parses() {
+        let s: Status = serde_json::from_str(
+            r#"{"daemon":"0.3.20","connected":true,"serial":null,"receiver_firmware":null,"key_unit_firmware":null,"key_unit_online":null,"mode":null,"battery":null,"heartbeats_sent":0,"last_echo_ms_ago":null,"last_input_ms_ago":null,"subscribers":0,"agent_state":null,"sessions":0,"lights":null,"lighting_mode":null,"config_path":null,"config_error":null,"injection_error":null}"#,
+        )
+        .unwrap();
+        assert_eq!(s.device, None);
+        assert!(s.devices.is_empty());
+    }
+
+    #[test]
+    fn unknown_device_lists_auto_then_the_catalog() {
+        assert_eq!(
+            devices::unknown_device("sirri"),
+            r#"unknown device "sirri" (auto, au05, siri_remote)"#
+        );
+    }
+
+    /// Clients match on these `kind` strings; they must not change.
+    #[test]
+    fn device_event_kinds_are_stable() {
+        let kind = |e: Event| {
+            serde_json::to_value(e).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (device, control) = (String::from("siri_remote"), String::from("select"));
+        assert_eq!(
+            kind(Event::Control {
+                device: device.clone(),
+                control: control.clone(),
+                pressed: true
+            }),
+            "control"
+        );
+        assert_eq!(
+            kind(Event::ControlTurn {
+                device: device.clone(),
+                control: control.clone(),
+                delta: 1
+            }),
+            "control_turn"
+        );
+        assert_eq!(
+            kind(Event::ControlGesture {
+                device,
+                control,
+                gesture: Gesture::Tap
+            }),
+            "control_gesture"
+        );
+        assert_eq!(
+            serde_json::to_string(&Event::ActiveDevice {
+                device: Some("au05".into())
+            })
+            .unwrap(),
+            r#"{"kind":"active_device","device":"au05"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Event::ActiveDevice { device: None }).unwrap(),
+            r#"{"kind":"active_device","device":null}"#
+        );
+    }
+
+    #[test]
+    fn use_device_round_trips() {
+        let r = Request::UseDevice {
+            device: "auto".into(),
+        };
+        let j = serde_json::to_string(&r).unwrap();
+        assert_eq!(j, r#"{"cmd":"device.use","device":"auto"}"#);
+        assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+    }
 
     #[test]
     fn session_marks_are_one_character() {

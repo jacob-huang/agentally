@@ -2,16 +2,19 @@
 //! the user's `config.toml`, validated into [`Config`].
 
 pub mod keys;
+mod layout;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agentally_api::{AgentState, Button, Gesture, BRIGHTNESS_MAX, SPEED_MAX, SPEED_MIN};
+use agentally_api::devices::{self, AU05};
+use agentally_api::{AgentState, Gesture, BRIGHTNESS_MAX, SPEED_MAX, SPEED_MIN};
 use serde::Deserialize;
 use toml::{Table, Value};
 
 pub use keys::Combo;
+pub use layout::Layout;
 
 /// The built-in defaults, with comments: also the template for `config init`.
 pub const DEFAULT_TOML: &str = include_str!("../default.toml");
@@ -307,8 +310,6 @@ pub struct Voice {
     pub source: Option<String>,
     /// Custom capture command (raw s16le mono 16 kHz on stdout).
     pub capture: Option<String>,
-    /// Pressing this control while recording discards the recording.
-    pub cancel: Option<Button>,
     pub max_duration: Duration,
     pub min_duration: Duration,
     /// Recordings quieter than this (RMS, dBFS) count as silence.
@@ -338,7 +339,8 @@ pub struct Profile {
     pub name: String,
     /// Application ids or window classes, normalised by `app_key`.
     apps: Vec<String>,
-    bindings: HashMap<(Button, Gesture), Action>,
+    /// By device id; only the devices it binds something on.
+    layouts: BTreeMap<&'static str, Layout>,
 }
 
 impl Profile {
@@ -347,15 +349,12 @@ impl Profile {
         &self.apps
     }
 
-    /// The gestures it binds, by control and then gesture.
-    pub fn bindings(&self) -> Vec<(Button, Gesture, &Action)> {
-        let mut v: Vec<_> = self
-            .bindings
-            .iter()
-            .map(|((b, g), a)| (*b, *g, a))
-            .collect();
-        v.sort_by_key(|(b, g, _)| (*b, *g));
-        v
+    /// The gestures it binds on `device`, by control and then gesture.
+    pub fn bindings(&self, device: &str) -> Vec<(&'static str, Gesture, &Action)> {
+        self.layouts
+            .get(device)
+            .map(Layout::bindings)
+            .unwrap_or_default()
     }
 }
 
@@ -369,7 +368,8 @@ pub fn app_key(app: &str) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub gestures: Gestures,
-    bindings: HashMap<(Button, Gesture), Action>,
+    /// By device id: every device in the catalog.
+    layouts: BTreeMap<&'static str, Layout>,
     /// In config order (by name); the first that matches the focused
     /// application applies.
     profiles: Vec<Profile>,
@@ -395,7 +395,8 @@ impl Config {
             .parse()
             .map_err(|e| format!("built-in defaults: {e}"))?;
         if let Some(text) = user {
-            let over: Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+            let mut over: Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+            layout::canonicalize_au05(&mut over)?;
             merge(&mut base, over, &mut Vec::new());
         }
         validate(base)
@@ -416,7 +417,8 @@ impl Config {
             .parse()
             .map_err(|e| format!("built-in defaults: {e}"))?;
         if let Some(text) = user {
-            let over: Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+            let mut over: Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+            layout::canonicalize_au05(&mut over)?;
             merge(&mut base, over, &mut Vec::new());
         }
         toml::to_string(&base).map_err(|e| e.to_string())
@@ -441,40 +443,23 @@ impl Config {
         &self.profiles
     }
 
-    /// This config with `profile`'s bindings laid over the base bindings
-    /// (gestures the profile does not set keep their base binding).
+    /// This config with `profile`'s bindings laid over the base bindings,
+    /// device by device (gestures the profile does not set keep their base
+    /// binding).
     pub fn with_profile(&self, profile: &Profile) -> Config {
         let mut c = self.clone();
-        for (k, a) in &profile.bindings {
-            c.bindings.insert(*k, a.clone());
+        for (device, over) in &profile.layouts {
+            if let Some(l) = c.layouts.get_mut(device) {
+                l.overlay(over);
+            }
         }
         c
     }
 
-    pub fn action(&self, control: Button, gesture: Gesture) -> &Action {
-        self.bindings
-            .get(&(control, gesture))
-            .unwrap_or(&Action::None)
-    }
-
-    /// Whether a gesture has a binding (a bound `double` delays `tap`, a
-    /// bound `hold` ends a press as a hold rather than a tap).
-    pub fn is_bound(&self, control: Button, gesture: Gesture) -> bool {
-        !matches!(self.action(control, gesture), Action::None)
-    }
-
-    /// Whether a press of `control` may start a recording, so capture should
-    /// begin at key-down (before the gesture is known) to keep the first
-    /// syllable.
-    pub fn voice_starts_on(&self, control: Button) -> bool {
-        [Gesture::Tap, Gesture::Double, Gesture::Hold]
-            .iter()
-            .any(|g| {
-                matches!(
-                    self.action(control, *g),
-                    Action::Voice { .. } | Action::VoiceToggle { .. }
-                )
-            })
+    /// The layout of the device with this id (from
+    /// `agentally_api::devices`); an unknown id gets an empty one.
+    pub fn layout(&self, device: &str) -> &Layout {
+        self.layouts.get(device).unwrap_or(&layout::EMPTY)
     }
 
     pub fn lights(&self, state: AgentState) -> StateLights {
@@ -511,53 +496,19 @@ impl Config {
     }
 }
 
-fn parse_bindings(
-    raw: &BTreeMap<String, BTreeMap<String, Value>>,
-    macros: &HashMap<String, Vec<Step>>,
-    prefix: &str,
-) -> Result<HashMap<(Button, Gesture), Action>, String> {
-    let mut bindings = HashMap::new();
-    for (control, gestures) in raw {
-        let button = Button::parse(control).ok_or_else(|| {
-            format!("{prefix}.{control}: unknown control (key1, key2, key3, knob)")
-        })?;
-        for (gname, value) in gestures {
-            let at = format!("{prefix}.{control}.{gname}");
-            let gesture = Gesture::parse(gname)
-                .filter(|g| *g != Gesture::Release)
-                .ok_or_else(|| format!("{at}: unknown gesture (tap, double, hold, left, right, press_left, press_right)"))?;
-            if gesture.is_rotation() && button != Button::Knob {
-                return Err(format!("{at}: only the knob turns"));
-            }
-            let action = parse_action(value, macros).map_err(|e| format!("{at}: {e}"))?;
-            if matches!(action, Action::Hold { .. }) && gesture != Gesture::Hold {
-                return Err(format!(
-                    "{at}: {{ hold = … }} only works on the hold gesture"
-                ));
-            }
-            if matches!(action, Action::Voice { .. }) && gesture != Gesture::Hold {
-                return Err(format!("{at}: \"voice\" (push-to-talk) only works on the hold gesture; use \"voice_toggle\""));
-            }
-            if matches!(action, Action::VoiceToggle { .. })
-                && !matches!(gesture, Gesture::Tap | Gesture::Double)
-            {
-                return Err(format!(
-                    "{at}: \"voice_toggle\" only works on tap or double"
-                ));
-            }
-            bindings.insert((button, gesture), action);
-        }
-    }
-    Ok(bindings)
-}
-
-/// Recursive table merge. Binding values (`bindings.<control>.<gesture>`)
-/// are replaced whole, so `{ command = … }` never mixes with a default
+/// Recursive table merge. Binding values (`bindings.<control>.<gesture>`,
+/// `devices.<id>.bindings.<control>.<gesture>` and their profile forms) are
+/// replaced whole, so `{ command = … }` never mixes with a default
 /// `{ hold = … }`.
 fn merge(base: &mut Table, over: Table, path: &mut Vec<String>) {
     for (k, v) in over {
-        let leaf = (path.len() == 2 && path[0] == "bindings")
-            || (path.len() == 4 && path[0] == "profiles" && path[2] == "bindings");
+        let p = |i: usize, s: &str| path[i] == s;
+        let leaf = match path.len() {
+            2 => p(0, "bindings"),
+            4 => (p(0, "profiles") && p(2, "bindings")) || (p(0, "devices") && p(2, "bindings")),
+            6 => p(0, "profiles") && p(2, "devices") && p(4, "bindings"),
+            _ => false,
+        };
         match (base.get_mut(&k), v) {
             (Some(Value::Table(b)), Value::Table(o)) if !leaf => {
                 path.push(k);
@@ -588,6 +539,26 @@ struct Raw {
     macros: BTreeMap<String, Value>,
     #[serde(default)]
     profiles: BTreeMap<String, RawProfile>,
+    #[serde(default)]
+    devices: BTreeMap<String, RawDeviceTables>,
+}
+
+/// `[devices.<id>]`. The user's `devices.au05` has been moved to the legacy
+/// tables by `canonicalize_au05` by now.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawDeviceTables {
+    #[serde(default)]
+    bindings: BTreeMap<String, BTreeMap<String, Value>>,
+    voice_cancel: Option<String>,
+    lights: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProfileDevice {
+    #[serde(default)]
+    bindings: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
 #[derive(Deserialize)]
@@ -597,6 +568,8 @@ struct RawProfile {
     apps: Vec<String>,
     #[serde(default)]
     bindings: BTreeMap<String, BTreeMap<String, Value>>,
+    #[serde(default)]
+    devices: BTreeMap<String, RawProfileDevice>,
 }
 
 #[derive(Deserialize)]
@@ -755,7 +728,38 @@ fn validate(t: Table) -> Result<Config, String> {
         );
     }
 
-    let bindings = parse_bindings(&raw.bindings, &macros, "bindings")?;
+    let mut layouts = BTreeMap::new();
+    let mut au05 = layout::parse_layout(&AU05, &raw.bindings, &macros, "bindings")?;
+    au05.set_voice_cancel(layout::parse_cancel(
+        &AU05,
+        &raw.voice.cancel,
+        "voice.cancel",
+    )?);
+    layouts.insert(AU05.id, au05);
+    for (id, d) in &raw.devices {
+        let at = format!("devices.{id}");
+        let kind = layout::device(id, &at)?;
+        if kind.id == AU05.id {
+            // canonicalize_au05 moved the user's devices.au05 tables to the
+            // legacy ones, read above.
+            continue;
+        }
+        if d.lights.is_some() && !kind.lights {
+            return Err(format!("{at}.lights: the {} has no lights", kind.name));
+        }
+        let mut l = layout::parse_layout(kind, &d.bindings, &macros, &format!("{at}.bindings"))?;
+        if let Some(c) = &d.voice_cancel {
+            l.set_voice_cancel(layout::parse_cancel(
+                kind,
+                c,
+                &format!("{at}.voice_cancel"),
+            )?);
+        }
+        layouts.insert(kind.id, l);
+    }
+    for kind in devices::ALL {
+        layouts.entry(kind.id).or_insert_with(|| Layout::new(kind));
+    }
     let mut profiles = Vec::new();
     for (name, p) in &raw.profiles {
         let at = format!("profiles.{name}");
@@ -770,11 +774,25 @@ fn validate(t: Table) -> Result<Config, String> {
                 "{at}.match: list at least one application (e.g. [\"firefox\"])"
             ));
         }
-        let bindings = parse_bindings(&p.bindings, &macros, &format!("{at}.bindings"))?;
+        let mut layouts = BTreeMap::new();
+        if !p.bindings.is_empty() {
+            let l = layout::parse_layout(&AU05, &p.bindings, &macros, &format!("{at}.bindings"))?;
+            layouts.insert(AU05.id, l);
+        }
+        for (id, d) in &p.devices {
+            let dat = format!("{at}.devices.{id}");
+            let kind = layout::device(id, &dat)?;
+            // The AU05's were moved to profiles.<n>.bindings, read above.
+            if kind.id == AU05.id || d.bindings.is_empty() {
+                continue;
+            }
+            let l = layout::parse_layout(kind, &d.bindings, &macros, &format!("{dat}.bindings"))?;
+            layouts.insert(kind.id, l);
+        }
         profiles.push(Profile {
             name: name.clone(),
             apps,
-            bindings,
+            layouts,
         });
     }
 
@@ -845,19 +863,20 @@ fn validate(t: Table) -> Result<Config, String> {
     }
 
     let voice = validate_voice(&raw.voice)?;
-    let tables = std::iter::once(("bindings".to_owned(), &bindings)).chain(
+    let tables = layouts.iter().map(|(d, l)| (None, d, l)).chain(
         profiles
             .iter()
-            .map(|p| (format!("profiles.{}.bindings", p.name), &p.bindings)),
+            .flat_map(|p| p.layouts.iter().map(|(d, l)| (Some(p.name.as_str()), d, l))),
     );
-    for (at, table) in tables {
-        for ((b, g), action) in table {
+    for (profile, device, layout) in tables {
+        for (c, g, action) in layout.bindings() {
             if let Action::Voice { deliver: Some(m) } | Action::VoiceToggle { deliver: Some(m) } =
                 action
             {
-                voice
-                    .delivering(*m)
-                    .map_err(|e| format!("{at}.{}.{}: {e}", b.name(), g.name()))?;
+                voice.delivering(*m).map_err(|e| {
+                    let at = layout::bindings_at(profile, device);
+                    format!("{at}.{c}.{}: {e}", g.name())
+                })?;
             }
         }
     }
@@ -869,7 +888,7 @@ fn validate(t: Table) -> Result<Config, String> {
             double_tap: Duration::from_millis(g.double_tap_ms),
             debounce: Duration::from_millis(g.debounce_ms),
         },
-        bindings,
+        layouts,
         profiles,
         lights,
         sessions: Sessions {
@@ -940,13 +959,6 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
         "" | "auto" => None,
         s => Some(s.to_owned()),
     };
-    let cancel =
-        match v.cancel.as_str() {
-            "" | "none" => None,
-            c => Some(Button::parse(c).ok_or_else(|| {
-                format!("voice.cancel = {c:?} (key1, key2, key3, knob or \"none\")")
-            })?),
-        };
     if !(1..=600).contains(&v.max_s) {
         return Err(format!("voice.max_s = {} (allowed 1-600)", v.max_s));
     }
@@ -999,7 +1011,6 @@ fn validate_voice(v: &RawVoice) -> Result<Voice, String> {
     Ok(Voice {
         source,
         capture: opt(&v.capture),
-        cancel,
         max_duration: Duration::from_secs(v.max_s),
         min_duration: Duration::from_millis(v.min_ms),
         silence_dbfs: v.silence_dbfs,
@@ -1343,18 +1354,21 @@ mod tests {
         assert!(c.profile_for(&["gedit"]).is_none());
         let b = c.with_profile(c.profile_for(&["firefox"]).unwrap());
         assert_eq!(
-            b.action(Button::Knob, Gesture::Right),
+            b.layout("au05").action("knob", Gesture::Right),
             &Action::Keys(vec![keys::parse_combo("Ctrl+Tab").unwrap()])
         );
         // Gestures the profile leaves alone keep their base binding.
-        assert_eq!(b.action(Button::Knob, Gesture::Tap), &Action::OrcaNext);
         assert_eq!(
-            b.action(Button::Key3, Gesture::Tap),
-            c.action(Button::Key3, Gesture::Tap)
+            b.layout("au05").action("knob", Gesture::Tap),
+            &Action::OrcaNext
+        );
+        assert_eq!(
+            b.layout("au05").action("key3", Gesture::Tap),
+            c.layout("au05").action("key3", Gesture::Tap)
         );
         // The base config is untouched.
         assert_eq!(
-            c.action(Button::Knob, Gesture::Right),
+            c.layout("au05").action("knob", Gesture::Right),
             &Action::Keys(vec![keys::parse_combo("Down").unwrap()])
         );
     }
@@ -1373,29 +1387,35 @@ mod tests {
     #[test]
     fn builtin_defaults_are_valid_and_match_docs() {
         let c = Config::builtin();
-        assert_eq!(c.action(Button::Key2, Gesture::Tap), &Action::VoiceSubmit);
         assert_eq!(
-            c.action(Button::Key3, Gesture::Tap),
+            c.layout("au05").action("key2", Gesture::Tap),
+            &Action::VoiceSubmit
+        );
+        assert_eq!(
+            c.layout("au05").action("key3", Gesture::Tap),
             &Action::Keys(vec![keys::parse_combo("Escape").unwrap()])
         );
         assert_eq!(
-            c.action(Button::Knob, Gesture::Right),
+            c.layout("au05").action("knob", Gesture::Right),
             &Action::Keys(vec![keys::parse_combo("Down").unwrap()])
         );
-        assert!(!c.is_bound(Button::Key1, Gesture::Tap));
+        assert!(!c.layout("au05").is_bound("key1", Gesture::Tap));
         assert_eq!(
-            c.action(Button::Key1, Gesture::Hold),
+            c.layout("au05").action("key1", Gesture::Hold),
             &Action::Voice { deliver: None }
         );
         assert_eq!(
-            c.action(Button::Key1, Gesture::Double),
+            c.layout("au05").action("key1", Gesture::Double),
             &Action::VoiceToggle { deliver: None }
         );
         assert_eq!(
-            c.action(Button::Knob, Gesture::Double),
+            c.layout("au05").action("knob", Gesture::Double),
             &Action::VoiceDeliverToggle
         );
-        assert_eq!(c.action(Button::Knob, Gesture::Tap), &Action::OrcaNext);
+        assert_eq!(
+            c.layout("au05").action("knob", Gesture::Tap),
+            &Action::OrcaNext
+        );
         assert_eq!(c.orca.poll, Some(Duration::from_secs(5)));
         assert_eq!(c.voice.deliver_mode, DeliverMode::Type);
         assert_eq!(
@@ -1403,10 +1423,13 @@ mod tests {
             Deliver::Orca { cli: None }
         );
         assert!(c.voice.delivering(DeliverMode::Command).is_err());
-        assert_eq!(c.action(Button::Key2, Gesture::Hold), &Action::VoiceSubmit);
-        assert!(c.voice_starts_on(Button::Key1));
-        assert!(!c.voice_starts_on(Button::Key2));
-        assert_eq!(c.voice.cancel, Some(Button::Key3));
+        assert_eq!(
+            c.layout("au05").action("key2", Gesture::Hold),
+            &Action::VoiceSubmit
+        );
+        assert!(c.layout("au05").voice_starts_on("key1"));
+        assert!(!c.layout("au05").voice_starts_on("key2"));
+        assert_eq!(c.layout("au05").voice_cancel(), Some("key3"));
         assert_eq!(c.voice.deliver, Deliver::Type);
         assert!(
             matches!(&c.voice.stt, Stt::Http { url, .. } if url.ends_with("/v1/audio/transcriptions"))
@@ -1521,15 +1544,17 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(
-            c.action(Button::Key1, Gesture::Hold),
+            c.layout("au05").action("key1", Gesture::Hold),
             &Action::Hold {
                 combo: keys::parse_combo("F13").unwrap(),
                 listening: true
             }
         );
-        assert!(matches!(c.action(Button::Key2, Gesture::Tap), Action::Keys(k) if k.len() == 2));
+        assert!(
+            matches!(c.layout("au05").action("key2", Gesture::Tap), Action::Keys(k) if k.len() == 2)
+        );
         // Untouched defaults survive.
-        assert!(c.is_bound(Button::Key3, Gesture::Tap));
+        assert!(c.layout("au05").is_bound("key3", Gesture::Tap));
         assert_eq!(c.lights(AgentState::Done).pattern, [0, 1, 0, 0]);
         assert_eq!(
             c.hook("codex", "stop", None),
@@ -1549,18 +1574,18 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(
-            c.action(Button::Key1, Gesture::Hold),
+            c.layout("au05").action("key1", Gesture::Hold),
             &Action::Voice {
                 deliver: Some(DeliverMode::Orca)
             }
         );
         assert_eq!(
-            c.action(Button::Key1, Gesture::Double),
+            c.layout("au05").action("key1", Gesture::Double),
             &Action::VoiceToggle {
                 deliver: Some(DeliverMode::Type)
             }
         );
-        assert!(c.voice_starts_on(Button::Key1));
+        assert!(c.layout("au05").voice_starts_on("key1"));
     }
 
     #[test]
@@ -1576,14 +1601,16 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
 "#,
         ))
         .unwrap();
-        let Action::Macro(steps) = c.action(Button::Key3, Gesture::Double) else {
+        let Action::Macro(steps) = c.layout("au05").action("key3", Gesture::Double) else {
             panic!("not a macro")
         };
         assert_eq!(steps.len(), 6);
         assert_eq!(steps[1], Step::Text("status?".into()));
         assert_eq!(steps[2], Step::Wait(Duration::from_millis(250)));
         assert_eq!(steps[5], Step::Command("true".into()));
-        assert!(matches!(c.action(Button::Knob, Gesture::Hold), Action::Macro(s) if s.len() == 2));
+        assert!(
+            matches!(c.layout("au05").action("knob", Gesture::Hold), Action::Macro(s) if s.len() == 2)
+        );
 
         let err = |toml: &str| Config::parse(Some(toml)).unwrap_err();
         assert!(
@@ -1608,9 +1635,303 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
             Config::effective_toml(Some("[bindings.key1]\nhold = { command = \"x\" }\n")).unwrap();
         assert!(!c2.contains("F13"));
         assert!(matches!(
-            c.action(Button::Key1, Gesture::Hold),
+            c.layout("au05").action("key1", Gesture::Hold),
             Action::Hold { .. }
         ));
+    }
+
+    fn keys_action(s: &str) -> Action {
+        Action::Keys(vec![keys::parse_combo(s).unwrap()])
+    }
+
+    #[test]
+    fn legacy_au05_tables_mean_the_same_as_before() {
+        let c = Config::parse(Some(
+            "[bindings.key3]\ntap = \"Ctrl+C\"\n[voice]\ncancel = \"key3\"\n\
+             [profiles.browser]\nmatch = [\"firefox\"]\n\
+             [profiles.browser.bindings.knob]\nleft = \"Ctrl+Shift+Tab\"\n",
+        ))
+        .unwrap();
+        let au05 = c.layout("au05");
+        assert_eq!(au05.action("key3", Gesture::Tap), &keys_action("Ctrl+C"));
+        assert_eq!(au05.voice_cancel(), Some("key3"));
+        // Untouched defaults survive.
+        assert_eq!(au05.action("key2", Gesture::Tap), &Action::VoiceSubmit);
+        let p = c.with_profile(c.profile_for(&["firefox"]).unwrap());
+        let pl = p.layout("au05");
+        assert_eq!(
+            pl.action("knob", Gesture::Left),
+            &keys_action("Ctrl+Shift+Tab")
+        );
+        assert_eq!(pl.action("key3", Gesture::Tap), &keys_action("Ctrl+C"));
+        assert_eq!(pl.action("knob", Gesture::Right), &keys_action("Down"));
+        assert_eq!(
+            c.profiles()[0].bindings("au05"),
+            vec![("knob", Gesture::Left, &keys_action("Ctrl+Shift+Tab"))]
+        );
+        // Turning voice cancel off.
+        let c = Config::parse(Some("[voice]\ncancel = \"none\"\n")).unwrap();
+        assert_eq!(c.layout("au05").voice_cancel(), None);
+    }
+
+    #[test]
+    fn devices_au05_equals_legacy() {
+        let legacy = Config::parse(Some(
+            "[bindings.key3]\ntap = \"Ctrl+C\"\n[voice]\ncancel = \"key1\"\n\
+             [lights.done]\nknob = \"off\"\n\
+             [profiles.browser]\nmatch = [\"firefox\"]\n\
+             [profiles.browser.bindings.knob]\nleft = \"Ctrl+Shift+Tab\"\n",
+        ))
+        .unwrap();
+        let new = Config::parse(Some(
+            "[devices.au05]\nvoice_cancel = \"key1\"\n\
+             [devices.au05.bindings.key3]\ntap = \"Ctrl+C\"\n\
+             [devices.au05.lights.done]\nknob = \"off\"\n\
+             [profiles.browser]\nmatch = [\"firefox\"]\n\
+             [profiles.browser.devices.au05.bindings.knob]\nleft = \"Ctrl+Shift+Tab\"\n",
+        ))
+        .unwrap();
+        assert_eq!(new, legacy);
+        assert_eq!(
+            Config::effective_toml(Some("[devices.au05.bindings.key3]\ntap = \"Ctrl+C\"\n"))
+                .unwrap(),
+            Config::effective_toml(Some("[bindings.key3]\ntap = \"Ctrl+C\"\n")).unwrap()
+        );
+    }
+
+    #[test]
+    fn au05_both_ways_is_an_error_naming_both() {
+        let err = |s: &str| Config::parse(Some(s)).unwrap_err();
+        let e = err("[bindings.key1]\ntap = \"a\"\n[devices.au05.bindings.key2]\ntap = \"b\"\n");
+        assert!(
+            e.contains("devices.au05.bindings and bindings both set; keep one"),
+            "{e}"
+        );
+        let e = err("[lights.done]\nknob = \"off\"\n[devices.au05.lights.idle]\nknob = \"off\"\n");
+        assert!(
+            e.contains("devices.au05.lights and lights both set; keep one"),
+            "{e}"
+        );
+        let e = err("[voice]\ncancel = \"key1\"\n[devices.au05]\nvoice_cancel = \"key2\"\n");
+        assert!(
+            e.contains("devices.au05.voice_cancel and voice.cancel both set; keep one"),
+            "{e}"
+        );
+        let e = err(
+            "[profiles.p]\nmatch = [\"a\"]\n[profiles.p.bindings.key1]\ntap = \"a\"\n\
+             [profiles.p.devices.au05.bindings.key2]\ntap = \"b\"\n",
+        );
+        assert!(
+            e.contains(
+                "profiles.p.devices.au05.bindings and profiles.p.bindings both set; keep one"
+            ),
+            "{e}"
+        );
+        assert!(Config::effective_toml(Some(
+            "[bindings.key1]\ntap = \"a\"\n[devices.au05.bindings.key2]\ntap = \"b\"\n"
+        ))
+        .is_err());
+    }
+
+    #[test]
+    fn siri_defaults_load() {
+        let c = Config::builtin();
+        let s = c.layout("siri_remote");
+        assert_eq!(s.action("back", Gesture::Tap), &keys_action("Escape"));
+        assert_eq!(
+            s.action("siri", Gesture::Hold),
+            &Action::Voice { deliver: None }
+        );
+        assert_eq!(
+            s.action("siri", Gesture::Double),
+            &Action::VoiceToggle { deliver: None }
+        );
+        assert!(!s.is_bound("siri", Gesture::Tap));
+        assert!(s.voice_starts_on("siri"));
+        assert!(!s.voice_starts_on("select"));
+        assert_eq!(s.action("select", Gesture::Tap), &Action::VoiceSubmit);
+        assert_eq!(s.action("select", Gesture::Hold), &Action::VoiceSubmit);
+        assert_eq!(s.action("up", Gesture::Tap), &keys_action("Up"));
+        assert_eq!(s.action("down", Gesture::Tap), &keys_action("Down"));
+        assert_eq!(s.action("left", Gesture::Tap), &keys_action("Left"));
+        assert_eq!(s.action("right", Gesture::Tap), &keys_action("Right"));
+        assert_eq!(s.action("play_pause", Gesture::Tap), &Action::OrcaNext);
+        assert_eq!(
+            s.action("play_pause", Gesture::Double),
+            &Action::VoiceDeliverToggle
+        );
+        assert_eq!(s.action("tv", Gesture::Tap), &keys_action("Shift+Tab"));
+        assert_eq!(
+            s.action("volume_up", Gesture::Tap),
+            &keys_action("VolumeUp")
+        );
+        assert_eq!(
+            s.action("volume_down", Gesture::Tap),
+            &keys_action("VolumeDown")
+        );
+        assert_eq!(s.action("mute", Gesture::Tap), &keys_action("Mute"));
+        assert!(!s.is_bound("power", Gesture::Tap));
+        // Back throws a recording away, like the AU05's bottom key.
+        assert_eq!(s.voice_cancel(), Some("back"));
+        // Every bound control is one of the remote's.
+        let kind = agentally_api::devices::find("siri_remote").unwrap();
+        for (control, _, _) in s.bindings() {
+            assert!(kind.control(control).is_some(), "{control}");
+        }
+        // An unknown device has nothing bound.
+        assert!(c.layout("nope").bindings().is_empty());
+        assert_eq!(
+            c.layout("nope").action("select", Gesture::Tap),
+            &Action::None
+        );
+    }
+
+    #[test]
+    fn siri_bindings_do_not_touch_au05() {
+        let builtin = Config::builtin();
+        let c = Config::parse(Some(
+            "[devices.siri_remote.bindings.select]\ntap = \"Ctrl+C\"\n",
+        ))
+        .unwrap();
+        assert_eq!(c.layout("au05"), builtin.layout("au05"));
+        assert_eq!(
+            c.layout("siri_remote").action("select", Gesture::Tap),
+            &keys_action("Ctrl+C")
+        );
+        // The rest of the remote's defaults stay.
+        assert_eq!(
+            c.layout("siri_remote").action("select", Gesture::Hold),
+            &Action::VoiceSubmit
+        );
+        let c = Config::parse(Some("[devices.siri_remote]\nvoice_cancel = \"tv\"\n")).unwrap();
+        assert_eq!(c.layout("siri_remote").voice_cancel(), Some("tv"));
+        assert_eq!(c.layout("au05").voice_cancel(), Some("key3"));
+        let c = Config::parse(Some("[devices.siri_remote]\nvoice_cancel = \"none\"\n")).unwrap();
+        assert_eq!(c.layout("siri_remote").voice_cancel(), None);
+    }
+
+    #[test]
+    fn unknown_device_control_and_turn_errors() {
+        let err = |s: &str| Config::parse(Some(s)).unwrap_err();
+        let e = err("[devices.au06.bindings.key1]\ntap = \"a\"\n");
+        assert!(
+            e.contains("devices.au06: unknown device (au05, siri_remote)"),
+            "{e}"
+        );
+        let e = err("[devices.siri_remote.bindings.key1]\ntap = \"a\"\n");
+        assert!(
+            e.contains(
+                "devices.siri_remote.bindings.key1: unknown control (select, up, down, left, \
+                 right, back, tv, play_pause, siri, volume_up, volume_down, mute, power)"
+            ),
+            "{e}"
+        );
+        let e = err("[devices.siri_remote.bindings.select]\nleft = \"a\"\n");
+        assert!(
+            e.contains("devices.siri_remote.bindings.select.left: select does not turn"),
+            "{e}"
+        );
+        let e = err("[devices.au05.bindings.key1]\nleft = \"a\"\n");
+        assert!(e.contains("only the knob turns"), "{e}");
+        let e = err("[devices.au05.bindings.key4]\ntap = \"a\"\n");
+        assert!(
+            e.contains("bindings.key4: unknown control (key1, key2, key3, knob)"),
+            "{e}"
+        );
+        let e = err("[devices.siri_remote]\nvoice_cancel = \"key3\"\n");
+        assert!(e.contains("devices.siri_remote.voice_cancel"), "{e}");
+        let e = err("[devices.siri_remote.bindings.select]\ntap = \"voice\"\n");
+        assert!(
+            e.contains("devices.siri_remote.bindings.select.tap") && e.contains("push-to-talk"),
+            "{e}"
+        );
+        let e = err("[devices.siri_remote]\nbindigns = {}\n");
+        assert!(e.contains("bindigns"), "{e}");
+        let e = err(
+            "[profiles.p]\nmatch = [\"a\"]\n[profiles.p.devices.siri_remote.bindings.knob]\ntap = \"a\"\n",
+        );
+        assert!(
+            e.contains("profiles.p.devices.siri_remote.bindings.knob: unknown control"),
+            "{e}"
+        );
+        let e = err(
+            "[profiles.p]\nmatch = [\"a\"]\n[profiles.p.devices.tv.bindings.up]\ntap = \"a\"\n",
+        );
+        assert!(
+            e.contains("profiles.p.devices.tv: unknown device (au05, siri_remote)"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn siri_lights_is_an_error() {
+        let e =
+            Config::parse(Some("[devices.siri_remote.lights.done]\nknob = \"off\"\n")).unwrap_err();
+        assert!(
+            e.contains("devices.siri_remote.lights: the Siri Remote has no lights"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn profile_device_bindings_overlay_only_that_device() {
+        let c = Config::parse(Some(
+            "[profiles.browser]\nmatch = [\"firefox\"]\n\
+             [profiles.browser.devices.siri_remote.bindings.left]\ntap = \"Ctrl+Shift+Tab\"\n",
+        ))
+        .unwrap();
+        let p = c.profile_for(&["firefox"]).unwrap();
+        assert_eq!(
+            p.bindings("siri_remote"),
+            vec![("left", Gesture::Tap, &keys_action("Ctrl+Shift+Tab"))]
+        );
+        assert!(p.bindings("au05").is_empty());
+        let b = c.with_profile(p);
+        assert_eq!(
+            b.layout("siri_remote").action("left", Gesture::Tap),
+            &keys_action("Ctrl+Shift+Tab")
+        );
+        // The rest of the remote's layout and the AU05's stay.
+        assert_eq!(
+            b.layout("siri_remote").action("right", Gesture::Tap),
+            &keys_action("Right")
+        );
+        assert_eq!(b.layout("au05"), c.layout("au05"));
+        // The base config is untouched.
+        assert_eq!(
+            c.layout("siri_remote").action("left", Gesture::Tap),
+            &keys_action("Left")
+        );
+    }
+
+    #[test]
+    fn siri_binding_value_replaces_whole() {
+        // A table value replaces a table value whole, for devices and profiles.
+        let mut base: Table = "[devices.siri_remote.bindings.siri]\nhold = { hold = \"F13\" }\n\
+             [profiles.p.devices.siri_remote.bindings.siri]\nhold = { hold = \"F13\" }\n"
+            .parse()
+            .unwrap();
+        let over: Table = "[devices.siri_remote.bindings.siri]\nhold = { command = \"x\" }\n\
+             [profiles.p.devices.siri_remote.bindings.siri]\nhold = { command = \"x\" }\n"
+            .parse()
+            .unwrap();
+        merge(&mut base, over, &mut Vec::new());
+        let text = toml::to_string(&base).unwrap();
+        assert!(!text.contains("F13"), "{text}");
+        assert_eq!(text.matches("command = \"x\"").count(), 2, "{text}");
+        // And through the real defaults.
+        let c = Config::parse(Some(
+            "[devices.siri_remote.bindings.siri]\nhold = { command = \"true\" }\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            c.layout("siri_remote").action("siri", Gesture::Hold),
+            &Action::Command("true".into())
+        );
+        assert_eq!(
+            c.layout("siri_remote").action("siri", Gesture::Double),
+            &Action::VoiceToggle { deliver: None }
+        );
     }
 
     #[test]

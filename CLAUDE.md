@@ -58,8 +58,8 @@ Workspace crates, from the wire up:
 - `agentally-config`: `default.toml` (the commented reference, embedded)
   overlaid line by line with the user's `~/.config/agentally/config.toml`,
   validated into `Config`. Unknown fields are errors.
-- `agentallyd`: one device thread (`device.rs`) owns the receiver and runs
-  `engine.rs`, the device policy with no I/O (heartbeat every 0.8 s = vendor
+- `agentallyd`: one device thread (`device.rs`) runs the active driver; `au05.rs`
+  owns the receiver and runs `engine.rs`, the device policy with no I/O (heartbeat every 0.8 s = vendor
   mode, idle handoff back to the firmware's own key table, light writes as
   diffs, restoring the user's original lights on exit). `hub.rs` is the
   state shared with the socket server (`server.rs`) and subscribers.
@@ -70,6 +70,15 @@ Workspace crates, from the wire up:
   to its own keys whenever agentallyd is not running. The config file is
   reloaded on change; an invalid file keeps the previous config and is
   reported (`config` event).
+- Devices: the catalog of what agentally can drive (`au05`, `siri_remote`:
+  controls, lights, battery) is `agentally_api::devices`. In `agentallyd`
+  the device boundary is `driver.rs` (the `Driver` trait; `has_driver`,
+  `driver_for`); `au05.rs` is the AU05's driver (the receiver, heartbeat,
+  lights, grab) and `device.rs` runs one driver at a time. `selection.rs`
+  keeps the sticky choice (auto or a device) and the recent order in
+  `$XDG_STATE_HOME/agentally/devices.json`. The Siri Remote has a default
+  layout but no driver yet. Per-device layouts are `[devices.<id>.*]` in the
+  config; the legacy AU05 tables mean `[devices.au05.*]`.
 - `agentally`: the CLI. Agents' hooks call `agentally hook <agent> <event>`
   (`hooks.rs` installs them into each agent's settings; pi and opencode get
   plugins), which becomes a session state in the daemon via the

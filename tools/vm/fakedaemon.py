@@ -2,6 +2,8 @@
 """A stand-in for agentallyd's socket, for tray tests in a machine without a
 keypad: always "connected", sessions from a JSON file (rewrite it to change
 them; subscribers get a "sessions" event), and every request logged.
+With FAKE_DEVICES=1 two devices are set up (the AU05 and the Siri Remote),
+for the menus' Device submenu; `device.use` switches between them.
 
     fakedaemon.py SOCKET SESSIONS.json LOG
 """
@@ -10,6 +12,9 @@ import json, os, socket, sys, threading, time
 sock_path, sessions_path, log_path = sys.argv[1:4]
 subscribers = []
 lock = threading.Lock()
+two_devices = os.environ.get("FAKE_DEVICES") == "1"
+NAMES = {"au05": ("Ulanzi AU05", "Keypad"), "siri_remote": ("Siri Remote", "Siri Remote")}
+active = {"id": "au05", "automatic": True}
 
 
 def log(line):
@@ -29,7 +34,7 @@ def status():
     s = sessions()
     order = ["listening", "waiting", "error", "working", "done", "idle"]
     urgent = min((x["state"] for x in s), key=order.index, default="idle")
-    return {
+    st = {
         "daemon": "fake", "connected": True, "serial": None, "conflict": None,
         "receiver_firmware": "4.6.3", "key_unit_firmware": "4.6.3", "key_unit_online": True,
         "mode": None, "battery": {"millivolts": 4000, "percent": 80, "charging": False},
@@ -41,6 +46,18 @@ def status():
         "key_table": [], "key_table_age_ms": None, "input_grabbed": False,
         "input_grab_error": None, "update": None,
     }
+    if two_devices:
+        name, short = NAMES[active["id"]]
+        st["device"] = {
+            "id": active["id"], "name": name, "short": short, "controls": [],
+            "lights": active["id"] == "au05", "battery": True,
+            "settings": active["id"] == "au05", "automatic": active["automatic"],
+        }
+        st["devices"] = [
+            {"id": i, "name": n, "set_up": True, "present": True, "active": i == active["id"]}
+            for i, (n, _) in NAMES.items()
+        ]
+    return st
 
 
 def send(conn, msg):
@@ -62,6 +79,17 @@ def serve(conn):
             with lock:
                 subscribers.append(conn)
             return  # kept open; events are pushed
+        elif cmd == "device.use" and two_devices:
+            dev = req.get("device")
+            if dev == "auto":
+                active.update(id="au05", automatic=True)
+            elif dev in NAMES:
+                active.update(id=dev, automatic=False)
+            else:
+                send(conn, {"type": "error", "message": f"unknown device {dev!r}"})
+                continue
+            send(conn, {"type": "ok"})
+            push({"kind": "active_device", "device": active["id"]})
         else:
             send(conn, {"type": "ok"})
     conn.close()

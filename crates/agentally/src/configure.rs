@@ -145,7 +145,7 @@ pub fn run(socket: &PathBuf, path: &Path, a: Args) -> Result<(), String> {
 }
 
 /// `config summary --window`: the settings in their own terminal window.
-pub fn summary_window(path: &Path) -> Result<(), String> {
+pub fn summary_window(path: &Path, device: Option<&str>) -> Result<(), String> {
     let dir = path
         .parent()
         .filter(|d| d.is_dir())
@@ -155,14 +155,33 @@ pub fn summary_window(path: &Path) -> Result<(), String> {
     terminal::open(&Run {
         dir,
         program: std::env::current_exe().map_err(|e| e.to_string())?,
-        args: ["config", "summary", "--pause"].map(String::from).to_vec(),
+        args: summary_args(device),
         login: false,
     })
+}
+
+/// The arguments of the summary window's own `agentally`: it shows
+/// `device` if given.
+fn summary_args(device: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = ["config", "summary", "--pause"].map(String::from).to_vec();
+    if let Some(d) = device {
+        args.extend(["--device".into(), d.into()]);
+    }
+    args
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_summary_window_keeps_the_device() {
+        assert_eq!(summary_args(None), ["config", "summary", "--pause"]);
+        assert_eq!(
+            summary_args(Some("siri_remote")),
+            ["config", "summary", "--pause", "--device", "siri_remote"]
+        );
+    }
 
     #[test]
     fn the_message_starts_with_the_guide() {

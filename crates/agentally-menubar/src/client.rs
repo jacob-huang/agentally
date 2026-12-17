@@ -79,6 +79,7 @@ fn matters(e: &Event) -> bool {
             | Event::Battery { .. }
             | Event::Config { .. }
             | Event::VoiceDeliver { .. }
+            | Event::ActiveDevice { .. }
     )
 }
 
@@ -154,6 +155,9 @@ mod tests {
             }
         }));
         assert!(matters(&Event::Config { error: None }));
+        assert!(matters(&Event::ActiveDevice {
+            device: Some("siri_remote".into())
+        }));
         assert!(!matters(&Event::Knob { delta: 1 }));
     }
 }

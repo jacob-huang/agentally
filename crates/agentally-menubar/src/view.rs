@@ -3,7 +3,7 @@
 //! here, so it is tested on any platform.
 
 use agentally_api::agents::{self, CodingAgent};
-use agentally_api::{session_mark, AgentState, SessionInfo, Status};
+use agentally_api::{devices, session_mark, AgentState, SessionInfo, Status};
 
 /// More sessions than this show as "+N" after the last mark.
 pub const MAX_MARKS: usize = 6;
@@ -141,6 +141,30 @@ pub struct View {
     pub agents: Vec<AgentChoice>,
     /// `None` while the daemon is not running.
     pub dictation: Option<Dictation>,
+    /// The "Device" submenu: only when a device other than the active one
+    /// is set up (and the daemon is running).
+    pub devices: Option<DeviceMenu>,
+}
+
+/// The "Device" submenu: "Automatic" first, then the devices set up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceMenu {
+    /// The active device was chosen automatically: "Automatic" is marked.
+    pub automatic: bool,
+    pub items: Vec<DeviceItem>,
+}
+
+/// One choice in the "Device" submenu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceItem {
+    /// What `agentally device use` takes: `auto`, `au05`, `siri_remote`.
+    pub id: String,
+    /// "Siri Remote", "Ulanzi AU05 (not connected)", "Automatic".
+    pub label: String,
+    /// Marked: the active device, or "Automatic" while it is automatic.
+    pub active: bool,
+    /// Kept for menus that want to grey out absent devices.
+    pub present: bool,
 }
 
 /// Goes back to the config's delivery, in the "Dictation" submenu.
@@ -239,24 +263,67 @@ fn header(snap: &Snapshot) -> String {
     let Some(st) = snap.status.as_ref().filter(|_| snap.running) else {
         return "agentallyd is not running".into();
     };
+    // An older agentallyd names no device: it drives the AU05.
+    let au05 = st.device.as_ref().is_none_or(|d| d.id == devices::AU05.id);
+    let short = match &st.device {
+        Some(d) => d.short.as_str(),
+        None => devices::AU05.short,
+    };
     if !st.connected {
         return match &st.conflict {
-            Some(c) => format!("Keypad: {c}"),
-            None => "Keypad: receiver not connected".into(),
+            Some(c) => format!("{short}: {c}"),
+            None if au05 => format!("{short}: receiver not connected"),
+            None => format!("{short}: not connected"),
         };
     }
     if st.key_unit_online == Some(false) {
-        return "Keypad: off or asleep".into();
+        return format!("{short}: off or asleep");
     }
     match st
         .battery
         .as_ref()
         .and_then(|b| b.percent.map(|p| (p, b.charging)))
     {
-        Some((p, Some(true))) => format!("Keypad: battery {p}%, charging"),
-        Some((p, _)) => format!("Keypad: battery {p}%"),
-        None => "Keypad: connected".into(),
+        Some((p, Some(true))) => format!("{short}: battery {p}%, charging"),
+        Some((p, _)) => format!("{short}: battery {p}%"),
+        None => format!("{short}: connected"),
     }
+}
+
+/// Picks "Automatic" in the "Device" submenu.
+pub const DEVICE_AUTOMATIC: &str = "Automatic";
+/// The submenu that picks the active device.
+pub const DEVICE: &str = "Device";
+
+fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
+    let st = snap.status.as_ref().filter(|_| snap.running)?;
+    // Only with a choice: a device other than the active one is set up.
+    if !st.devices.iter().any(|d| d.set_up && !d.active) {
+        return None;
+    }
+    let automatic = st.device.as_ref().is_some_and(|d| d.automatic);
+    let mut items = vec![DeviceItem {
+        id: "auto".into(),
+        label: DEVICE_AUTOMATIC.into(),
+        active: automatic,
+        present: true,
+    }];
+    items.extend(
+        st.devices
+            .iter()
+            .filter(|d| d.set_up || d.active)
+            .map(|d| DeviceItem {
+                id: d.id.clone(),
+                label: if d.present {
+                    d.name.clone()
+                } else {
+                    format!("{} (not connected)", d.name)
+                },
+                active: d.active,
+                present: d.present,
+            }),
+    );
+    Some(DeviceMenu { automatic, items })
 }
 
 pub fn view(snap: &Snapshot) -> View {
@@ -357,6 +424,7 @@ pub fn view(snap: &Snapshot) -> View {
             .map(|u| format!("Update available: {u} (agentally update)")),
         agents: agent_choices(snap),
         dictation: dictation(snap),
+        devices: device_menu(snap),
     }
 }
 
@@ -456,6 +524,7 @@ pub fn demo() -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agentally_api::{DeviceInfo, KnownDevice};
 
     fn session(n: u32, agent: &str, state: AgentState) -> SessionInfo {
         SessionInfo {
@@ -685,5 +754,149 @@ mod tests {
             charging: Some(true),
         });
         assert_eq!(view(&s).header, "Keypad: battery 80%, charging");
+    }
+
+    fn info(kind: &agentally_api::devices::DeviceKind, automatic: bool) -> DeviceInfo {
+        DeviceInfo {
+            id: kind.id.into(),
+            name: kind.name.into(),
+            short: kind.short.into(),
+            controls: vec![],
+            lights: kind.lights,
+            battery: kind.battery,
+            settings: kind.settings,
+            automatic,
+        }
+    }
+
+    fn known(
+        kind: &agentally_api::devices::DeviceKind,
+        set_up: bool,
+        present: bool,
+        active: bool,
+    ) -> KnownDevice {
+        KnownDevice {
+            id: kind.id.into(),
+            name: kind.name.into(),
+            set_up,
+            present,
+            active,
+        }
+    }
+
+    /// A status from this daemon with the AU05 active and set up, the
+    /// Siri Remote known but never set up.
+    fn au05_alone() -> Snapshot {
+        let mut s = online(vec![]);
+        let st = s.status.as_mut().unwrap();
+        st.device = Some(info(&devices::AU05, true));
+        st.devices = vec![
+            known(&devices::AU05, true, true, true),
+            known(&devices::SIRI_REMOTE, false, false, false),
+        ];
+        s
+    }
+
+    #[test]
+    fn au05_alone_has_no_device_submenu_and_the_same_header() {
+        let mut s = au05_alone();
+        let v = view(&s);
+        assert_eq!(v.devices, None);
+        assert_eq!(v.header, "Keypad: connected");
+
+        let st = s.status.as_mut().unwrap();
+        st.battery = Some(agentally_api::Battery {
+            millivolts: 4100,
+            percent: Some(80),
+            charging: Some(true),
+        });
+        assert_eq!(view(&s).header, "Keypad: battery 80%, charging");
+        s.status.as_mut().unwrap().key_unit_online = Some(false);
+        assert_eq!(view(&s).header, "Keypad: off or asleep");
+        let st = s.status.as_mut().unwrap();
+        st.connected = false;
+        st.devices[0].present = false;
+        let v = view(&s);
+        assert_eq!(v.header, "Keypad: receiver not connected");
+        assert_eq!(v.devices, None);
+    }
+
+    #[test]
+    fn header_names_the_active_device() {
+        let mut s = online(vec![]);
+        let st = s.status.as_mut().unwrap();
+        st.device = Some(info(&devices::SIRI_REMOTE, false));
+        st.battery = Some(agentally_api::Battery {
+            millivolts: 0,
+            percent: Some(80),
+            charging: None,
+        });
+        assert_eq!(view(&s).header, "Siri Remote: battery 80%");
+        s.status.as_mut().unwrap().battery = None;
+        assert_eq!(view(&s).header, "Siri Remote: connected");
+        s.status.as_mut().unwrap().connected = false;
+        assert_eq!(view(&s).header, "Siri Remote: not connected");
+    }
+
+    #[test]
+    fn device_submenu_lists_automatic_then_set_up_devices_with_the_active_marked() {
+        let mut s = au05_alone();
+        let st = s.status.as_mut().unwrap();
+        st.device = Some(info(&devices::SIRI_REMOTE, false));
+        st.devices = vec![
+            known(&devices::AU05, true, false, false),
+            known(&devices::SIRI_REMOTE, true, true, true),
+        ];
+        let d = view(&s).devices.expect("a choice of two");
+        assert!(!d.automatic);
+        let item = |id: &str, label: &str, active, present| DeviceItem {
+            id: id.into(),
+            label: label.into(),
+            active,
+            present,
+        };
+        assert_eq!(
+            d.items,
+            [
+                item("auto", "Automatic", false, true),
+                item("au05", "Ulanzi AU05 (not connected)", false, false),
+                item("siri_remote", "Siri Remote", true, true),
+            ]
+        );
+
+        // Chosen automatically: Automatic is marked too.
+        s.status.as_mut().unwrap().device = Some(info(&devices::SIRI_REMOTE, true));
+        let d = view(&s).devices.unwrap();
+        assert!(d.automatic);
+        assert!(d.items[0].active && d.items[2].active);
+
+        // A device never set up is not offered.
+        let st = s.status.as_mut().unwrap();
+        st.devices[0].set_up = false;
+        assert_eq!(view(&s).devices, None, "nothing else to choose");
+
+        s.running = false;
+        assert_eq!(view(&s).devices, None);
+    }
+
+    #[test]
+    fn old_daemon_status_reads_as_keypad() {
+        // agentallyd before devices: no `device` or `devices` fields.
+        let json = r#"{"daemon":"0.3.20","connected":true,"serial":null,
+            "receiver_firmware":null,"key_unit_firmware":null,"key_unit_online":true,
+            "mode":null,"battery":{"millivolts":4000,"percent":70,"charging":false},
+            "heartbeats_sent":0,"last_echo_ms_ago":null,"last_input_ms_ago":null,
+            "subscribers":1,"agent_state":"idle","sessions":0,"lights":null,
+            "lighting_mode":null,"config_path":null,"config_error":null,
+            "injection_error":null}"#;
+        let st: Status = serde_json::from_str(json).unwrap();
+        let snap = Snapshot {
+            running: true,
+            status: Some(st),
+            ..Snapshot::default()
+        };
+        let v = view(&snap);
+        assert_eq!(v.header, "Keypad: battery 70%");
+        assert_eq!(v.devices, None);
     }
 }

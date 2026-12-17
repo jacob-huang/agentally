@@ -65,6 +65,28 @@ what they can change (below) and how it is set up now, then ask.
 - Agent states, most urgent first (the LEDs show the most urgent across
   all sessions): listening, waiting, error, working, done, idle.
 
+## Other devices
+
+Each device has its own layout; the AU05's are the plain `[bindings.*]`,
+`[lights.*]`, `voice.cancel` and `[profiles.<name>.bindings.*]` (the same as
+`[devices.au05.*]`; never set one thing both ways). The Siri Remote
+(`siri_remote`) has controls `select`, `up`, `down`, `left`, `right`, `back`,
+`tv`, `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`, no
+lights, and only the same gestures (nothing turns). Its driver is not
+available yet, so its layout can be written but does nothing. Which
+device is driven: `agentally device list`, `agentally device use <id|auto>`.
+
+    [devices.siri_remote]
+    voice_cancel = "back"
+
+    [devices.siri_remote.bindings.back]
+    tap = "Escape"
+
+    [profiles.browser]
+    match = ["firefox"]
+    [profiles.browser.devices.siri_remote.bindings.up]
+    tap = "PageUp"
+
 ## Recipes
 
 Examples of the syntax, not the defaults (`agentally config defaults` has

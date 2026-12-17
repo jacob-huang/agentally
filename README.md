@@ -80,6 +80,19 @@ menu.
   the firmware so the key unit can sleep; the next press wakes agentally and
   still counts. Stopping the daemon restores your own LED settings.
 
+## Devices
+
+- **Ulanzi AU05 keypad**: supported, everything on this page.
+- **Siri Remote (2nd generation)**: in progress. The layout, switching and
+  menus are in place, but its driver is not, so choosing it answers "the
+  Siri Remote is not supported yet". Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
+
+`agentally device list` shows the devices, `agentally device use <id|auto>`
+chooses one (automatic is the default), and the menus have a **Device**
+submenu once a second device is set up. Each device has its own bindings
+under `[devices.<id>]` ([docs/CONFIG.md](docs/CONFIG.md#devices)); with only
+a keypad nothing changes.
+
 ## What the lights mean
 
 Most urgent first:
@@ -244,7 +257,7 @@ the keys back to the firmware (after 5 idle minutes).
 
 ## Documentation
 
-- [docs/CONFIG.md](docs/CONFIG.md): bindings, gestures, macros, LED patterns, hook mapping, Orca, timings
+- [docs/CONFIG.md](docs/CONFIG.md): devices, bindings, gestures, macros, LED patterns, hook mapping, Orca, timings
 - [docs/API.md](docs/API.md): the socket API for your own tools, status bars and agent integrations
 - [docs/LIGHTS.md](docs/LIGHTS.md): every agent state, what it looks like and what sets it
 - [docs/VOICE.md](docs/VOICE.md): dictation, delivery choices, speech models measured

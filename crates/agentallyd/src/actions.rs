@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use agentally_api::{Button, Gesture};
+use agentally_api::Gesture;
 use agentally_config::{keys, Action, Combo, Step};
 
 use crate::keyboard::{Keyboard, OPEN_HINT, PERMISSION_HINT};
@@ -16,11 +16,12 @@ use crate::keyboard::{Keyboard, OPEN_HINT, PERMISSION_HINT};
 pub enum Job {
     Run {
         action: Action,
-        control: Button,
+        /// The control's name (`key1`, `select`).
+        control: &'static str,
         gesture: Gesture,
     },
     /// Release whatever `{ hold = … }` holds for this control.
-    Release(Button),
+    Release(&'static str),
     /// Type dictated text; characters with no US-layout key are replaced
     /// by a close ASCII equivalent or dropped.
     Type(String),
@@ -57,7 +58,7 @@ struct Worker {
     kb: Option<Keyboard>,
     error: Arc<Mutex<Option<String>>>,
     last_attempt: Option<Instant>,
-    held: HashMap<Button, Combo>,
+    held: HashMap<&'static str, Combo>,
 }
 
 impl Worker {
@@ -92,7 +93,7 @@ impl Worker {
         }
     }
 
-    fn run(&mut self, action: Action, control: Button, gesture: Gesture) {
+    fn run(&mut self, action: Action, control: &'static str, gesture: Gesture) {
         match action {
             // Voice actions are carried out by the device thread and `voice`.
             Action::None
@@ -129,7 +130,7 @@ impl Worker {
         }
     }
 
-    fn release(&mut self, control: Button) {
+    fn release(&mut self, control: &'static str) {
         if let Some(c) = self.held.remove(&control) {
             self.with_kb(|kb| kb.up(&c.mods, c.key));
         }
@@ -146,14 +147,14 @@ fn type_text(kb: &mut Keyboard, text: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-fn spawn_command(cmd: &str, control: Button, gesture: Gesture) {
+fn spawn_command(cmd: &str, control: &str, gesture: Gesture) {
     let spawned = Command::new("sh")
         .arg("-c")
         .arg(cmd)
-        .env("AGENTALLY_CONTROL", control.name())
+        .env("AGENTALLY_CONTROL", control)
         .env("AGENTALLY_GESTURE", gesture.name())
         // The names before 0.3.0, for commands written then.
-        .env("VIBEKEY_CONTROL", control.name())
+        .env("VIBEKEY_CONTROL", control)
         .env("VIBEKEY_GESTURE", gesture.name())
         .stdin(Stdio::null())
         .stdout(Stdio::null())

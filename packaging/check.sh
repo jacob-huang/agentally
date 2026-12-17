@@ -74,9 +74,24 @@ if [ "$mac" = 0 ] && command -v agentally-tray >/dev/null && [ -n "${WAYLAND_DIS
     fi
 fi
 
+# The keypad's own checks (receiver, key unit, input grab, key table) run
+# when the AU05 is the active device, or when agentallyd does not say (an
+# older one, which has only the AU05).
+# Read from the status JSON's device id (the name is for people); a null or
+# missing device is an older daemon.
+is_au05() {
+    j=$("$agentally" status --json 2>/dev/null | tr -d ' \n')
+    case "$j" in
+    *'"device":{"id":"'*) echo "$j" | grep -q '"device":{"id":"au05"' ;;
+    *) true ;;
+    esac
+}
+
 # Give a fresh daemon time to connect, read the key table and poll Orca.
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-    "$agentally" status 2>/dev/null | grep -q "key unit *online" && break
+    s0=$("$agentally" status 2>/dev/null)
+    is_au05 || break
+    echo "$s0" | grep -q "key unit *online" && break
     sleep 1
 done
 sleep 6
@@ -93,7 +108,10 @@ fi
 
 echo "device"
 echo "$st" | grep -E "^update" | sed 's/^/  --    /'
-if echo "$st" | grep -q "receiver *connected"; then
+echo "$st" | grep -E "^device: " | sed 's/^/  --    /'
+if ! is_au05; then
+    :
+elif echo "$st" | grep -q "receiver *connected"; then
     pass "receiver connected"
 else
     # Plugged in elsewhere (a KVM switch) is not a fault of the install.
@@ -105,7 +123,7 @@ else
     pass "key actions ready"
 fi
 
-if echo "$st" | grep -q "receiver *connected"; then
+if is_au05 && echo "$st" | grep -q "receiver *connected"; then
     if echo "$st" | grep -q "key unit *online"; then pass "key unit online"; else fail "key unit offline (press a key to wake it)"; fi
     if echo "$st" | grep -q "vendor mode"; then
         pass "vendor mode"

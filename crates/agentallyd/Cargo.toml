@@ -13,6 +13,7 @@ agentally-hid.workspace = true
 agentally-proto.workspace = true
 agentally-config.workspace = true
 libc = "0.2"
+serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
 signal-hook = "0.3"

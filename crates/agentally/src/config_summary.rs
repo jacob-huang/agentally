@@ -1,30 +1,31 @@
 //! `agentally config summary`: the settings in effect, in words, for people
-//! ("Show settings…" in the menus opens it in a terminal). What each key and
-//! knob gesture does, per-application profiles, lights, voice and timing;
-//! settings from the user's file are marked "(yours)".
+//! ("Show settings…" in the menus opens it in a terminal). What each gesture
+//! on one device's controls does, per-application profiles, lights, voice
+//! and timing; settings from the user's file are marked "(yours)".
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agentally_api::{AgentState, Button, Gesture};
+use agentally_api::devices::{self, ControlSpec, DeviceKind};
+use agentally_api::{AgentState, Gesture, Message, Request};
 use agentally_config::{Action, Config, DeliverMode, StateLights, Step, Stt};
 
 const YOURS: &str = " (yours)";
 
-fn control_name(b: Button) -> &'static str {
-    match b {
-        Button::Key1 => "Top key",
-        Button::Key2 => "Middle key",
-        Button::Key3 => "Bottom key",
-        Button::Knob => "Knob",
-    }
+/// The control's label as a heading: "the top key" → "Top key".
+fn control_name(c: &ControlSpec) -> String {
+    let label = c.label.strip_prefix("the ").unwrap_or(c.label);
+    let mut cs = label.chars();
+    cs.next()
+        .map(|f| f.to_uppercase().collect::<String>() + cs.as_str())
+        .unwrap_or_default()
 }
 
-fn gesture_name(b: Button, g: Gesture) -> &'static str {
-    match (b, g) {
-        (Button::Knob, Gesture::Tap) => "press",
-        (Button::Knob, Gesture::Double) => "double press",
+fn gesture_name(c: &ControlSpec, g: Gesture) -> &'static str {
+    match (c.turns, g) {
+        (true, Gesture::Tap) => "press",
+        (true, Gesture::Double) => "double press",
         (_, Gesture::Tap) => "tap",
         (_, Gesture::Double) => "double tap",
         (_, Gesture::Hold) => "hold",
@@ -37,9 +38,9 @@ fn gesture_name(b: Button, g: Gesture) -> &'static str {
 }
 
 /// The gestures a control has, in the order people think of them.
-fn gestures(b: Button) -> &'static [Gesture] {
-    match b {
-        Button::Knob => &[
+fn gestures(c: &ControlSpec) -> &'static [Gesture] {
+    match c.turns {
+        true => &[
             Gesture::Tap,
             Gesture::Double,
             Gesture::Hold,
@@ -208,20 +209,32 @@ fn local_model() -> Option<String> {
     }
 }
 
-/// The summary of `config`; `defaults` marks what differs from them as the
-/// user's.
+/// The summary of `config` for the AU05; `defaults` marks what differs from
+/// them as the user's.
+#[cfg(test)]
 pub fn summary(config: &Config, defaults: &Config) -> String {
+    device_summary(config, defaults, &devices::AU05)
+}
+
+/// The summary of `config` with `kind`'s layout.
+pub fn device_summary(config: &Config, defaults: &Config, kind: &DeviceKind) -> String {
     let mut out = String::new();
     let mine = |yes: bool| if yes { YOURS } else { "" };
+    let layout = config.layout(kind.id);
+    let default_layout = defaults.layout(kind.id);
 
-    out.push_str("KEYS AND KNOB\n");
-    for b in Button::ALL {
-        let bound: Vec<(Gesture, &Action)> = gestures(b)
+    if kind.id == devices::AU05.id {
+        out.push_str("KEYS AND KNOB\n");
+    } else {
+        let _ = writeln!(out, "{} BUTTONS", kind.name.to_uppercase());
+    }
+    for c in kind.controls {
+        let bound: Vec<(Gesture, &Action)> = gestures(c)
             .iter()
-            .map(|g| (*g, config.action(b, *g)))
+            .map(|g| (*g, layout.action(c.name, *g)))
             .filter(|(_, a)| !matches!(a, Action::None))
             .collect();
-        let _ = writeln!(out, "  {}", control_name(b));
+        let _ = writeln!(out, "  {}", control_name(c));
         if bound.is_empty() {
             let _ = writeln!(out, "    (does nothing)");
         }
@@ -229,42 +242,50 @@ pub fn summary(config: &Config, defaults: &Config) -> String {
             let _ = writeln!(
                 out,
                 "    {:<22}{}{}",
-                gesture_name(b, g),
+                gesture_name(c, g),
                 describe(a),
-                mine(a != defaults.action(b, g))
+                mine(a != default_layout.action(c.name, g))
             );
         }
     }
 
-    let profiles = config.profiles();
+    let profiles: Vec<_> = config
+        .profiles()
+        .iter()
+        .map(|p| (p, p.bindings(kind.id)))
+        .filter(|(_, b)| !b.is_empty() || kind.id == devices::AU05.id)
+        .collect();
     if !profiles.is_empty() {
         out.push_str("\nPER APPLICATION (these replace the gestures they list)\n");
-        for p in profiles {
+        for (p, bindings) in profiles {
             let _ = writeln!(out, "  {} ({})", p.name, p.apps().join(", "));
-            for (b, g, a) in p.bindings() {
+            for (c, g, a) in bindings {
+                let Some(c) = kind.control(c) else { continue };
                 let _ = writeln!(
                     out,
                     "    {:<22}{}",
-                    format!("{} {}", control_name(b).to_lowercase(), gesture_name(b, g)),
+                    format!("{} {}", control_name(c).to_lowercase(), gesture_name(c, g)),
                     describe(a)
                 );
             }
         }
     }
 
-    out.push_str("\nLIGHTS (the most urgent agent's state shows)\n");
-    if !config.device.drive_lights {
-        let _ = writeln!(out, "  agentally leaves the lights alone{YOURS}");
-    } else {
-        for s in AgentState::ALL {
-            let l = config.lights(s);
-            let _ = writeln!(
-                out,
-                "  {:<17}{}{}",
-                state_name(s),
-                lights_text(&l),
-                mine(l != defaults.lights(s))
-            );
+    if kind.lights {
+        out.push_str("\nLIGHTS (the most urgent agent's state shows)\n");
+        if !config.device.drive_lights {
+            let _ = writeln!(out, "  agentally leaves the lights alone{YOURS}");
+        } else {
+            for s in AgentState::ALL {
+                let l = config.lights(s);
+                let _ = writeln!(
+                    out,
+                    "  {:<17}{}{}",
+                    state_name(s),
+                    lights_text(&l),
+                    mine(l != defaults.lights(s))
+                );
+            }
         }
     }
 
@@ -314,12 +335,12 @@ pub fn summary(config: &Config, defaults: &Config) -> String {
             mine(v.replace != d.replace)
         );
     }
-    if let Some(c) = v.cancel {
+    if let Some(c) = layout.voice_cancel().and_then(|c| kind.control(c)) {
         let _ = writeln!(
             out,
             "  {} cancels a recording{}",
             control_name(c).to_lowercase(),
-            mine(v.cancel != d.cancel)
+            mine(layout.voice_cancel() != default_layout.voice_cancel())
         );
     }
     let _ = writeln!(
@@ -349,18 +370,20 @@ pub fn summary(config: &Config, defaults: &Config) -> String {
         seconds(config.sessions.done_decay),
         mine(config.sessions.done_decay != defaults.sessions.done_decay)
     );
-    let _ = writeln!(
-        out,
-        "  {}{}",
-        match config.device.idle_handoff {
-            Some(t) => format!(
-                "after {} without input the keys go back to the keypad's own",
-                seconds(t)
-            ),
-            None => "agentally keeps the keys however long they are idle".into(),
-        },
-        mine(config.device.idle_handoff != defaults.device.idle_handoff)
-    );
+    if kind.id == devices::AU05.id {
+        let _ = writeln!(
+            out,
+            "  {}{}",
+            match config.device.idle_handoff {
+                Some(t) => format!(
+                    "after {} without input the keys go back to the keypad's own",
+                    seconds(t)
+                ),
+                None => "agentally keeps the keys however long they are idle".into(),
+            },
+            mine(config.device.idle_handoff != defaults.device.idle_handoff)
+        );
+    }
     // Only when set: by default every agent runs with its own model.
     let models: Vec<String> = agentally_api::agents::AGENTS
         .iter()
@@ -386,9 +409,23 @@ pub fn summary(config: &Config, defaults: &Config) -> String {
     out
 }
 
+/// The device `config summary` shows: `id` if given (`auto`: the active
+/// one), else the active one, else the AU05.
+fn pick_device(socket: &PathBuf, id: Option<&str>) -> Result<&'static DeviceKind, String> {
+    if let Some(id) = id.filter(|id| *id != "auto") {
+        return devices::find(id).ok_or_else(|| devices::unknown_device(id));
+    }
+    let active = match crate::simple(socket, &Request::Status) {
+        Ok(Message::Status { status }) => status.device.and_then(|d| devices::find(&d.id)),
+        _ => None,
+    };
+    Ok(active.unwrap_or(&devices::AU05))
+}
+
 /// `config summary`: the file's settings over the defaults, with a header
-/// and how to change them.
-pub fn run(socket: &PathBuf, path: &Path, pause: bool) -> Result<(), String> {
+/// and how to change them, for `device` (default: the active one).
+pub fn run(socket: &PathBuf, path: &Path, pause: bool, device: Option<&str>) -> Result<(), String> {
+    let kind = pick_device(socket, device)?;
     let defaults = Config::builtin();
     let (config, note) = match std::fs::read_to_string(path) {
         Ok(text) => match Config::parse(Some(&text)) {
@@ -409,7 +446,7 @@ pub fn run(socket: &PathBuf, path: &Path, pause: bool) -> Result<(), String> {
     if let Some(n) = note {
         println!("{n}");
     }
-    print!("{}", summary(&config, &defaults));
+    print!("{}", device_summary(&config, &defaults, kind));
     let agent = crate::configure::picked(Some(socket))
         .map_or("your coding agent".to_owned(), |a| a.name.to_owned());
     println!(
@@ -427,6 +464,19 @@ pub fn run(socket: &PathBuf, path: &Path, pause: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_means_the_active_device() {
+        // No daemon to ask: the active device is taken to be the AU05.
+        let none = PathBuf::from("/nonexistent/agentally.sock");
+        assert_eq!(pick_device(&none, Some("auto")).unwrap().id, "au05");
+        assert_eq!(pick_device(&none, None).unwrap().id, "au05");
+        assert_eq!(
+            pick_device(&none, Some("siri_remote")).unwrap().id,
+            "siri_remote"
+        );
+        assert!(pick_device(&none, Some("bogus")).is_err());
+    }
 
     #[test]
     fn coding_agent_models_show_only_when_set() {
@@ -485,6 +535,35 @@ mod tests {
             s.contains("  browser (firefox)\n    middle key tap        presses Ctrl+T"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn another_device_shows_its_own_layout() {
+        let d = Config::builtin();
+        let c = Config::parse(Some(
+            "[devices.siri_remote.bindings.back]\ntap = \"ctrl+c\"\n\
+             [devices.siri_remote]\nvoice_cancel = \"tv\"\n\
+             [profiles.browser]\nmatch = [\"firefox\"]\n[profiles.browser.bindings.key2]\ntap = \"ctrl+t\"\n\
+             [profiles.term]\nmatch = [\"orca\"]\n\
+             [profiles.term.devices.siri_remote.bindings.play_pause]\ntap = \"ctrl+l\"\n",
+        ))
+        .unwrap();
+        let s = device_summary(&c, &d, &devices::SIRI_REMOTE);
+        for want in [
+            "SIRI REMOTE BUTTONS\n",
+            "  Back\n    tap                   presses Ctrl+C (yours)\n",
+            "  Siri\n    double tap            starts dictation",
+            "  Power\n    (does nothing)\n",
+            "  tv cancels a recording (yours)\n",
+            "  term (orca)\n    play/pause tap        presses Ctrl+L\n",
+        ] {
+            assert!(s.contains(want), "missing {want:?} in\n{s}");
+        }
+        // Nothing of the AU05's: its keys, lights, profiles or idle handoff.
+        for not in ["KEYS AND KNOB", "LIGHTS", "browser", "keypad's own"] {
+            assert!(!s.contains(not), "{not:?} in\n{s}");
+        }
+        assert!(!device_summary(&d, &d, &devices::SIRI_REMOTE).contains(YOURS));
     }
 
     #[test]

@@ -66,6 +66,7 @@ fields not listed below, may change in any release.
 | `{"cmd":"orca.show","handle":"…"}` | `{"type":"ok"}`, or an error |
 | `{"cmd":"focus","app":"firefox","names":["org.mozilla.firefox"]}` | `{"type":"ok"}` |
 | `{"cmd":"voice.deliver","mode":"orca"}` | `{"type":"ok"}`, or an error |
+| `{"cmd":"device.use","device":"siri_remote"}` | `{"type":"ok"}`, or an error; `"auto"` means automatic (the present device used last) |
 
 - **session.update** creates or updates one agent session. `source` (your
   tool or agent's name) and `id` identify it; `state` is one of the
@@ -127,6 +128,11 @@ The stable fields of `status`:
 | `profile` | the bindings profile in effect for it (`null`: the base bindings) |
 | `update` | a newer agentally release, if the last check found one |
 | `problems` | what is wrong now, `[{"kind":"hooks","text":"Codex hooks are not reporting (Orca saw it work in web-shop)"}]`; absent when nothing is. `kind` is `config`, `key_actions`, `input_grab` or `hooks` (more may come); `text` is one line for people. `hooks`: Orca saw the agent start working and its hooks did not report within 90 s; cleared by its next hook |
+| `device` | the active device, `{"id":"au05","name":"Ulanzi AU05","short":"Keypad","controls":["key1","key2","key3","knob"],"lights":true,"battery":true,"settings":true,"automatic":false}`, or `null`; absent from older daemons |
+| `devices` | every device the daemon knows, `[{"id":"au05","name":"Ulanzi AU05","set_up":true,"present":true,"active":true}]`; absent from older daemons |
+
+Device ids are `au05` and `siri_remote`. Treat a missing `device` as the
+AU05.
 
 ## Sessions
 
@@ -167,6 +173,13 @@ current state.
 | `voice` | `state` (`recording`, `transcribing`, `delivered`, `empty`, `cancelled`, `error`), `detail` | dictation progress; `detail` is the text when delivered, the reason on error |
 | `voice_deliver` | `mode` | dictation delivery was switched |
 | `profile` | `name` (`null`: base bindings), `app` | the bindings profile changed with the focus |
+| `control` | `device`, `control`, `pressed` | a control of a device was pressed or released (any device; the AU05 also sends `button`) |
+| `control_turn` | `device`, `control`, `delta` | a turning control moved (the AU05 also sends `knob`) |
+| `control_gesture` | `device`, `control`, `gesture` | a gesture on a control of any device (the AU05 also sends `gesture`) |
+| `active_device` | `device` (`null`: none) | the active device, or how it was chosen, changed (`device.use`): read `status` again |
+
+Clients skip events whose `kind` they do not know, so older clients ignore
+the `control*` and `active_device` events.
 
 Status bars want `agent`, `sessions`, `device`, `battery` and `config`:
 read `status` and `sessions` again after each. Tools that act on the

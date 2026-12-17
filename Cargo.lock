@@ -91,6 +91,7 @@ dependencies = [
  "agentally-proto",
  "clap",
  "libc",
+ "serde",
  "serde_json",
  "signal-hook",
  "ureq",

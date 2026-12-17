@@ -1,4 +1,5 @@
-//! Microphone capture on macOS: an AudioQueue on the AU05's input device,
+//! Microphone capture on macOS: an AudioQueue on a named input device (or the
+//! system default input),
 //! converted by the system to 16 kHz mono signed 16-bit.
 //!
 //! Needs the Microphone permission. Without it macOS delivers silence, which
@@ -228,9 +229,12 @@ fn find_input(wanted: &str) -> Result<String, String> {
 }
 
 impl Capture {
-    /// Start recording from the input whose name or UID contains `source`.
-    pub fn start(source: &str) -> Result<Capture, String> {
-        let uid = CString::new(find_input(source)?).map_err(|e| e.to_string())?;
+    /// Start recording from the input whose name or UID contains `source`;
+    /// `None` is the system's default input (the queue's own default).
+    pub fn start(source: Option<&str>) -> Result<Capture, String> {
+        let uid = source
+            .map(|s| CString::new(find_input(s)?).map_err(|e| e.to_string()))
+            .transpose()?;
         let format = StreamFormat {
             sample_rate: super::voice::RATE.into(),
             format_id: four(b"lpcm"),
@@ -259,15 +263,17 @@ impl Capture {
                 AudioQueueNewInput(&format, on_buffer, user, null(), null(), 0, &mut queue),
             )?;
             let capture = Capture { queue, shared };
-            let cf = CFStringCreateWithCString(null(), uid.as_ptr(), UTF8);
-            let set = AudioQueueSetProperty(
-                queue,
-                CURRENT_DEVICE,
-                (&raw const cf).cast(),
-                size_of::<Ref>() as u32,
-            );
-            CFRelease(cf);
-            check("selecting the microphone", set)?;
+            if let Some(uid) = &uid {
+                let cf = CFStringCreateWithCString(null(), uid.as_ptr(), UTF8);
+                let set = AudioQueueSetProperty(
+                    queue,
+                    CURRENT_DEVICE,
+                    (&raw const cf).cast(),
+                    size_of::<Ref>() as u32,
+                );
+                CFRelease(cf);
+                check("selecting the microphone", set)?;
+            }
             for _ in 0..BUFFERS {
                 let mut buffer = null_mut();
                 check(

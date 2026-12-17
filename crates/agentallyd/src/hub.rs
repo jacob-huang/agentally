@@ -58,6 +58,9 @@ impl Configs {
     }
 }
 
+/// Where the device thread answers a `device.use` request.
+pub type UseReply = std::sync::mpsc::Sender<Result<(), String>>;
+
 /// Lines buffered per subscriber before it is considered stuck and dropped.
 const SUBSCRIBER_BACKLOG: usize = 256;
 
@@ -92,6 +95,9 @@ pub struct Hub {
             std::sync::mpsc::Sender<crate::devsettings::Reply>,
         )>,
     >,
+    /// A `device.use` request for the device thread (a device id or
+    /// `auto`), with where to send the outcome.
+    pub use_device: Mutex<Option<(String, UseReply)>>,
 }
 
 impl Hub {
@@ -106,6 +112,7 @@ impl Hub {
             update: Mutex::default(),
             repair: Mutex::default(),
             device_settings: Mutex::default(),
+            use_device: Mutex::default(),
         }
     }
 
@@ -302,13 +309,16 @@ pub fn now_ms() -> u64 {
 #[cfg(test)]
 mod focus_tests {
     use super::*;
-    use agentally_api::{Button, Gesture};
+    use agentally_api::Gesture;
     use agentally_config::Action;
 
     const PROFILES: &str = "[profiles.browser]\nmatch = [\"firefox\"]\n[profiles.browser.bindings.knob]\nright = \"Ctrl+Tab\"\n";
 
     fn right(h: &Hub) -> Action {
-        h.config().action(Button::Knob, Gesture::Right).clone()
+        h.config()
+            .layout("au05")
+            .action("knob", Gesture::Right)
+            .clone()
     }
 
     #[test]

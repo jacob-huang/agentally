@@ -1,0 +1,108 @@
+//! The catalog of devices agentally can drive: each one's controls and
+//! capabilities. Pure data; the daemon's drivers and the menus read it.
+
+/// One control (key, knob, button) of a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ControlSpec {
+    /// Name in config tables, events and the CLI: `key1`, `select`.
+    pub name: &'static str,
+    /// A phrase for people: "the top key", "the knob", "Select".
+    pub label: &'static str,
+    /// The control turns (reports steps), like a knob.
+    pub turns: bool,
+}
+
+/// A kind of device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceKind {
+    /// Stable id used in config, the state file and the API.
+    pub id: &'static str,
+    /// Display name.
+    pub name: &'static str,
+    /// Short name for menus.
+    pub short: &'static str,
+    pub controls: &'static [ControlSpec],
+    /// Has lights agentally can drive.
+    pub lights: bool,
+    /// Reports a battery level.
+    pub battery: bool,
+    /// Has settings stored on the device.
+    pub settings: bool,
+}
+
+const fn key(name: &'static str, label: &'static str) -> ControlSpec {
+    ControlSpec {
+        name,
+        label,
+        turns: false,
+    }
+}
+
+/// The Ulanzi AU05 keypad.
+pub const AU05: DeviceKind = DeviceKind {
+    id: "au05",
+    name: "Ulanzi AU05",
+    short: "Keypad",
+    controls: &[
+        key("key1", "the top key"),
+        key("key2", "the middle key"),
+        key("key3", "the bottom key"),
+        ControlSpec {
+            name: "knob",
+            label: "the knob",
+            turns: true,
+        },
+    ],
+    lights: true,
+    battery: true,
+    settings: true,
+};
+
+/// The Apple TV Siri Remote.
+pub const SIRI_REMOTE: DeviceKind = DeviceKind {
+    id: "siri_remote",
+    name: "Siri Remote",
+    short: "Siri Remote",
+    controls: &[
+        key("select", "Select"),
+        key("up", "Up"),
+        key("down", "Down"),
+        key("left", "Left"),
+        key("right", "Right"),
+        key("back", "Back"),
+        key("tv", "TV"),
+        key("play_pause", "Play/Pause"),
+        key("siri", "Siri"),
+        key("volume_up", "Volume Up"),
+        key("volume_down", "Volume Down"),
+        key("mute", "Mute"),
+        key("power", "Power"),
+    ],
+    lights: false,
+    battery: true,
+    settings: false,
+};
+
+/// Every known device, the AU05 first.
+pub const ALL: &[&DeviceKind] = &[&AU05, &SIRI_REMOTE];
+
+/// The device with this id (`"auto"` is not a device).
+pub fn find(id: &str) -> Option<&'static DeviceKind> {
+    ALL.iter().copied().find(|d| d.id == id)
+}
+
+impl DeviceKind {
+    /// One of this device's controls by name.
+    pub fn control(&self, name: &str) -> Option<&'static ControlSpec> {
+        self.controls.iter().find(|c| c.name == name)
+    }
+}
+
+/// The error for an id that is neither `auto` nor a known device, listing
+/// the ids that are.
+pub fn unknown_device(id: &str) -> String {
+    let ids: Vec<&str> = std::iter::once("auto")
+        .chain(ALL.iter().map(|d| d.id))
+        .collect();
+    format!("unknown device {id:?} ({})", ids.join(", "))
+}

@@ -220,6 +220,15 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum DeviceAction {
+    /// List the devices agentally knows, and which one it drives.
+    List {
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Drive this device (au05, siri_remote), or `auto`: whichever present
+    /// device was used last.
+    Use { device: String },
     /// Change one setting on the keypad, then read it back.
     /// A value it already has is not written again.
     Set {
@@ -270,6 +279,10 @@ enum ConfigAction {
         /// Wait for Enter before exiting (in its own window).
         #[arg(long, hide = true)]
         pause: bool,
+        /// Show this device's layout (au05, siri_remote); default: the
+        /// active one.
+        #[arg(long)]
+        device: Option<String>,
     },
     /// Open your coding agent in a terminal, asked to help you configure
     /// agentally ("Configure with …" in the menus): the one you chose, else
@@ -716,8 +729,14 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
         }
         Cmd::FixLights => return fix_lights::run(path),
         Cmd::Device { json, action } => {
-            let set = action.map(|DeviceAction::Set { setting, value }| (setting, value));
-            return device::run(path, set, json);
+            return match action {
+                Some(DeviceAction::List { json }) => device::list(path, json),
+                Some(DeviceAction::Use { device }) => device::use_device(path, &device),
+                Some(DeviceAction::Set { setting, value }) => {
+                    device::run(path, Some((setting, value)), json)
+                }
+                None => device::run(path, None, json),
+            };
         }
         Cmd::Update {
             check: true, json, ..
@@ -765,12 +784,25 @@ fn run(path: &PathBuf, cmd: Cmd) -> Result<(), String> {
                 // An event this version does not know (a newer daemon) is
                 // skipped.
                 } else if let Ok(Message::Event { event, .. }) = serde_json::from_str(line) {
-                    println!("{:9.3}  {}", t0.elapsed().as_secs_f64(), describe(&event));
+                    if shown_in_monitor(&event) {
+                        println!("{:9.3}  {}", t0.elapsed().as_secs_f64(), describe(&event));
+                    }
                 }
             }
         }
     }
     Ok(())
+}
+
+/// Whether `agentally monitor` (without `--json`) prints an event. The
+/// AU05's `control*` events repeat its `button`, `knob` and `gesture` ones.
+fn shown_in_monitor(e: &Event) -> bool {
+    match e {
+        Event::Control { device, .. }
+        | Event::ControlTurn { device, .. }
+        | Event::ControlGesture { device, .. } => device != agentally_api::devices::AU05.id,
+        _ => true,
+    }
 }
 
 fn describe(e: &Event) -> String {
@@ -810,6 +842,27 @@ fn describe(e: &Event) -> String {
             }
         ),
         Event::Sessions { count } => format!("sessions changed ({count})"),
+        Event::Control {
+            device,
+            control,
+            pressed,
+        } => format!(
+            "{device} {control} {}",
+            if *pressed { "down" } else { "up" }
+        ),
+        Event::ControlTurn {
+            device,
+            control,
+            delta,
+        } => format!("{device} {control} {delta:+}"),
+        Event::ControlGesture {
+            device,
+            control,
+            gesture,
+        } => format!("gesture {device} {control} {}", gesture.name()),
+        Event::ActiveDevice { device } => {
+            format!("active device → {}", device.as_deref().unwrap_or("none"))
+        }
         Event::Config { error: None } => "config applied".into(),
         Event::Config { error: Some(e) } => {
             format!("config not applied, previous config in effect: {e}")
@@ -850,10 +903,22 @@ fn mode_name(m: Option<Mode>) -> &'static str {
 
 fn print_status(s: &Status) {
     println!("daemon            {}", s.daemon);
+    if let Some(d) = &s.device {
+        println!(
+            "device: {} ({})",
+            d.name,
+            if d.automatic { "automatic" } else { "chosen" }
+        );
+    }
     if let Some(v) = &s.update {
         println!("update            {v} is available; install it with `agentally update`");
     }
-    if s.connected {
+    if s.device
+        .as_ref()
+        .is_some_and(|d| d.id != agentally_api::devices::AU05.id)
+    {
+        // The receiver lines below describe the AU05.
+    } else if s.connected {
         print_device(s);
     } else {
         match &s.conflict {
@@ -1010,8 +1075,14 @@ fn config_cmd(socket: &PathBuf, action: ConfigAction) -> Result<(), String> {
             config_guide::open_in_editor(&path)?;
             println!("opened {}", path.display());
         }
-        ConfigAction::Summary { window: true, .. } => configure::summary_window(&path)?,
-        ConfigAction::Summary { pause, .. } => config_summary::run(socket, &path, pause)?,
+        ConfigAction::Summary {
+            window: true,
+            device,
+            ..
+        } => configure::summary_window(&path, device.as_deref())?,
+        ConfigAction::Summary { pause, device, .. } => {
+            config_summary::run(socket, &path, pause, device.as_deref())?
+        }
         ConfigAction::Agent {
             name,
             choose,
@@ -1105,4 +1176,46 @@ fn keys_cmd(path: &std::path::PathBuf, refresh: bool) -> Result<(), String> {
         }
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agentally_api::{Button, Gesture};
+
+    #[test]
+    fn monitor_shows_au05_inputs_once() {
+        let control = |device: &str| Event::Control {
+            device: device.into(),
+            control: "key1".into(),
+            pressed: true,
+        };
+        // The AU05 already has `button`, `knob` and `gesture` lines.
+        assert!(!shown_in_monitor(&control("au05")));
+        assert!(!shown_in_monitor(&Event::ControlTurn {
+            device: "au05".into(),
+            control: "knob".into(),
+            delta: 1,
+        }));
+        assert!(!shown_in_monitor(&Event::ControlGesture {
+            device: "au05".into(),
+            control: "key1".into(),
+            gesture: Gesture::Tap,
+        }));
+        assert!(shown_in_monitor(&control("siri_remote")));
+        assert!(shown_in_monitor(&Event::ControlGesture {
+            device: "siri_remote".into(),
+            control: "select".into(),
+            gesture: Gesture::Tap,
+        }));
+        assert!(shown_in_monitor(&Event::Button {
+            button: Button::Key1,
+            pressed: true,
+        }));
+        assert!(shown_in_monitor(&Event::Gesture {
+            control: Button::Key1,
+            gesture: Gesture::Tap,
+        }));
+        assert!(shown_in_monitor(&Event::Knob { delta: -1 }));
+    }
 }

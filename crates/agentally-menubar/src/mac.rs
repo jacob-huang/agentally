@@ -46,6 +46,8 @@ struct Ivars {
     agents: RefCell<Vec<&'static str>>,
     /// The delivery modes, by tag in the "Dictation" submenu.
     deliver: RefCell<Vec<&'static str>>,
+    /// The device ids (`auto` first), by tag in the "Device" submenu.
+    devices: RefCell<Vec<String>>,
 }
 
 /// The app an agent runs in: the nearest of its processes that is a
@@ -162,6 +164,17 @@ define_class!(
             crate::edit::deliver("default");
         }
 
+        /// Make this the active device (`agentally device use`).
+        #[unsafe(method(useDevice:))]
+        fn use_device(&self, sender: &NSMenuItem) {
+            let id = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|i| self.ivars().devices.borrow().get(i).cloned());
+            if let Some(id) = id {
+                crate::edit::use_device(&id);
+            }
+        }
+
         /// Hide until the next login; agentally keeps running.
         #[unsafe(method(hide:))]
         fn hide(&self, _sender: &NSMenuItem) {
@@ -184,6 +197,7 @@ impl Target {
             fronts: RefCell::new(vec![]),
             agents: RefCell::new(vec![]),
             deliver: RefCell::new(vec![]),
+            devices: RefCell::new(vec![]),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -498,6 +512,23 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
         }
         let holder = NSMenuItem::new(mtm);
         holder.setTitle(&NSString::from_str(&d.title));
+        holder.setSubmenu(Some(&sub));
+        menu.addItem(&holder);
+    }
+    if let Some(d) = &v.devices {
+        *target.ivars().devices.borrow_mut() = d.items.iter().map(|i| i.id.clone()).collect();
+        let sub = NSMenu::new(mtm);
+        // "Automatic" and the device it picked are both marked.
+        for (i, it) in d.items.iter().enumerate() {
+            let m = action_item(mtm, target, &it.label, sel!(useDevice:));
+            m.setTag(i as isize);
+            if it.active {
+                m.setState(objc2_app_kit::NSControlStateValueOn);
+            }
+            sub.addItem(&m);
+        }
+        let holder = NSMenuItem::new(mtm);
+        holder.setTitle(&NSString::from_str(view::DEVICE));
         holder.setSubmenu(Some(&sub));
         menu.addItem(&holder);
     }

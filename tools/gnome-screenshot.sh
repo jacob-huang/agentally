@@ -7,8 +7,10 @@
 #
 #   tools/gnome-screenshot.sh [SUBMENU] [OUT.png]
 #
-# SUBMENU is the submenu shown open: dictation (default), agent or none.
-# OUT defaults to docs/screenshots/linux-gnome.png.
+# SUBMENU is the submenu shown open: dictation (default), agent, device or
+# none. `device` also makes up a second device (the Siri Remote, active; the
+# keypad set up but not connected), so the header names it and the Device
+# submenu shows. OUT defaults to docs/screenshots/linux-gnome.png.
 # Needs gnome-shell, gdbus, dbus-run-session and python3 with PIL; optipng
 # makes the file smaller when present.
 set -euo pipefail
@@ -17,7 +19,7 @@ if [ -z "${AGENTALLY_SHOT_DIR:-}" ]; then
     repo=$(cd "$(dirname "$0")/.." && pwd)
     submenu=${1:-dictation}
     out=$(realpath -m "${2:-$repo/docs/screenshots/linux-gnome.png}")
-    case $submenu in dictation|agent|none) ;; *) sed -n '9,12p' "$0"; exit 2 ;; esac
+    case $submenu in dictation|agent|device|none) ;; *) sed -n '9,14p' "$0"; exit 2 ;; esac
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$repo/Cargo.toml" | head -1)
     S=$(mktemp -d)
     trap 'rm -rf "$S"' EXIT
@@ -77,7 +79,14 @@ SESSIONS='[
  {"n":4,"mark":"4","agent":"pi","source":"pi","id":"d","state":"working","cwd":"/p/data-pipeline","updated_ms_ago":60000}]'
 STATUS="{\"connected\": true, \"daemon\": \"$AGENTALLY_SHOT_VERSION\", \"agent_state\": \"waiting\",
  \"battery\": {\"millivolts\": 4000, \"percent\": 80, \"charging\": false}, \"update\": null, \"problems\": [],
- \"voice_deliver\": \"type\", \"voice_deliver_switched\": false}"
+ \"voice_deliver\": \"type\", \"voice_deliver_switched\": false"
+if [ "$AGENTALLY_SHOT_SUBMENU" = device ]; then
+    STATUS="$STATUS, \"device\": {\"id\": \"siri_remote\", \"name\": \"Siri Remote\", \"short\": \"Siri Remote\",
+ \"controls\": [], \"lights\": false, \"battery\": true, \"settings\": false, \"automatic\": false},
+ \"devices\": [{\"id\": \"au05\", \"name\": \"Ulanzi AU05\", \"set_up\": true, \"present\": false, \"active\": false},
+ {\"id\": \"siri_remote\", \"name\": \"Siri Remote\", \"set_up\": true, \"present\": true, \"active\": true}]"
+fi
+STATUS="$STATUS}"
 AGENTS='[{"id":"claude","name":"Claude Code","picked":true},{"id":"codex","name":"Codex"},{"id":"pi","name":"pi"}]'
 # Made-up state in place of the daemon's and the CLI's, kept on every render.
 ev "const i = $I; const r = i._render.bind(i);
@@ -90,6 +99,7 @@ sleep 2
 case $AGENTALLY_SHOT_SUBMENU in
     dictation) ev "$I._dictation.setSubmenuShown(true); 'ok'" >/dev/null ;;
     agent) ev "$I._agentMenu.setSubmenuShown(true); 'ok'" >/dev/null ;;
+    device) ev "$I._deviceMenu.setSubmenuShown(true); 'ok'" >/dev/null ;;
 esac
 sleep 1
 ev "$I.menu._getMenuItems().filter(i => i.visible).map(i => i.label ? i.label.text : '—').join(' | ')" \

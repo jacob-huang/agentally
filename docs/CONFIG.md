@@ -272,7 +272,7 @@ and where the text goes. Setup and troubleshooting are in
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `voice.source` | `"auto"` | Microphone: a PipeWire node, or on macOS part of an input device's name; `auto` finds the AU05 |
+| `voice.source` | `"auto"` | Microphone: a PipeWire node, or on macOS part of an input device's name; `auto` is the AU05's microphone while it is the active device, else the default input |
 | `voice.capture` | `""` | Custom capture command instead of the built-in capture (`pw-record` on Linux): raw s16le mono 16 kHz on stdout until killed |
 | `voice.cancel` | `"key3"` | Pressing this while recording discards the recording (and does nothing else); `"none"` disables |
 | `voice.max_s` | 120 | Recording stops by itself after this long |
@@ -356,6 +356,45 @@ choice. Agents: `claude`, `codex`, `pi`, `gemini`, `qwen`.
 
 A mistake elsewhere in the file does not cost the fix model: `agentally fix`
 reads only this table.
+
+## Devices
+
+agentally drives one device at a time: the Ulanzi AU05 keypad (`au05`),
+and, once its driver exists, the Siri Remote (`siri_remote`; today selecting
+it answers "the Siri Remote is not supported yet"). `agentally device list`
+shows them and `agentally device use <id|auto>` chooses; automatic (the
+default) uses the device that is attached, the one used last if several.
+
+Each device has its own layout, with the same gestures and actions as
+above:
+
+    [devices.siri_remote]
+    voice_cancel = "back"                # the control that throws a recording away
+
+    [devices.siri_remote.bindings.select]
+    tap = "voice_submit"
+
+    [devices.siri_remote.bindings.play_pause]
+    tap = "orca_next"
+    double = "voice_deliver_toggle"
+
+    [devices.au05.lights.waiting]        # devices with lights only
+    key2 = "breathe"
+
+- The controls are the device's own (`agentally config defaults` lists the
+  Siri Remote's: `select`, `up`, `down`, `left`, `right`, `back`, `tv`,
+  `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`), and
+  only knobs turn.
+- The tables this page describes without `devices.` (`[bindings.*]`,
+  `[lights.*]`, `voice.cancel`, `[profiles.<name>.bindings.*]`) are the
+  AU05's and keep working. They are the same as `[devices.au05.*]`
+  (`voice_cancel`, `profiles.<name>.devices.au05.bindings.*`); set one
+  AU05 table in both forms and the file is an error. `[device]` stays where
+  it is (the AU05's hardware settings) and is not part of the per-device
+  layout.
+- Profiles take a device too: `[profiles.browser.devices.siri_remote.bindings.up]`.
+- `voice.source = "auto"` follows the device (see [VOICE.md](VOICE.md)).
+- Nothing changes for an AU05 alone: no file needs editing.
 
 ## Per-application profiles
 

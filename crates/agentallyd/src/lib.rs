@@ -5,10 +5,12 @@
 pub mod logline;
 
 pub mod actions;
+pub mod au05;
 #[cfg(target_os = "macos")]
 pub mod audioqueue;
 pub mod device;
 pub mod devsettings;
+pub mod driver;
 pub mod engine;
 #[cfg(target_os = "macos")]
 pub mod focus_macos;
@@ -24,6 +26,7 @@ pub mod native;
 pub mod orca;
 pub mod procinfo;
 pub mod repair;
+pub mod selection;
 pub mod server;
 pub mod sessions;
 #[cfg(target_os = "macos")]

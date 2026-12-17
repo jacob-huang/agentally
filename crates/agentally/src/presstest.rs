@@ -16,12 +16,73 @@ enum Seen {
     Closed,
 }
 
+/// What a message says was pressed, in words, or None if it is no press.
+/// Control events name the control by its label; `button` and `knob` are
+/// what an older agentallyd sends for the AU05.
+fn press_label(m: &Message) -> Option<String> {
+    let Message::Event { event, .. } = m else {
+        return None;
+    };
+    match event {
+        Event::Control {
+            device,
+            control,
+            pressed: true,
+        } => Some(
+            agentally_api::devices::find(device)
+                .and_then(|d| d.control(control))
+                .map_or_else(|| control.clone(), |c| c.label.to_owned()),
+        ),
+        Event::ControlTurn {
+            device, control, ..
+        } => Some(
+            match agentally_api::devices::find(device).and_then(|d| d.control(control)) {
+                Some(c) if device == agentally_api::devices::AU05.id => {
+                    format!("a {} turn", c.label.trim_start_matches("the "))
+                }
+                Some(c) => format!("{} turning", c.label),
+                None => format!("{control} turning"),
+            },
+        ),
+        Event::Button {
+            button,
+            pressed: true,
+        } => Some(
+            match button {
+                agentally_api::Button::Key1 => "the top key",
+                agentally_api::Button::Key2 => "the middle key",
+                agentally_api::Button::Key3 => "the bottom key",
+                agentally_api::Button::Knob => "the knob",
+            }
+            .to_owned(),
+        ),
+        Event::Knob { .. } => Some("a knob turn".to_owned()),
+        _ => None,
+    }
+}
+
 pub fn run(path: &PathBuf, timeout: u64) -> Result<u8, String> {
     let status = match crate::simple(path, &Request::Status)? {
         Message::Status { status } => status,
         other => return Err(format!("unexpected reply {other:?}")),
     };
-    if !status.connected {
+    // The AU05, or an agentallyd that only knows it.
+    let other = status
+        .device
+        .as_ref()
+        .filter(|d| d.id != agentally_api::devices::AU05.id);
+    let present = match other {
+        Some(d) => status.devices.iter().any(|k| k.id == d.id && k.present),
+        None => status.connected,
+    };
+    if !present {
+        if let Some(d) = other {
+            println!(
+                "The {} is not connected: skipped. Run `agentally setup` again once it is.",
+                d.name
+            );
+            return Ok(2);
+        }
         println!(
             "The receiver is not on this computer (unplugged, or switched to another one): \
              skipped. Run `agentally setup` again once it is here to test the keypad."
@@ -33,13 +94,23 @@ pub fn run(path: &PathBuf, timeout: u64) -> Result<u8, String> {
         Message::Subscribed { .. } => {}
         other => return Err(format!("unexpected reply {other:?}")),
     }
-    if status.key_unit_online == Some(false) {
+    if other.is_none() && status.key_unit_online == Some(false) {
         println!("The keypad does not answer yet: turn it on (the switch on its side).");
     }
-    println!(
-        "Tap the keypad's top key (a tap does nothing by default), or press Enter here \
-         to skip."
-    );
+    match other {
+        None => println!(
+            "Tap the keypad's top key (a tap does nothing by default), or press Enter here \
+             to skip."
+        ),
+        Some(d) => println!(
+            "Press any button on the {}, or press Enter here to skip.",
+            d.name
+        ),
+    }
+    let works = match other {
+        None => "the keypad, its radio link and the receiver work.".to_owned(),
+        Some(d) => format!("the {} works.", d.name),
+    };
     let (tx, rx) = mpsc::channel();
     let events = tx.clone();
     std::thread::spawn(move || loop {
@@ -48,29 +119,9 @@ pub fn run(path: &PathBuf, timeout: u64) -> Result<u8, String> {
             let _ = events.send(Seen::Closed);
             return;
         }
-        let press = match serde_json::from_str(line.trim_end()) {
-            Ok(Message::Event {
-                event:
-                    Event::Button {
-                        button,
-                        pressed: true,
-                    },
-                ..
-            }) => Some(
-                match button {
-                    agentally_api::Button::Key1 => "the top key",
-                    agentally_api::Button::Key2 => "the middle key",
-                    agentally_api::Button::Key3 => "the bottom key",
-                    agentally_api::Button::Knob => "the knob",
-                }
-                .to_owned(),
-            ),
-            Ok(Message::Event {
-                event: Event::Knob { .. },
-                ..
-            }) => Some("a knob turn".to_owned()),
-            _ => None,
-        };
+        let press = serde_json::from_str(line.trim_end())
+            .ok()
+            .and_then(|m| press_label(&m));
         if let Some(p) = press {
             let _ = events.send(Seen::Press(p));
             return;
@@ -90,7 +141,7 @@ pub fn run(path: &PathBuf, timeout: u64) -> Result<u8, String> {
     let left = || deadline.saturating_duration_since(Instant::now());
     match rx.recv_timeout(left()) {
         Ok(Seen::Press(what)) => {
-            println!("Got {what}: the keypad, its radio link and the receiver work.");
+            println!("Got {what}: {works}");
             Ok(0)
         }
         Ok(Seen::Skip) => {
@@ -105,5 +156,70 @@ pub fn run(path: &PathBuf, timeout: u64) -> Result<u8, String> {
             );
             Ok(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agentally_api::Button;
+
+    fn event(event: Event) -> Message {
+        Message::Event { event, t_ms: 0 }
+    }
+
+    fn control(device: &str, control: &str) -> Message {
+        event(Event::Control {
+            device: device.into(),
+            control: control.into(),
+            pressed: true,
+        })
+    }
+
+    #[test]
+    fn press_test_names_controls_by_label() {
+        assert_eq!(
+            press_label(&control("au05", "key1")).as_deref(),
+            Some("the top key")
+        );
+        assert_eq!(
+            press_label(&control("au05", "knob")).as_deref(),
+            Some("the knob")
+        );
+        assert_eq!(
+            press_label(&control("siri_remote", "select")).as_deref(),
+            Some("Select")
+        );
+        // Releases are not presses.
+        assert_eq!(
+            press_label(&event(Event::Control {
+                device: "au05".into(),
+                control: "key1".into(),
+                pressed: false,
+            })),
+            None
+        );
+        // An older agentallyd's AU05 events word the same.
+        assert_eq!(
+            press_label(&event(Event::Button {
+                button: Button::Key3,
+                pressed: true
+            }))
+            .as_deref(),
+            Some("the bottom key")
+        );
+        assert_eq!(
+            press_label(&event(Event::Knob { delta: 1 })).as_deref(),
+            Some("a knob turn")
+        );
+        assert_eq!(
+            press_label(&event(Event::ControlTurn {
+                device: "au05".into(),
+                control: "knob".into(),
+                delta: 1
+            }))
+            .as_deref(),
+            Some("a knob turn")
+        );
     }
 }

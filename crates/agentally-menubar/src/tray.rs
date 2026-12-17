@@ -18,7 +18,7 @@ use std::sync::{mpsc, Arc};
 use ab_glyph::FontVec;
 use agentally_api::Request;
 use ksni::blocking::{Handle, TrayMethods};
-use ksni::menu::{RadioGroup, RadioItem, StandardItem, SubMenu};
+use ksni::menu::{CheckmarkItem, RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::MenuItem;
 
 use crate::view::{self, Item, Mark, View};
@@ -266,6 +266,31 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
             SubMenu {
                 label: label(&d.title),
                 submenu,
+                ..Default::default()
+            }
+            .into(),
+        );
+    }
+    if let Some(d) = &v.devices {
+        m.push(
+            SubMenu {
+                label: view::DEVICE.into(),
+                // Checkmarks, not a radio group: "Automatic" and the device
+                // it picked are both marked.
+                submenu: d
+                    .items
+                    .iter()
+                    .map(|i| {
+                        let id = i.id.clone();
+                        CheckmarkItem {
+                            label: label(&i.label),
+                            checked: i.active,
+                            activate: Box::new(move |_: &mut T| edit::use_device(&id)),
+                            ..Default::default()
+                        }
+                        .into()
+                    })
+                    .collect(),
                 ..Default::default()
             }
             .into(),
@@ -786,6 +811,57 @@ mod tests {
         assert_eq!(
             labels[labels.len() - 3..],
             [view::SHOW_SETTINGS, view::HIDE, view::QUIT]
+        );
+    }
+
+    #[test]
+    fn device_submenu_checks_automatic_and_the_active_device() {
+        use agentally_api::{DeviceInfo, KnownDevice};
+        let mut snap = online(vec![]);
+        let st = snap.status.as_mut().unwrap();
+        st.device = Some(DeviceInfo {
+            id: "siri_remote".into(),
+            name: "Siri Remote".into(),
+            short: "Siri Remote".into(),
+            controls: vec![],
+            lights: false,
+            battery: true,
+            settings: false,
+            automatic: true,
+        });
+        let known = |id: &str, name: &str, present, active| KnownDevice {
+            id: id.into(),
+            name: name.into(),
+            set_up: true,
+            present,
+            active,
+        };
+        st.devices = vec![
+            known("au05", "Ulanzi AU05", false, false),
+            known("siri_remote", "Siri Remote", true, true),
+        ];
+        let m: Vec<MenuItem<()>> = menu(&view::view(&snap), None);
+        let sub = m
+            .iter()
+            .find_map(|i| match i {
+                MenuItem::SubMenu(s) if s.label == view::DEVICE => Some(&s.submenu),
+                _ => None,
+            })
+            .expect("a Device submenu");
+        let items: Vec<(String, bool)> = sub
+            .iter()
+            .filter_map(|i| match i {
+                MenuItem::Checkmark(c) => Some((c.label.clone(), c.checked)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            items,
+            [
+                ("Automatic".to_string(), true),
+                ("Ulanzi AU05 (not connected)".to_string(), false),
+                ("Siri Remote".to_string(), true),
+            ]
         );
     }
 }

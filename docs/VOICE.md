@@ -117,8 +117,10 @@ Three levels, the most specific wins:
 ## How it works
 
 1. **Key down.** If the key has a voice binding, agentallyd starts
-   `pw-record` on the AU05 microphone straight away (found by name in
-   `pw-dump`; `voice.source` overrides). The hold is only recognised after
+   `pw-record` on the microphone straight away. With `voice.source = "auto"`
+   that is the AU05's own (found by name in `pw-dump`) while the AU05 is the
+   active device, and the system's default input while another device is
+   active (or none); a name in `voice.source` is used on every device. The hold is only recognised after
    `gestures.hold_ms` (500 ms), and starting at key-down keeps the first
    syllable. On macOS agentallyd records by itself, with the Microphone
    permission; without it macOS delivers silence. If the press turns out to be something else (a tap), the audio is

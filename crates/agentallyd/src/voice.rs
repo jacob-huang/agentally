@@ -27,8 +27,9 @@ const TAIL: Duration = Duration::from_millis(250);
 const ERROR_SHOWN: Duration = Duration::from_secs(4);
 
 enum Cmd {
-    /// Begin capturing if not already (idempotent).
-    Start(VoiceCfg),
+    /// Begin capturing if not already (idempotent), from the microphone the
+    /// config and this device id (`""`: none active) call for.
+    Start(VoiceCfg, &'static str),
     /// Stop and transcribe; `id` is the session showing the listening LEDs.
     Stop { id: String, cfg: VoiceCfg },
     /// Stop and throw the audio away.
@@ -70,6 +71,30 @@ pub struct Voice {
     /// Last failure, cleared by the next success.
     pub error: Arc<Mutex<Option<String>>>,
     flights: Flights,
+    /// The active device's id; `""` when nothing is active.
+    device: Arc<Mutex<&'static str>>,
+}
+
+/// Which microphone to capture from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// `voice.source` names it.
+    Named(String),
+    /// The AU05's own microphone, found by name.
+    Au05,
+    /// The system's default input.
+    Default,
+}
+
+/// `voice.source` if set; else, with `source = "auto"`, the AU05's microphone
+/// while the AU05 is the active device and the default input otherwise
+/// (`device` is `""` when nothing is active).
+pub fn capture_target(source: Option<&str>, device: &str) -> Target {
+    match source {
+        Some(s) => Target::Named(s.to_owned()),
+        None if device == agentally_api::devices::AU05.id => Target::Au05,
+        None => Target::Default,
+    }
 }
 
 impl Voice {
@@ -88,11 +113,23 @@ impl Voice {
             .name("transcriber".into())
             .spawn(move || transcriber(clip_rx, hub, injector, e, f))
             .expect("spawn transcriber thread");
-        Voice { tx, error, flights }
+        Voice {
+            tx,
+            error,
+            flights,
+            device: Arc::new(Mutex::new("")),
+        }
+    }
+
+    /// The active device changed (`""`: nothing is active); the next
+    /// recording uses the microphone that suits it.
+    pub fn set_device(&self, id: &'static str) {
+        *self.device.lock().unwrap() = id;
     }
 
     pub fn start(&self, cfg: &VoiceCfg) {
-        let _ = self.tx.send(Cmd::Start(cfg.clone()));
+        let device = *self.device.lock().unwrap();
+        let _ = self.tx.send(Cmd::Start(cfg.clone(), device));
     }
 
     /// Stop and transcribe; `submit` presses Return after the text.
@@ -158,7 +195,7 @@ enum Recording {
 }
 
 impl Recording {
-    fn start(cfg: &VoiceCfg, node: &mut Option<String>) -> Result<Recording, String> {
+    fn start(cfg: &VoiceCfg, device: &str, node: &mut Option<String>) -> Result<Recording, String> {
         let mut cmd = match &cfg.capture {
             Some(c) => {
                 let mut cmd = Command::new("sh");
@@ -168,17 +205,22 @@ impl Recording {
             #[cfg(target_os = "macos")]
             None => {
                 let _ = node;
-                let source = cfg.source.as_deref().unwrap_or("AU05");
-                return crate::audioqueue::Capture::start(source).map(Recording::Native);
+                let source = match capture_target(cfg.source.as_deref(), device) {
+                    Target::Named(s) => Some(s),
+                    Target::Au05 => Some("AU05".to_owned()),
+                    Target::Default => None,
+                };
+                return crate::audioqueue::Capture::start(source.as_deref()).map(Recording::Native);
             }
             #[cfg(not(target_os = "macos"))]
             None => {
-                let target = match &cfg.source {
-                    Some(s) => s.clone(),
-                    None => match node {
+                let target = match capture_target(cfg.source.as_deref(), device) {
+                    Target::Named(s) => Some(s),
+                    Target::Au05 => Some(match node {
                         Some(n) => n.clone(),
                         None => node.insert(find_au05_source()?).clone(),
-                    },
+                    }),
+                    Target::Default => None,
                 };
                 let mut cmd = Command::new("pw-record");
                 cmd.args([
@@ -189,10 +231,11 @@ impl Recording {
                     "1",
                     "--format",
                     "s16",
-                    "--target",
-                ])
-                .arg(target)
-                .args(["-P", "media.name=agentally voice input", "-"]);
+                ]);
+                if let Some(t) = target {
+                    cmd.arg("--target").arg(t);
+                }
+                cmd.args(["-P", "media.name=agentally voice input", "-"]);
                 cmd
             }
         };
@@ -265,11 +308,11 @@ fn recorder(
     let mut node: Option<String> = None;
     for cmd in rx {
         match cmd {
-            Cmd::Start(cfg) => {
+            Cmd::Start(cfg, device) => {
                 if current.is_some() {
                     continue;
                 }
-                match Recording::start(&cfg, &mut node) {
+                match Recording::start(&cfg, device, &mut node) {
                     Ok(r) => current = Some((r, Instant::now())),
                     Err(e) => {
                         log!("voice: {e}");
@@ -460,7 +503,7 @@ fn transcribe_and_deliver(
                 let enter = keys::parse_combo("Return").expect("Return is a key");
                 injector.send(Job::Run {
                     action: Action::Keys(vec![enter]),
-                    control: agentally_api::Button::Key1,
+                    control: "key1",
                     gesture: agentally_api::Gesture::Release,
                 });
             }
@@ -903,6 +946,27 @@ mod tests {
         assert_eq!(replace_words("naïve al05", &rules), "naïve AU05");
         assert_eq!(replace_words("unchanged", &[]), "unchanged");
         assert_eq!(clean(" - Hello - world"), "Hello - world");
+    }
+
+    #[test]
+    fn auto_on_the_au05_finds_its_microphone() {
+        assert_eq!(capture_target(None, "au05"), Target::Au05);
+    }
+
+    #[test]
+    fn auto_on_another_device_uses_the_default_input() {
+        assert_eq!(capture_target(None, "siri_remote"), Target::Default);
+        assert_eq!(capture_target(None, ""), Target::Default);
+    }
+
+    #[test]
+    fn an_explicit_source_wins_on_any_device() {
+        for d in ["au05", "siri_remote", ""] {
+            assert_eq!(
+                capture_target(Some("my-mic"), d),
+                Target::Named("my-mic".into())
+            );
+        }
     }
 
     #[test]

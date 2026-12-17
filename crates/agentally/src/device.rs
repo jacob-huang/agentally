@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use agentally_api::{DeviceChange, DeviceSettings, LightsMode, Message, Request};
+use agentally_api::{devices, DeviceChange, DeviceSettings, LightsMode, Message, Request, Status};
 use clap::ValueEnum;
 
 use crate::{connect, read_msg};
@@ -22,8 +22,86 @@ pub enum Setting {
     Brightness,
 }
 
+/// One line per known device. An older daemon lists none: then the AU05 is
+/// the only device.
+pub fn device_list_lines(s: &Status) -> Vec<String> {
+    let line = |name: &str, set_up: bool, present: bool, active: Option<bool>| {
+        format!(
+            "{name}: {}, {}{}",
+            if set_up { "set up" } else { "not set up" },
+            if present {
+                "connected"
+            } else {
+                "not connected"
+            },
+            match active {
+                Some(true) => "  ← active (automatic)",
+                Some(false) => "  ← active (chosen)",
+                None => "",
+            }
+        )
+    };
+    if s.devices.is_empty() {
+        return vec![line(devices::AU05.name, true, s.connected, Some(true))];
+    }
+    let automatic = s.device.as_ref().is_none_or(|d| d.automatic);
+    s.devices
+        .iter()
+        .map(|d| line(&d.name, d.set_up, d.present, d.active.then_some(automatic)))
+        .collect()
+}
+
+pub fn list(path: &PathBuf, json: bool) -> Result<(), String> {
+    match crate::simple(path, &Request::Status)? {
+        Message::Status { status } if json => {
+            let list: Vec<_> = status.devices.iter().collect();
+            println!(
+                "{}",
+                serde_json::to_string(&list).map_err(|e| e.to_string())?
+            );
+        }
+        Message::Status { status } => {
+            for l in device_list_lines(&status) {
+                println!("{l}");
+            }
+        }
+        other => return Err(format!("unexpected reply {other:?}")),
+    }
+    Ok(())
+}
+
+/// The device's name for people; the id if it is not in the catalog.
+fn device_name(id: &str) -> String {
+    devices::find(id).map_or_else(|| id.to_string(), |d| d.name.to_string())
+}
+
+/// `device use <id|auto>`.
+pub fn use_device(path: &PathBuf, id: &str) -> Result<(), String> {
+    let id = id.trim().to_ascii_lowercase();
+    if id != "auto" && devices::find(&id).is_none() {
+        return Err(devices::unknown_device(&id));
+    }
+    match crate::simple(path, &Request::UseDevice { device: id.clone() })? {
+        Message::Ok if id == "auto" => println!("device: automatic"),
+        Message::Ok => println!("device: {} (chosen)", device_name(&id)),
+        Message::Error { message } => return Err(message),
+        other => {
+            return Err(format!(
+                "unexpected reply {other:?} (is agentallyd older than this agentally?)"
+            ))
+        }
+    }
+    Ok(())
+}
+
 pub fn run(path: &PathBuf, set: Option<(Setting, String)>, json: bool) -> Result<(), String> {
     let change = set.map(|(s, v)| parse(s, &v)).transpose()?;
+    // Only the AU05 stores settings; an older daemon has only the AU05.
+    if let Ok(Message::Status { status }) = crate::simple(path, &Request::Status) {
+        if let Some(d) = status.device.filter(|d| !d.settings) {
+            return Err(format!("The {} has no settings stored on it.", d.name));
+        }
+    }
     let (sock, mut r) = connect(path, &Request::DeviceSettings { set: change })?;
     sock.set_read_timeout(Some(Duration::from_secs(45))).ok();
     match read_msg(&mut r)? {
@@ -197,6 +275,65 @@ fn breathing(l: [u8; 4]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agentally_api::{DeviceInfo, KnownDevice};
+
+    fn known(id: &str, name: &str, set_up: bool, present: bool, active: bool) -> KnownDevice {
+        KnownDevice {
+            id: id.into(),
+            name: name.into(),
+            set_up,
+            present,
+            active,
+        }
+    }
+
+    #[test]
+    fn device_list_marks_the_active_one_and_how_it_was_chosen() {
+        let mut s = Status {
+            devices: vec![
+                known("au05", "Ulanzi AU05", true, true, true),
+                known("siri_remote", "Siri Remote", false, false, false),
+            ],
+            device: Some(DeviceInfo {
+                id: "au05".into(),
+                name: "Ulanzi AU05".into(),
+                short: "Keypad".into(),
+                controls: vec![],
+                lights: true,
+                battery: true,
+                settings: true,
+                automatic: true,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            device_list_lines(&s),
+            [
+                "Ulanzi AU05: set up, connected  ← active (automatic)",
+                "Siri Remote: not set up, not connected"
+            ]
+        );
+        s.device.as_mut().unwrap().automatic = false;
+        assert!(device_list_lines(&s)[0].ends_with("← active (chosen)"));
+    }
+
+    #[test]
+    fn device_list_from_an_old_daemon_is_just_the_au05() {
+        let s = Status {
+            connected: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            device_list_lines(&s),
+            ["Ulanzi AU05: set up, connected  ← active (automatic)"]
+        );
+    }
+
+    #[test]
+    fn device_use_prints_the_name() {
+        assert_eq!(device_name("au05"), "Ulanzi AU05");
+        assert_eq!(device_name("nope"), "nope");
+    }
 
     #[test]
     fn parses_values() {

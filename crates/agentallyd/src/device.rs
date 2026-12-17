@@ -1,7 +1,7 @@
-//! Device thread: finds the receiver, keeps both HID interfaces open, feeds
-//! the [`Engine`] and carries out its actions; turns key events into
-//! gestures and bound actions; applies the config and reloads it on change.
-//! Reconnects on unplug.
+//! Device thread: drives the active device through its [`Driver`] (the
+//! AU05's is in `au05.rs`); turns its inputs into gestures and bound
+//! actions; applies the config and reloads it on change. Reconnects on
+//! unplug.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,20 +9,21 @@ use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
-use agentally_api::{AgentState, Button, Event, Gesture, Mode, Status, VoiceState};
+use agentally_api::devices::{self, DeviceKind};
+use agentally_api::{
+    AgentState, Button, DeviceInfo, Event, Gesture, KnownDevice, Status, VoiceState,
+};
 use agentally_config::{Action as Bound, DeliverMode};
-use agentally_hid::{HidApi, InputWatch, Transport};
 
 use crate::actions::{Injector, Job};
-use crate::engine::{Action, Config, Engine};
+use crate::driver::{driver_for, has_driver, probe_for, Driver, Input};
+use crate::engine::Config;
 use crate::gesture::{Recognizer, Timing};
-use crate::grab::Grab;
 use crate::hub::Hub;
-use crate::lights::Original;
+use crate::selection::{self, Choice, Remembered};
 use crate::sessions::Timeouts;
 use crate::voice::Voice;
 
-const POLL: Duration = Duration::from_millis(20);
 const RETRY: Duration = Duration::from_secs(1);
 const STATUS_EVERY: Duration = Duration::from_millis(500);
 const CONFIG_CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -40,20 +41,23 @@ enum Mic {
     Idle,
     /// Capture started at key-down; the gesture is not known yet.
     Primed {
-        control: Button,
+        control: &'static str,
         since: Instant,
     },
     /// `deliver`: the binding's own delivery, if it names one.
     Recording {
-        control: Button,
+        control: &'static str,
         hands_free: bool,
         since: Instant,
         deliver: Option<DeliverMode>,
     },
 }
 
-/// Turns key events into gestures and actions, and owns config reloads.
+/// Turns the active device's inputs into gestures and actions, and owns
+/// config reloads.
 struct Controls {
+    /// The active device: its layout binds the gestures.
+    device: &'static DeviceKind,
     rec: Recognizer,
     injector: Injector,
     voice: Voice,
@@ -68,15 +72,28 @@ struct Controls {
     config_stamp: Option<(SystemTime, u64)>,
     config_error: Option<String>,
     last_config_check: Instant,
-    /// Why interface 2 is not grabbed (`None` while grabbed or unknown).
-    grab_error: Option<String>,
-    grabbed: bool,
-    /// Another program that must close before the receiver is opened.
-    conflict: Option<String>,
 }
 
 impl Controls {
-    fn apply(&mut self, hub: &Hub, engine: &mut Engine) {
+    fn new(hub: &Arc<Hub>, device: &'static DeviceKind, settings: Settings) -> Controls {
+        let injector = Injector::spawn();
+        Controls {
+            device,
+            rec: Recognizer::new(timing(&hub.config())),
+            voice: Voice::spawn(hub.clone(), injector.clone()),
+            injector,
+            mic: Mic::Idle,
+            voice_id: String::new(),
+            voice_seq: 0,
+            notify_id: Arc::default(),
+            settings,
+            config_stamp: None,
+            config_error: None,
+            last_config_check: Instant::now(),
+        }
+    }
+
+    fn apply(&mut self, hub: &Hub, driver: Option<&mut DynDriver>) {
         let c = hub.config();
         self.rec.set_timing(timing(&c));
         hub.registry.lock().unwrap().set_timeouts(Timeouts {
@@ -85,12 +102,9 @@ impl Controls {
             forget: c.sessions.forget,
             select: c.orca.select,
         });
-        engine.set_idle_handoff(
-            self.settings
-                .idle_handoff_override
-                .unwrap_or(c.device.idle_handoff),
-        );
-        engine.set_untested_firmware(c.device.untested_firmware);
+        if let Some(d) = driver {
+            d.configure(&c, &self.settings);
+        }
     }
 
     fn stamp(&self) -> Option<(SystemTime, u64)> {
@@ -98,7 +112,7 @@ impl Controls {
         Some((m.modified().ok()?, m.len()))
     }
 
-    fn reload_if_changed(&mut self, hub: &Hub, engine: &mut Engine, now: Instant) {
+    fn reload_if_changed(&mut self, hub: &Hub, driver: Option<&mut DynDriver>, now: Instant) {
         if now.duration_since(self.last_config_check) < CONFIG_CHECK_EVERY {
             return;
         }
@@ -114,7 +128,7 @@ impl Controls {
         match agentally_config::Config::load(&path) {
             Ok(c) => {
                 hub.set_config(c);
-                self.apply(hub, engine);
+                self.apply(hub, driver);
                 self.config_error = None;
                 if stamp.is_some() {
                     log!("config loaded from {}", path.display());
@@ -133,23 +147,46 @@ impl Controls {
         });
     }
 
-    /// Feed one engine event through the recognizer and act on gestures.
-    fn on_event(&mut self, hub: &Hub, e: &Event, now: Instant) {
+    /// Feed one input of the active device through the recognizer and act
+    /// on gestures. Publishes the device-neutral `control` and
+    /// `control_turn` events; the AU05's own `button` and `knob` events come
+    /// from its engine.
+    fn on_input(&mut self, hub: &Hub, input: Input, now: Instant) {
         let cfg = hub.config();
-        if let Event::Button {
-            button,
-            pressed: true,
-        } = e
-        {
-            if self.mic_press(hub, &cfg, *button, now) {
+        let device = self.device.id;
+        let layout = cfg.layout(device);
+        let bound = |c: &str, g: Gesture| layout.is_bound(c, g);
+        let gestures = match input {
+            Input::Press(c) | Input::Release(c) => {
+                let pressed = matches!(input, Input::Press(_));
+                if pressed && cfg.sessions.ack_on_any_key {
+                    // Touching the device counts as having seen finished turns.
+                    if hub.registry.lock().unwrap().acknowledge() {
+                        log!("key press: finished turns acknowledged");
+                    }
+                }
+                hub.publish(Event::Control {
+                    device: device.into(),
+                    control: c.into(),
+                    pressed,
+                });
+                if pressed && self.mic_press(hub, &cfg, c, now) {
+                    return;
+                }
+                self.rec.button(c, pressed, now, &bound)
+            }
+            Input::Turn(c, delta) => {
+                hub.publish(Event::ControlTurn {
+                    device: device.into(),
+                    control: c.into(),
+                    delta,
+                });
+                self.rec.turn(c, delta, now)
+            }
+            Input::Lost => {
+                self.reset(hub);
                 return;
             }
-        }
-        let bound = |b: Button, g: Gesture| cfg.is_bound(b, g);
-        let gestures = match e {
-            Event::Button { button, pressed } => self.rec.button(*button, *pressed, now, &bound),
-            Event::Knob { delta } => self.rec.knob(*delta, now),
-            _ => return,
         };
         for (c, g) in gestures {
             self.on_gesture(hub, c, g);
@@ -173,7 +210,8 @@ impl Controls {
             }
             _ => {}
         }
-        let bound = |b: Button, g: Gesture| cfg.is_bound(b, g);
+        let layout = cfg.layout(self.device.id);
+        let bound = |c: &str, g: Gesture| layout.is_bound(c, g);
         for (c, g) in self.rec.tick(now, &bound) {
             self.on_gesture(hub, c, g);
         }
@@ -194,13 +232,44 @@ impl Controls {
         }
     }
 
+    /// Switching devices: drop any dictation unheard (nothing is typed),
+    /// then release held controls.
+    fn discard(&mut self, hub: &Hub) {
+        match self.mic {
+            Mic::Primed { .. } => {
+                self.voice.discard();
+                self.mic = Mic::Idle;
+            }
+            Mic::Recording { .. } => self.mic_cancel(hub, "by switching devices"),
+            Mic::Idle => {}
+        }
+        for (c, g) in self.rec.reset() {
+            self.on_gesture(hub, c, g);
+        }
+    }
+
+    /// Throw a recording away and say so.
+    fn mic_cancel(&mut self, hub: &Hub, how: &str) {
+        self.voice.discard();
+        hub.registry
+            .lock()
+            .unwrap()
+            .end("agentally", &self.voice_id);
+        hub.publish(Event::Voice {
+            state: VoiceState::Cancelled,
+            detail: None,
+        });
+        log!("voice: recording cancelled {how}");
+        self.mic = Mic::Idle;
+    }
+
     /// A raw key press, before the recognizer. Returns true if voice input
     /// consumed it (stop or cancel a recording).
     fn mic_press(
         &mut self,
         hub: &Hub,
         cfg: &agentally_config::Config,
-        b: Button,
+        b: &'static str,
         now: Instant,
     ) -> bool {
         match self.mic {
@@ -211,25 +280,15 @@ impl Controls {
             } => {
                 if hands_free && control == b {
                     self.mic_stop(hub);
-                } else if cfg.voice.cancel == Some(b) && control != b {
-                    self.voice.discard();
-                    hub.registry
-                        .lock()
-                        .unwrap()
-                        .end("agentally", &self.voice_id);
-                    hub.publish(Event::Voice {
-                        state: VoiceState::Cancelled,
-                        detail: None,
-                    });
-                    log!("voice: recording cancelled with {}", b.name());
-                    self.mic = Mic::Idle;
+                } else if cfg.layout(self.device.id).voice_cancel() == Some(b) && control != b {
+                    self.mic_cancel(hub, &format!("with {b}"));
                 } else {
                     return false;
                 }
                 self.rec.swallow(b);
                 true
             }
-            Mic::Idle if cfg.voice_starts_on(b) => {
+            Mic::Idle if cfg.layout(self.device.id).voice_starts_on(b) => {
                 self.voice.start(&cfg.voice);
                 self.mic = Mic::Primed {
                     control: b,
@@ -242,9 +301,9 @@ impl Controls {
     }
 
     /// Voice side of a gesture. Returns true if it was consumed.
-    fn mic_gesture(&mut self, hub: &Hub, control: Button, gesture: Gesture) -> bool {
+    fn mic_gesture(&mut self, hub: &Hub, control: &'static str, gesture: Gesture) -> bool {
         let cfg = hub.config();
-        let action = cfg.action(control, gesture);
+        let action = cfg.layout(self.device.id).action(control, gesture);
         if *action == Bound::VoiceSubmit {
             self.voice_submit(hub, control, gesture);
             return true;
@@ -291,7 +350,7 @@ impl Controls {
     fn mic_begin(
         &mut self,
         hub: &Hub,
-        control: Button,
+        control: &'static str,
         hands_free: bool,
         deliver: Option<DeliverMode>,
     ) {
@@ -399,11 +458,10 @@ impl Controls {
 
     /// `voice_submit`: finish and submit a recording, or submit the text
     /// still being transcribed, or just press Return.
-    fn voice_submit(&mut self, hub: &Hub, control: Button, gesture: Gesture) {
+    fn voice_submit(&mut self, hub: &Hub, control: &'static str, gesture: Gesture) {
         if let Mic::Recording { .. } = self.mic {
             log!(
-                "voice: finishing the recording and submitting ({} {})",
-                control.name(),
+                "voice: finishing the recording and submitting ({control} {})",
                 gesture.name()
             );
             self.mic_finish(hub, true);
@@ -421,18 +479,35 @@ impl Controls {
         }
     }
 
-    fn on_gesture(&mut self, hub: &Hub, control: Button, gesture: Gesture) {
-        hub.publish(Event::Gesture { control, gesture });
+    fn on_gesture(&mut self, hub: &Hub, control: &'static str, gesture: Gesture) {
+        // The AU05's controls keep their `gesture` event for older clients.
+        if self.device.id == devices::AU05.id {
+            if let Some(button) = Button::parse(control) {
+                hub.publish(Event::Gesture {
+                    control: button,
+                    gesture,
+                });
+            }
+        }
+        hub.publish(Event::ControlGesture {
+            device: self.device.id.into(),
+            control: control.into(),
+            gesture,
+        });
         if self.mic_gesture(hub, control, gesture) {
             return;
         }
-        let listen_id = format!("listen-{}", control.name());
+        let listen_id = format!("listen-{control}");
         if gesture == Gesture::Release {
             self.injector.send(Job::Release(control));
             hub.registry.lock().unwrap().end("agentally", &listen_id);
             return;
         }
-        let action = hub.config().action(control, gesture).clone();
+        let action = hub
+            .config()
+            .layout(self.device.id)
+            .action(control, gesture)
+            .clone();
         match &action {
             Bound::None => return,
             Bound::VoiceDeliverToggle => {
@@ -445,11 +520,7 @@ impl Controls {
             }
             Bound::Ack => {
                 if hub.registry.lock().unwrap().acknowledge() {
-                    log!(
-                        "{} {}: finished turns acknowledged",
-                        control.name(),
-                        gesture.name()
-                    );
+                    log!("{control} {}: finished turns acknowledged", gesture.name());
                 }
                 return;
             }
@@ -537,434 +608,383 @@ fn timing(c: &agentally_config::Config) -> Timing {
     }
 }
 
-pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings) {
-    let saved = load_original();
-    if let Some(p) = saved {
-        // Left by a run that stopped while the key unit was out of reach (the
-        // receiver on another computer, or a crash), so it could not restore.
-        log!("LED effects {p:?} not restored yet by an earlier run; will restore them on exit");
+/// A driver behind a reference (`Option<&mut dyn Driver>` would tie the
+/// object's lifetime to the borrow's, which an `Option` cannot coerce).
+type DynDriver = dyn Driver + 'static;
+
+/// Which device is active and what is remembered about them all.
+struct Devices {
+    /// `devices.json`; `None` without a home directory (nothing is saved).
+    path: Option<PathBuf>,
+    remembered: Remembered,
+    /// Drivers of inactive devices, only asked whether theirs is present.
+    probes: Vec<Box<dyn Driver>>,
+    /// What a new driver is made with.
+    engine: Config,
+    stop: Arc<AtomicBool>,
+}
+
+impl Devices {
+    fn load(engine: Config, stop: Arc<AtomicBool>) -> Devices {
+        let path = selection::state_dir().map(|d| d.join("devices.json"));
+        let remembered = path
+            .as_deref()
+            .map_or_else(Remembered::upgrade_default, Remembered::load);
+        Devices {
+            path,
+            remembered,
+            probes: Vec::new(),
+            engine,
+            stop,
+        }
     }
-    let mut engine = Engine::new(cfg, Instant::now(), saved);
-    let injector = Injector::spawn();
-    let mut controls = Controls {
-        rec: Recognizer::new(timing(&hub.config())),
-        voice: Voice::spawn(hub.clone(), injector.clone()),
-        injector,
-        mic: Mic::Idle,
-        voice_id: String::new(),
-        voice_seq: 0,
-        notify_id: Arc::default(),
-        settings,
-        config_stamp: None,
-        config_error: None,
-        last_config_check: Instant::now(),
-        grab_error: None,
-        grabbed: false,
-        conflict: None,
+
+    fn save(&self) {
+        let Some(path) = &self.path else { return };
+        if let Err(e) = self.remembered.save(path) {
+            log!("cannot remember the device choice: {e}");
+        }
+    }
+
+    fn automatic(&self) -> bool {
+        self.remembered.choice == Choice::Auto
+    }
+
+    /// The ids of the devices attached now. The active device's own driver
+    /// answers for it; devices without a driver are never present.
+    fn present(&mut self, mut active: Option<&mut DynDriver>) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        for d in devices::ALL {
+            let here = match active.as_deref_mut() {
+                Some(a) if a.kind().id == d.id => a.present(),
+                _ if has_driver(d.id) => {
+                    if !self.probes.iter().any(|p| p.kind().id == d.id) {
+                        if let Some(p) = probe_for(d.id, &self.engine, &self.stop) {
+                            self.probes.push(p);
+                        }
+                    }
+                    self.probes
+                        .iter_mut()
+                        .find(|p| p.kind().id == d.id)
+                        .is_some_and(|p| p.present())
+                }
+                _ => false,
+            };
+            if here {
+                out.push(d.id);
+            }
+        }
+        out
+    }
+
+    /// The device to run per the remembered choice (`at_start`), with
+    /// `present` the ids attached now.
+    fn choose(&self, r: &Remembered, present: &[&str]) -> Option<&'static DeviceKind> {
+        selection::at_start(r, &|id| present.contains(&id), &has_driver)
+    }
+
+    /// A new driver for `kind`, which becomes the active device.
+    fn driver(&mut self, kind: &'static DeviceKind) -> Option<Box<dyn Driver>> {
+        self.probes.retain(|p| p.kind().id != kind.id);
+        driver_for(kind.id, &self.engine, &self.stop)
+    }
+
+    /// With nothing active: the device to run now, if any. Remembers it as
+    /// the most recent.
+    fn pick(&mut self) -> Option<Box<dyn Driver>> {
+        let present = self.present(None);
+        let kind = self.choose(&self.remembered, &present)?;
+        let d = self.driver(kind)?;
+        if self.remembered.recent.first().map(String::as_str) != Some(kind.id) {
+            self.remembered.activated(kind.id);
+            self.save();
+        }
+        log!(
+            "device: {} ({})",
+            kind.name,
+            if self.automatic() {
+                "chosen automatically"
+            } else {
+                "chosen by you"
+            }
+        );
+        Some(d)
+    }
+
+    /// `device.use`: check the request, switch if it names another device,
+    /// remember the choice. The active device stays as it was on an error.
+    fn use_device(
+        &mut self,
+        id: &str,
+        driver: &mut Option<Box<dyn Driver>>,
+        controls: &mut Controls,
+        hub: &Hub,
+    ) -> Result<(), String> {
+        let choice = selection::check_use(id, &self.remembered, &has_driver)?;
+        let mut r = self.remembered.clone();
+        r.choice = choice;
+        let present = self.present(driver.as_deref_mut());
+        let target = self.choose(&r, &present);
+        let current = driver.as_ref().map(|d| d.kind().id);
+        match use_effect(
+            current,
+            &self.remembered.choice,
+            target.map(|k| k.id),
+            &r.choice,
+        ) {
+            UseEffect::NoOp => return Ok(()),
+            // The same device stays open, dictation and held keys as they are.
+            UseEffect::SaveChoiceOnly => {}
+            UseEffect::Switch => switch(
+                driver,
+                || target.and_then(|k| self.driver(k)),
+                controls,
+                hub,
+            ),
+        }
+        if let Some(k) = target {
+            r.activated(k.id);
+        }
+        self.remembered = r;
+        self.save();
+        log!(
+            "device: {} ({}, on request)",
+            target.map_or("none", |k| k.name),
+            if self.automatic() {
+                "automatic"
+            } else {
+                "chosen"
+            }
+        );
+        Ok(())
+    }
+}
+
+/// What a `device.use` does to the running device.
+#[derive(Debug, PartialEq, Eq)]
+enum UseEffect {
+    /// The same device, the same choice: nothing (the menus resend it).
+    NoOp,
+    /// The same device under another choice: remember it, leave the device
+    /// and any dictation alone.
+    SaveChoiceOnly,
+    /// Another device (or none): hand over.
+    Switch,
+}
+
+fn use_effect(
+    current: Option<&str>,
+    current_choice: &Choice,
+    target: Option<&str>,
+    new_choice: &Choice,
+) -> UseEffect {
+    if current != target {
+        UseEffect::Switch
+    } else if current_choice == new_choice {
+        UseEffect::NoOp
+    } else {
+        UseEffect::SaveChoiceOnly
+    }
+}
+
+/// Make `next` the active device and configure it.
+fn activate(
+    driver: &mut Option<Box<dyn Driver>>,
+    mut next: Box<dyn Driver>,
+    controls: &mut Controls,
+    hub: &Hub,
+) {
+    controls.device = next.kind();
+    controls.voice.set_device(next.kind().id);
+    controls.apply(hub, Some(next.as_mut()));
+    *driver = Some(next);
+}
+
+/// Hand the active device back and take `next` (none: nothing to drive):
+/// dictation is discarded and held controls released before the old device
+/// lets go, then the new one is built and opened if it is there (else the loop waits
+/// for it).
+fn switch(
+    driver: &mut Option<Box<dyn Driver>>,
+    next: impl FnOnce() -> Option<Box<dyn Driver>>,
+    controls: &mut Controls,
+    hub: &Hub,
+) {
+    controls.discard(hub);
+    if let Some(mut old) = driver.take() {
+        old.release(hub);
+    }
+    // Built only now: a constructor that reads state files never sees a
+    // half-released predecessor.
+    let Some(next) = next() else {
+        controls.voice.set_device("");
+        return;
     };
+    activate(driver, next, controls, hub);
+    if let Some(d) = driver.as_mut() {
+        if let Err(e) = d.open(hub) {
+            log!("{e}");
+        }
+    }
+}
+
+/// Stopping: release anything held, then give the device back.
+fn finish(controls: &mut Controls, driver: Option<&mut DynDriver>, hub: &Hub) {
+    controls.reset(hub);
+    if let Some(d) = driver {
+        d.release(hub);
+    }
+}
+
+pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings) {
+    let mut devs = Devices::load(cfg, stop.clone());
+    let mut driver = devs.pick();
+    if driver.is_none() {
+        log!("device: none to drive; looking again every second");
+    }
+    let device = driver.as_ref().map_or(&devices::AU05, |d| d.kind());
+    let mut controls = Controls::new(&hub, device, settings);
+    controls
+        .voice
+        .set_device(driver.as_ref().map_or("", |d| d.kind().id));
     controls.config_stamp = controls.stamp();
-    controls.apply(&hub, &mut engine);
+    controls.apply(&hub, driver.as_deref_mut());
     let mut last_agent: Option<AgentState> = None;
     let mut last_sessions: Option<u64> = None;
-    let mut api: Option<HidApi> = None;
-    let mut waiting_logged = false;
-    #[cfg(target_os = "macos")]
-    let mut studio = crate::studio::Guard::default();
-    publish_status(&hub, &engine, None, &controls);
+    let mut last_status = Instant::now();
+    let mut inputs = Vec::new();
+    publish_status(&hub, driver.as_deref_mut(), &controls, &mut devs);
 
     while !stop.load(Ordering::Relaxed) {
-        let api_ref = match api.as_mut() {
-            Some(a) => {
-                if let Err(e) = a.refresh_devices() {
-                    log!("hidapi refresh failed: {e}");
-                }
-                a
+        let request = hub.use_device.lock().unwrap().take();
+        if let Some((id, reply)) = request {
+            let r = devs.use_device(&id, &mut driver, &mut controls, &hub);
+            if r.is_ok() {
+                // Status first: clients read it again on the event.
+                publish_status(&hub, driver.as_deref_mut(), &controls, &mut devs);
+                last_status = Instant::now();
+                hub.publish(Event::ActiveDevice {
+                    device: driver.as_ref().map(|d| d.kind().id.to_string()),
+                });
             }
-            None => match HidApi::new() {
-                Ok(a) => api.insert(a),
-                Err(e) => {
-                    log!("hidapi init failed: {e}");
-                    wait(&stop, RETRY);
-                    continue;
-                }
-            },
-        };
-
-        #[cfg(target_os = "macos")]
-        {
-            let conflict =
-                !agentally_hid::enumerate(api_ref).is_empty() && crate::studio::is_running();
-            studio.update(conflict);
-            controls.conflict = conflict.then(|| crate::studio::CONFLICT.to_owned());
-            if conflict {
-                controls.reload_if_changed(&hub, &mut engine, Instant::now());
-                publish_status(&hub, &engine, None, &controls);
-                wait(&stop, RETRY);
+            let _ = reply.send(r);
+            continue;
+        }
+        let Some(d) = driver.as_mut() else {
+            // Nothing to drive: keep answering, and look again.
+            controls.reload_if_changed(&hub, None, Instant::now());
+            if let Some(next) = devs.pick() {
+                activate(&mut driver, next, &mut controls, &hub);
+                // Status first: clients read it again on the event.
+                publish_status(&hub, driver.as_deref_mut(), &controls, &mut devs);
+                last_status = Instant::now();
+                hub.publish(Event::ActiveDevice {
+                    device: Some(controls.device.id.into()),
+                });
                 continue;
             }
-        }
-        let mut transport = match Transport::open_first(api_ref) {
-            Ok(t) => t,
-            Err(e) => {
-                if !waiting_logged {
-                    log!("waiting for the AU05 receiver ({e})");
-                    waiting_logged = true;
-                }
-                controls.reload_if_changed(&hub, &mut engine, Instant::now());
-                publish_status(&hub, &engine, None, &controls);
-                wait(&stop, RETRY);
-                continue;
-            }
+            publish_status(&hub, None, &controls, &mut devs);
+            wait(&hub, &stop, RETRY);
+            continue;
         };
-        waiting_logged = false;
-        let serial = transport.id().serial.clone();
-        log!(
-            "opened vendor channel {} (serial {})",
-            transport.id().path.to_string_lossy(),
-            serial.as_deref().unwrap_or("?")
-        );
-        // Holding interface 2 open also lets us see input while handed back.
-        let mut watch: Option<InputWatch> = None;
-        let mut grab: Option<Grab> = None;
-        let mut next_grab_try = Instant::now();
-        controls.grab_error = None;
-
-        let mut ok = execute(
-            engine.on_connect(Instant::now()),
-            &mut transport,
-            &hub,
-            &mut controls,
-        );
-        let mut repair: Option<crate::repair::Run> = None;
-        let mut dev_job: Option<crate::devsettings::Job> = None;
-        let mut last_status = Instant::now() - STATUS_EVERY;
-        let mut last_mode = engine.mode();
-        while ok {
-            if stop.load(Ordering::Relaxed) {
-                controls.reset(&hub);
-                execute(engine.on_shutdown(), &mut transport, &hub, &mut controls);
-                break;
-            }
-            let now = Instant::now();
-            match transport.recv(POLL) {
-                Ok(Some(frame)) => {
-                    if let Some(r) = repair.as_mut() {
-                        r.record(&frame, now);
-                    }
-                    if let Some(j) = dev_job.as_mut() {
-                        j.record(&frame);
-                    }
-                    ok = execute(
-                        engine.on_frame(&frame, now),
-                        &mut transport,
-                        &hub,
-                        &mut controls,
-                    )
+        if !d.is_open() {
+            match d.open(&hub) {
+                Ok(true) => last_status = Instant::now() - STATUS_EVERY,
+                Ok(false) => {
+                    controls.reload_if_changed(&hub, Some(d.as_mut()), Instant::now());
+                    publish_status(&hub, Some(d.as_mut()), &controls, &mut devs);
+                    wait(&hub, &stop, RETRY);
                 }
-                Ok(None) => {}
-                Err(e) => {
-                    // A signal interrupts the blocking read (EINTR); that is a
-                    // stop request, not a lost device, so hand control back.
-                    if stop.load(Ordering::Relaxed) {
-                        controls.reset(&hub);
-                        execute(engine.on_shutdown(), &mut transport, &hub, &mut controls);
-                        break;
-                    }
-                    log!("vendor channel read failed: {e}");
-                    break;
-                }
+                Err(e) => lost(&hub, d.as_mut(), &mut controls, &mut devs, &stop, &e),
             }
-            controls.reload_if_changed(&hub, &mut engine, now);
-            controls.tick(&hub, now);
-            let cfg = hub.config();
-            let (agent, sessions, count) = {
-                let mut r = hub.registry.lock().unwrap();
-                r.expire(now);
-                (r.aggregate(), r.signature(), r.len())
-            };
-            if last_sessions != Some(sessions) {
-                if last_sessions.is_some() {
-                    hub.publish(Event::Sessions { count });
-                }
-                last_sessions = Some(sessions);
-            }
-            let lights = cfg.lights(agent);
-            if last_agent != Some(agent) {
-                log!("agent state {} → LEDs {:?}", agent.name(), lights.pattern);
-                hub.publish(Event::Agent { state: agent });
-                last_agent = Some(agent);
-            }
-            if cfg.device.drive_lights {
-                engine.set_pattern(lights.pattern);
-                engine.set_steady(lights.steady);
-                engine.set_brightness(lights.brightness, cfg.brightness_managed());
-                engine.set_speed(lights.speed, cfg.speed_managed());
-            } else {
-                engine.clear_pattern();
-            }
-            engine.set_agent_active(agent != AgentState::Idle);
-            // One job at a time: a settings job and a repair step both
-            // write to the device and read its replies.
-            if repair.is_none() && dev_job.is_none() {
-                if let Some((change, tx)) = hub.device_settings.lock().unwrap().take() {
-                    match crate::devsettings::Job::start(change, &engine, now, tx) {
-                        Ok(j) => dev_job = Some(j),
-                        Err((e, tx)) => {
-                            let _ = tx.send(Err(e));
-                        }
-                    }
-                }
-            }
-            if let Some(j) = dev_job.as_mut() {
-                let (actions, done) = j.poll(&mut engine, now);
-                ok &= execute(actions, &mut transport, &hub, &mut controls);
-                if let Some(r) = done {
-                    let j = dev_job.take().unwrap();
-                    match (&r, j.change()) {
-                        (Ok((_, true)), Some(c)) => log!("device setting changed: {c:?}"),
-                        (Err(e), Some(c)) => log!("device setting {c:?} failed: {e}"),
-                        _ => {}
-                    }
-                    j.finish(r);
-                }
-            }
-            if repair.is_none() && dev_job.is_none() {
-                if let Some((step, tx)) = hub.repair.lock().unwrap().take() {
-                    match crate::repair::Run::start(step, &engine, now, tx) {
-                        Ok(r) => {
-                            log!("fix-lights: step {}", step.name());
-                            repair = Some(r);
-                        }
-                        Err((e, tx)) => {
-                            let _ = tx.send(Err(e));
-                        }
-                    }
-                }
-            }
-            if let Some(r) = repair.as_mut() {
-                let (actions, done) = r.poll(&mut engine, now);
-                ok &= execute(actions, &mut transport, &hub, &mut controls);
-                if done {
-                    let r = repair.take().unwrap();
-                    log!("fix-lights: step {} done", r.step().name());
-                    r.finish();
-                }
-            }
-            if hub.keys_refresh.swap(false, Ordering::Relaxed) {
-                ok &= execute(engine.refresh_keys(), &mut transport, &hub, &mut controls);
-            }
-            // Hold interface 2's input devices so a wake press is not typed
-            // from the key table. The nodes can appear a moment after the
-            // hidraw node, and permissions may arrive with a udev reload.
-            if grab.is_none() && now >= next_grab_try {
-                // macOS refuses the open until the user has given permission.
-                if watch.is_none() {
-                    match InputWatch::open(api_ref, transport.id()) {
-                        Ok(w) => watch = Some(w),
-                        Err(e) => {
-                            let mut e = format!("standard interface not available: {e}");
-                            if e.contains("0xE00002E2") {
-                                // kIOReturnNotPermitted
-                                e.push_str("; in System Settings > Privacy & Security, allow Agentally under Accessibility (and Input Monitoring, if listed)");
-                            }
-                            if controls.grab_error.as_deref() != Some(&e) {
-                                log!("{e}; no resume after an idle handoff until it is");
-                            }
-                            controls.grab_error = Some(e);
-                        }
-                    }
-                }
-                if let Some(w) = watch.as_ref() {
-                    match Grab::open(w.path()) {
-                        Ok(g) => {
-                            log!(
-                                "holding the standard input devices {}",
-                                g.paths().join(", ")
-                            );
-                            grab = Some(g);
-                            controls.grab_error = None;
-                        }
-                        Err(e) => {
-                            if controls.grab_error.as_deref() != Some(&e) {
-                                log!("cannot hold the standard input devices ({e}); a wake press after an idle handoff also reaches the desktop");
-                            }
-                            controls.grab_error = Some(e);
-                        }
-                    }
-                }
-                next_grab_try = now + Duration::from_secs(10);
-            }
-            controls.grabbed = grab.is_some();
-            if let Some(g) = grab.as_mut() {
-                g.drain();
-            }
-            if let Some(w) = watch.as_mut() {
-                match w.read_reports() {
-                    Ok(r) if !r.is_empty() => {
-                        ok &= execute(
-                            engine.on_native_reports(&r, now),
-                            &mut transport,
-                            &hub,
-                            &mut controls,
-                        )
-                    }
-                    Ok(_) => {}
-                    Err(_) if stop.load(Ordering::Relaxed) => continue,
-                    Err(e) => {
-                        log!("standard interface read failed: {e}");
-                        break;
-                    }
-                }
-            }
-            ok &= execute(engine.tick(now), &mut transport, &hub, &mut controls);
-            if engine.mode() != last_mode {
-                if engine.mode() == Some(Mode::Native) {
-                    // Keys now go to the firmware; a held key's release won't reach us.
-                    controls.reset(&hub);
-                }
-                last_mode = engine.mode();
-            }
-            if now.duration_since(last_status) >= STATUS_EVERY {
-                publish_status(&hub, &engine, serial.clone(), &controls);
-                last_status = now;
-            }
+            continue;
         }
-        if let Some(r) = repair.take() {
-            r.abort("the receiver went away during the step");
+        let now = Instant::now();
+        let polled = d.poll(&hub, now, &mut inputs);
+        let at = Instant::now();
+        for input in inputs.drain(..) {
+            controls.on_input(&hub, input, at);
         }
-        if let Some(j) = dev_job.take() {
-            j.finish(Err("the receiver went away".into()));
+        if let Err(e) = polled {
+            lost(&hub, d.as_mut(), &mut controls, &mut devs, &stop, &e);
+            continue;
         }
-        drop(grab);
-        controls.grabbed = false;
-        drop(watch);
-        drop(transport);
-        controls.reset(&hub);
-        for a in engine.on_disconnect() {
-            if let Action::Emit(e) = a {
-                hub.publish(e);
+        if stop.load(Ordering::Relaxed) {
+            // A stop request cut the poll short: hand the device back first.
+            continue;
+        }
+        controls.reload_if_changed(&hub, Some(d.as_mut()), now);
+        controls.tick(&hub, now);
+        let config = hub.config();
+        let (agent, sessions, count) = {
+            let mut r = hub.registry.lock().unwrap();
+            r.expire(now);
+            (r.aggregate(), r.signature(), r.len())
+        };
+        if last_sessions != Some(sessions) {
+            if last_sessions.is_some() {
+                hub.publish(Event::Sessions { count });
             }
+            last_sessions = Some(sessions);
         }
-        publish_status(&hub, &engine, None, &controls);
-        if !stop.load(Ordering::Relaxed) {
-            log!("receiver closed; reconnecting");
-            wait(&stop, RETRY);
+        if last_agent != Some(agent) {
+            log!(
+                "agent state {} → LEDs {:?}",
+                agent.name(),
+                config.lights(agent).pattern
+            );
+            hub.publish(Event::Agent { state: agent });
+            last_agent = Some(agent);
+        }
+        d.show(&config, agent);
+        if now.duration_since(last_status) >= STATUS_EVERY {
+            publish_status(&hub, Some(d.as_mut()), &controls, &mut devs);
+            last_status = now;
         }
     }
+    finish(&mut controls, driver.as_deref_mut(), &hub);
+    publish_status(&hub, driver.as_deref_mut(), &controls, &mut devs);
 }
 
-/// Returns `false` if a write failed (device gone).
-fn execute(
-    actions: Vec<Action>,
-    transport: &mut Transport,
+/// The device went away, or could not be looked for: release anything held
+/// and try again after a while.
+fn lost(
     hub: &Hub,
+    driver: &mut DynDriver,
     controls: &mut Controls,
-) -> bool {
-    let now = Instant::now();
-    for a in actions {
-        match a {
-            Action::Send(bytes) => {
-                if let Err(e) = transport.send(&bytes) {
-                    log!("vendor channel write failed: {e}");
-                    return false;
-                }
-            }
-            Action::Emit(e) => {
-                if matches!(e, Event::Button { pressed: true, .. })
-                    && hub.config().sessions.ack_on_any_key
-                {
-                    // Touching the device counts as having seen finished turns.
-                    if hub.registry.lock().unwrap().acknowledge() {
-                        log!("key press: finished turns acknowledged");
-                    }
-                }
-                hub.publish(e.clone());
-                controls.on_event(hub, &e, now);
-            }
-            Action::Log(line) => log!("{line}"),
-            Action::SaveOriginal(p) => save_original(p),
-        }
-    }
-    true
-}
-
-/// `$XDG_STATE_HOME/agentally/original-lights.json` (default `~/.local/state`).
-fn original_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-    Some(base.join("agentally").join("original-lights.json"))
-}
-
-/// `{"kinds":[..4],"work_times":[..4]}`; a bare `[..4]` array is the
-/// earlier format (effects only).
-fn load_original() -> Option<Original> {
-    let text = std::fs::read_to_string(original_path()?).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let four = |v: &serde_json::Value| -> Option<[u8; 4]> {
-        let a = v.as_array().filter(|a| a.len() == 4)?;
-        let mut out = [0u8; 4];
-        for (o, x) in out.iter_mut().zip(a) {
-            *o = u8::try_from(x.as_u64()?).ok()?;
-        }
-        Some(out)
-    };
-    let (kinds, work_times) = match v.get("kinds") {
-        Some(k) => (four(k)?, v.get("work_times").and_then(four)),
-        None => (four(&v)?, None),
-    };
-    kinds
-        .iter()
-        .all(|k| *k <= 2)
-        .then_some(Original { kinds, work_times })
-}
-
-fn save_original(p: Option<Original>) {
-    let Some(path) = original_path() else { return };
-    let result = match p {
-        Some(p) => path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|_| {
-                let v = serde_json::json!({ "kinds": p.kinds, "work_times": p.work_times });
-                std::fs::write(&path, v.to_string())
-            }),
-        None => match std::fs::remove_file(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            r => r,
-        },
-    };
-    if let Err(e) = result {
-        log!("cannot update {}: {e}", path.display());
+    devs: &mut Devices,
+    stop: &AtomicBool,
+    why: &str,
+) {
+    controls.reset(hub);
+    publish_status(hub, Some(driver), controls, devs);
+    if !stop.load(Ordering::Relaxed) {
+        log!("{why}");
+        wait(hub, stop, RETRY);
     }
 }
 
-fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Controls) {
-    let ago = |t: Option<Instant>| t.map(|t| t.elapsed().as_millis() as u64);
+/// The device-neutral fields; the active driver fills in its own.
+fn publish_status(
+    hub: &Hub,
+    mut driver: Option<&mut DynDriver>,
+    controls: &Controls,
+    devs: &mut Devices,
+) {
     // Take the registry lock once and release it before set_status: two
     // `lock()` temporaries in one expression would deadlock.
     let (agent_state, sessions) = {
         let r = hub.registry.lock().unwrap();
         (r.aggregate(), r.len())
     };
-    hub.set_status(Status {
+    let present = devs.present(driver.as_deref_mut());
+    let active = driver.as_ref().map(|d| d.kind());
+    let mut s = Status {
         api: agentally_api::API_VERSION,
         daemon: env!("CARGO_PKG_VERSION").into(),
-        connected: e.connected(),
-        serial,
-        receiver_firmware: e.receiver_firmware().map(str::to_owned),
-        key_unit_firmware: e.key_unit_firmware().map(str::to_owned),
-        key_unit_online: e.key_unit_online(),
-        mode: e.mode(),
-        battery: e.battery(),
-        heartbeats_sent: e.heartbeats_sent(),
-        last_echo_ms_ago: ago(e.last_echo()),
-        last_input_ms_ago: ago(e.last_input()),
         subscribers: 0,
         agent_state: Some(agent_state),
         sessions,
-        lights: e.lights(),
-        lighting_mode: e.lighting_mode(),
         config_path: controls
             .settings
             .config_path
@@ -978,37 +998,238 @@ fn publish_status(hub: &Hub, e: &Engine, serial: Option<String>, controls: &Cont
         voice_deliver_switched: false,
         focus_app: None,
         profile: None,
-        key_table: key_slots(e.key_table()),
-        key_table_age_ms: ago(e.key_table_read_at()),
-        input_grabbed: controls.grabbed,
-        input_grab_error: controls.grab_error.clone(),
-        update: None, // filled in by the hub
-        conflict: controls.conflict.clone(),
+        update: None,     // filled in by the hub
         problems: vec![], // filled in by the hub
-    });
-}
-
-fn key_slots(t: &crate::native::Table) -> Vec<agentally_api::KeySlot> {
-    if t.iter().any(Option::is_none) {
-        return vec![];
+        device: active.map(|k| device_info(k, devs.automatic())),
+        devices: devices::ALL
+            .iter()
+            .map(|k| KnownDevice {
+                id: k.id.into(),
+                name: k.name.into(),
+                set_up: devs.remembered.set_up.iter().any(|s| s == k.id),
+                present: present.contains(&k.id),
+                active: active.is_some_and(|a| a.id == k.id),
+            })
+            .collect(),
+        ..Status::default()
+    };
+    if let Some(d) = driver {
+        d.fill_status(&mut s);
     }
-    let wake = crate::native::recognisable(t);
-    ["key1", "key2", "key3", "knob", "knob_right", "knob_left"]
-        .iter()
-        .zip(t.iter())
-        .enumerate()
-        .map(|(i, (name, e))| agentally_api::KeySlot {
-            control: (*name).into(),
-            binding: crate::native::describe(e.as_deref().unwrap_or(&[])),
-            wake: i < 4
-                && wake.contains(&[Button::Key1, Button::Key2, Button::Key3, Button::Knob][i]),
-        })
-        .collect()
+    hub.set_status(s);
 }
 
-fn wait(stop: &AtomicBool, d: Duration) {
+fn device_info(k: &DeviceKind, automatic: bool) -> DeviceInfo {
+    DeviceInfo {
+        id: k.id.into(),
+        name: k.name.into(),
+        short: k.short.into(),
+        controls: k.controls.iter().map(|c| c.name.into()).collect(),
+        lights: k.lights,
+        battery: k.battery,
+        settings: k.settings,
+        automatic,
+    }
+}
+
+/// Sleep `d`, cut short by a stop or a `device.use` request.
+fn wait(hub: &Hub, stop: &AtomicBool, d: Duration) {
     let end = Instant::now() + d;
-    while Instant::now() < end && !stop.load(Ordering::Relaxed) {
+    while Instant::now() < end
+        && !stop.load(Ordering::Relaxed)
+        && hub.use_device.lock().unwrap().is_none()
+    {
         sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::Receiver;
+
+    #[test]
+    fn use_of_the_active_device() {
+        let dev = |s: &str| Choice::Device(s.to_string());
+        // The menus resend the marked item: nothing happens.
+        assert_eq!(
+            use_effect(Some("au05"), &dev("au05"), Some("au05"), &dev("au05")),
+            UseEffect::NoOp
+        );
+        assert_eq!(
+            use_effect(Some("au05"), &Choice::Auto, Some("au05"), &Choice::Auto),
+            UseEffect::NoOp
+        );
+        // Auto to an explicit pick of the same device: remember only.
+        assert_eq!(
+            use_effect(Some("au05"), &Choice::Auto, Some("au05"), &dev("au05")),
+            UseEffect::SaveChoiceOnly
+        );
+        // Another device, or none: a switch.
+        assert_eq!(
+            use_effect(
+                Some("au05"),
+                &Choice::Auto,
+                Some("siri_remote"),
+                &dev("siri_remote")
+            ),
+            UseEffect::Switch
+        );
+        assert_eq!(
+            use_effect(Some("au05"), &dev("au05"), None, &Choice::Auto),
+            UseEffect::Switch
+        );
+        assert_eq!(
+            use_effect(None, &Choice::Auto, None, &dev("au05")),
+            UseEffect::SaveChoiceOnly
+        );
+        // Explicit to Auto with the same device: remember only.
+        assert_eq!(
+            use_effect(Some("au05"), &dev("au05"), Some("au05"), &Choice::Auto),
+            UseEffect::SaveChoiceOnly
+        );
+    }
+
+    type Log = Arc<Mutex<Vec<String>>>;
+
+    /// Records its calls, after the hub events published before each one.
+    struct Fake {
+        kind: &'static DeviceKind,
+        open: bool,
+        log: Log,
+        events: Arc<Mutex<Receiver<String>>>,
+    }
+
+    impl Fake {
+        fn note(&self, call: &str) {
+            let mut log = self.log.lock().unwrap();
+            log.extend(drain(&self.events));
+            log.push(format!("{call} {}", self.kind.id));
+        }
+    }
+
+    /// The events that show a reset: voice and gesture.
+    fn drain(events: &Mutex<Receiver<String>>) -> Vec<String> {
+        let rx = events.lock().unwrap();
+        rx.try_iter()
+            .filter_map(|line| match serde_json::from_str(&line) {
+                Ok(agentally_api::Message::Event { event, .. }) => match event {
+                    Event::Voice { state, .. } => Some(format!("voice {state:?}")),
+                    Event::ControlGesture {
+                        control, gesture, ..
+                    } => Some(format!("{control} {}", gesture.name())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    impl Driver for Fake {
+        fn kind(&self) -> &'static DeviceKind {
+            self.kind
+        }
+        fn present(&mut self) -> bool {
+            true
+        }
+        fn open(&mut self, _hub: &Hub) -> Result<bool, String> {
+            self.note("open");
+            self.open = true;
+            Ok(true)
+        }
+        fn is_open(&self) -> bool {
+            self.open
+        }
+        fn poll(&mut self, _: &Hub, _: Instant, _: &mut Vec<Input>) -> Result<(), String> {
+            Ok(())
+        }
+        fn configure(&mut self, _: &agentally_config::Config, _: &Settings) {}
+        fn show(&mut self, _: &agentally_config::Config, _: AgentState) {}
+        fn fill_status(&self, _: &mut Status) {}
+        fn release(&mut self, _hub: &Hub) {
+            self.note("release");
+            self.open = false;
+        }
+    }
+
+    fn setup() -> (Arc<Hub>, Controls, Log, Arc<Mutex<Receiver<String>>>) {
+        let hub = Arc::new(Hub::new(agentally_config::Config::builtin()));
+        let events = Arc::new(Mutex::new(hub.subscribe()));
+        let settings = Settings {
+            config_path: None,
+            idle_handoff_override: None,
+        };
+        let controls = Controls::new(&hub, &devices::AU05, settings);
+        (hub, controls, Log::default(), events)
+    }
+
+    fn fake(kind: &'static DeviceKind, log: &Log, events: &Arc<Mutex<Receiver<String>>>) -> Fake {
+        Fake {
+            kind,
+            open: true,
+            log: log.clone(),
+            events: events.clone(),
+        }
+    }
+
+    /// Hold `control` long enough that it counts as held.
+    fn hold(controls: &mut Controls, control: &'static str) {
+        let t = Instant::now();
+        let any = |_: &str, _: Gesture| true;
+        controls.rec.button(control, true, t, &any);
+        let held = controls.rec.tick(t + Duration::from_secs(5), &any);
+        assert_eq!(held, [(control, Gesture::Hold)]);
+    }
+
+    #[test]
+    fn stopping_releases_held_keys_before_handing_the_device_back() {
+        let (hub, mut controls, log, events) = setup();
+        let mut driver = fake(&devices::AU05, &log, &events);
+        hold(&mut controls, "key1");
+        finish(&mut controls, Some(&mut driver), &hub);
+        assert_eq!(*log.lock().unwrap(), ["key1 release", "release au05"]);
+    }
+
+    #[test]
+    fn switching_discards_dictation_then_releases_the_old_device_then_opens_the_new() {
+        let (hub, mut controls, log, events) = setup();
+        let mut current: Option<Box<dyn Driver>> =
+            Some(Box::new(fake(&devices::AU05, &log, &events)));
+        hold(&mut controls, "key2");
+        controls.mic_begin(&hub, "key1", true, None);
+        drain(&events);
+        let mut next = fake(&devices::SIRI_REMOTE, &log, &events);
+        next.open = false;
+        let build_log = log.clone();
+        let build = move || {
+            build_log.lock().unwrap().push("build siri_remote".into());
+            Some(Box::new(next) as Box<dyn Driver>)
+        };
+        switch(&mut current, build, &mut controls, &hub);
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "voice Cancelled",
+                "key2 release",
+                "release au05",
+                "build siri_remote",
+                "open siri_remote"
+            ]
+        );
+        assert_eq!(controls.device.id, "siri_remote");
+        assert_eq!(controls.mic, Mic::Idle);
+        assert!(current.is_some_and(|d| d.is_open()));
+        // The dictation's listening session is gone: nothing left recording.
+        assert_eq!(hub.registry.lock().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn switching_to_nothing_releases_the_old_device() {
+        let (hub, mut controls, log, events) = setup();
+        let mut current: Option<Box<dyn Driver>> =
+            Some(Box::new(fake(&devices::AU05, &log, &events)));
+        switch(&mut current, || None, &mut controls, &hub);
+        assert_eq!(*log.lock().unwrap(), ["release au05"]);
+        assert!(current.is_none());
     }
 }

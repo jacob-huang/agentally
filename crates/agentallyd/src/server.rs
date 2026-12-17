@@ -124,6 +124,31 @@ fn device_settings(hub: &Hub, change: Option<agentally_api::DeviceChange>) -> Me
     }
 }
 
+/// Hand a `device.use` request to the device thread and wait for it to
+/// switch (or refuse).
+fn use_device(hub: &Hub, device: String) -> Message {
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut slot = hub.use_device.lock().unwrap();
+        if slot.is_some() {
+            return Message::Error {
+                message: "another device switch is running".into(),
+            };
+        }
+        *slot = Some((device, tx));
+    }
+    match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+        Ok(Ok(())) => Message::Ok,
+        Ok(Err(message)) => Message::Error { message },
+        Err(_) => {
+            hub.use_device.lock().unwrap().take();
+            Message::Error {
+                message: "the device thread did not run the request".into(),
+            }
+        }
+    }
+}
+
 /// Show a session's Orca terminal, as the knob's `orca_next` does.
 fn orca_show(hub: &Hub, handle: String) -> Message {
     let known = hub
@@ -301,6 +326,7 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
             }
             Ok(Request::LightsRepair { step }) => repair(hub, step),
             Ok(Request::DeviceSettings { set }) => device_settings(hub, set),
+            Ok(Request::UseDevice { device }) => use_device(hub, device),
             Ok(Request::OrcaShow { handle }) => orca_show(hub, handle),
             Ok(Request::Sessions) => Message::Sessions {
                 sessions: hub.registry.lock().unwrap().list(Instant::now()),

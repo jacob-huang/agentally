@@ -115,6 +115,71 @@ press_left = "PageUp"
 press_right = "PageDown"
 
 # ---------------------------------------------------------------------------
+# Other devices: each has its own layout under [devices.<id>.bindings.<control>],
+# with the same gestures and actions as above (only knobs turn). The tables
+# above are the Ulanzi AU05's (also writable as [devices.au05.bindings.*];
+# one form or the other, not both). devices.<id>.voice_cancel names that
+# device's control that throws a recording away, like voice.cancel for the
+# AU05.
+#
+# Siri Remote (siri_remote), controls: select, up, down, left, right, back,
+# tv, play_pause, siri, volume_up, volume_down, mute, power. The same work as
+# the AU05's defaults: Siri is voice input (hold to talk, double-press to
+# dictate hands-free), Select submits, Back is Escape, the ring moves through
+# menu options and history, Play/Pause shows the next agent's Orca terminal
+# (double: switch where dictation goes), TV is Shift+Tab (Claude Code's mode
+# switch). The volume keys work as volume keys; power does nothing.
+# Pressing Back while recording throws the recording away.
+# ---------------------------------------------------------------------------
+
+[devices.siri_remote]
+voice_cancel = "back"
+
+[devices.siri_remote.bindings.siri]
+tap = "none"
+double = "voice_toggle"
+hold = "voice"
+
+[devices.siri_remote.bindings.select]
+tap = "voice_submit"
+double = "none"
+hold = "voice_submit"
+
+[devices.siri_remote.bindings.back]
+tap = "Escape"
+
+[devices.siri_remote.bindings.up]
+tap = "Up"
+
+[devices.siri_remote.bindings.down]
+tap = "Down"
+
+[devices.siri_remote.bindings.left]
+tap = "Left"
+
+[devices.siri_remote.bindings.right]
+tap = "Right"
+
+[devices.siri_remote.bindings.play_pause]
+tap = "orca_next"
+double = "voice_deliver_toggle"
+
+[devices.siri_remote.bindings.tv]
+tap = "Shift+Tab"
+
+[devices.siri_remote.bindings.volume_up]
+tap = "VolumeUp"
+
+[devices.siri_remote.bindings.volume_down]
+tap = "VolumeDown"
+
+[devices.siri_remote.bindings.mute]
+tap = "Mute"
+
+[devices.siri_remote.bindings.power]
+tap = "none"
+
+# ---------------------------------------------------------------------------
 # LED patterns per agent state
 #
 # LEDs: key1, key2, key3, knob. Effects: "off", "solid", "breathe".
@@ -226,8 +291,10 @@ select_s = 300
 # ---------------------------------------------------------------------------
 
 [voice]
-# PipeWire node to record from. "auto" finds the AU05 microphone; see
-# `pw-record --list-targets` for names. On macOS: part of an input device's name.
+# PipeWire node to record from. "auto" follows the active device: the AU05's
+# own microphone while the AU05 is active, the system's default input
+# otherwise. See `pw-record --list-targets` for names. On macOS: part of an
+# input device's name. A name here wins on every device.
 source = "auto"
 # Custom capture command instead of the built-in capture. It must write raw signed
 # 16-bit little-endian mono 16 kHz audio to stdout until killed, e.g.
