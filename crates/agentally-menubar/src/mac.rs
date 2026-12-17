@@ -50,6 +50,7 @@ struct Ivars {
     devices: RefCell<Vec<String>>,
     /// The device ids of the "Set up …" items, by tag.
     setups: RefCell<Vec<String>>,
+    removes: RefCell<Vec<String>>,
 }
 
 /// The app an agent runs in: the nearest of its processes that is a
@@ -188,6 +189,17 @@ define_class!(
             }
         }
 
+        /// Remove this device (`agentally device remove --window`).
+        #[unsafe(method(removeDevice:))]
+        fn remove_device(&self, sender: &NSMenuItem) {
+            let id = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|i| self.ivars().removes.borrow().get(i).cloned());
+            if let Some(id) = id {
+                crate::edit::remove_device(&id);
+            }
+        }
+
         /// Hide until the next login; agentally keeps running.
         #[unsafe(method(hide:))]
         fn hide(&self, _sender: &NSMenuItem) {
@@ -212,6 +224,7 @@ impl Target {
             deliver: RefCell::new(vec![]),
             devices: RefCell::new(vec![]),
             setups: RefCell::new(vec![]),
+            removes: RefCell::new(vec![]),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -547,6 +560,15 @@ fn apply(item: &NSStatusItem, menu: &NSMenu, target: &Target, v: &View, mtm: Mai
         }
         for (i, it) in d.setup.iter().enumerate() {
             let m = action_item(mtm, target, &it.label, sel!(setUpDevice:));
+            m.setTag(i as isize);
+            sub.addItem(&m);
+        }
+        *target.ivars().removes.borrow_mut() = d.remove.iter().map(|i| i.id.clone()).collect();
+        if !d.remove.is_empty() {
+            sub.addItem(&NSMenuItem::separatorItem(mtm));
+        }
+        for (i, it) in d.remove.iter().enumerate() {
+            let m = action_item(mtm, target, &it.label, sel!(removeDevice:));
             m.setTag(i as isize);
             sub.addItem(&m);
         }
