@@ -106,6 +106,57 @@ pub fn enumerate(api: &HidApi) -> Vec<DeviceId> {
         .collect()
 }
 
+/// Why [`send_feature`] failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeatureError {
+    /// No HID device with that vendor and product.
+    NotFound,
+    /// The device is there, but this user may not open it (Linux: the
+    /// permissions of its `hidraw` node).
+    NoAccess(String),
+    /// Anything else, as hidapi put it.
+    Failed(String),
+}
+
+impl fmt::Display for FeatureError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FeatureError::NotFound => f.write_str("no such HID device"),
+            FeatureError::NoAccess(e) | FeatureError::Failed(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for FeatureError {}
+
+/// Send one feature report (report id first) to the first HID device with
+/// this vendor and product id.
+pub fn send_feature(vendor: u16, product: u16, report: &[u8]) -> Result<(), FeatureError> {
+    let api = HidApi::new().map_err(|e| FeatureError::Failed(e.to_string()))?;
+    let info = api
+        .device_list()
+        .find(|d| d.vendor_id() == vendor && d.product_id() == product)
+        .ok_or(FeatureError::NotFound)?;
+    let device = api.open_path(info.path()).map_err(|e| {
+        // hidapi words open failures as text; ask the file system (a device
+        // node on Linux) whether it was the permissions.
+        let denied = info.path().to_str().ok().is_some_and(|p| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(p)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+        });
+        if denied {
+            FeatureError::NoAccess(e.to_string())
+        } else {
+            FeatureError::Failed(e.to_string())
+        }
+    })?;
+    device
+        .send_feature_report(report)
+        .map_err(|e| FeatureError::Failed(e.to_string()))
+}
+
 /// Frames that match no pending request go to this callback (vendor key events, notices, late replies).
 pub type FrameSink = Box<dyn FnMut(&Plaintext) + Send>;
 

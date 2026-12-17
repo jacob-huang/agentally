@@ -30,6 +30,8 @@ pub mod selection;
 pub mod server;
 pub mod sessions;
 pub mod siri_remote;
+#[cfg(target_os = "linux")]
+pub mod siri_remote_linux;
 #[cfg(target_os = "macos")]
 pub mod studio;
 pub mod updates;

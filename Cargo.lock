@@ -95,6 +95,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "ureq",
+ "zbus",
 ]
 
 [[package]]
