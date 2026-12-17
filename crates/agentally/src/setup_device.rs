@@ -2,8 +2,11 @@
 //! the active one, and mark it set up on its first press. The AU05 gets
 //! `agentally setup`.
 
+use std::io::BufReader;
 use std::io::IsTerminal;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agentally_api::devices::{self, DeviceKind};
@@ -76,14 +79,125 @@ fn setup_args(id: &str) -> Vec<String> {
         .to_vec()
 }
 
-/// The choice to go back to when setup fails: what was active before.
-fn previous_choice(status: &Status) -> Option<String> {
+/// The choice to go back to when setup fails: what was active before,
+/// unless that was this device chosen already (setup changed nothing).
+fn restore_to(status: &Status, id: &str) -> Option<String> {
     let d = status.device.as_ref()?;
-    Some(if d.automatic {
-        "auto".into()
+    match (d.automatic, d.id == id) {
+        (true, _) => Some("auto".into()),
+        (false, true) => None,
+        (false, false) => Some(d.id.clone()),
+    }
+}
+
+/// What failed setup says when no press came.
+fn no_press_message(name: &str, was_set_up: bool) -> String {
+    if was_set_up {
+        format!("no press seen from the {name}")
     } else {
-        d.id.clone()
-    })
+        format!("no press seen from the {name}; the device is not set up")
+    }
+}
+
+/// The choice to go back to, taken once: by the normal end of setup or by
+/// a signal, whichever comes first.
+#[derive(Debug, Default)]
+struct Restore(Mutex<Option<String>>);
+
+impl Restore {
+    fn new(choice: Option<String>) -> Restore {
+        Restore(Mutex::new(choice))
+    }
+
+    /// Setup is over: nothing to go back to any more.
+    fn disarm(&self) {
+        *self.lock() = None;
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Goes back with `send`, if still armed; None if there was nothing to do.
+    fn run(&self, send: impl FnOnce(&str) -> Result<(), String>) -> Option<Result<(), String>> {
+        // Held while sending: the other side waits, then finds nothing.
+        let mut pending = self.lock();
+        let choice = pending.take()?;
+        Some(send(&choice))
+    }
+}
+
+/// The end of setup after the switch: set up (`Ok(true)`) disarms the
+/// restore; no press or an error goes back to the choice before.
+fn finish(
+    outcome: Result<bool, String>,
+    restore: &Restore,
+    send: impl FnOnce(&str) -> Result<(), String>,
+    name: &str,
+    was_set_up: bool,
+) -> Result<(), String> {
+    let error = match outcome {
+        Ok(true) => {
+            restore.disarm();
+            return Ok(());
+        }
+        Ok(false) => no_press_message(name, was_set_up),
+        Err(e) => e,
+    };
+    if let Some(Err(e)) = restore.run(send) {
+        println!("Could not go back to the device before: {e}");
+    }
+    Err(error)
+}
+
+/// Sends one `device.use` or `device.setup`, connected and with the reply
+/// read in 20 s: agentallyd answers once it has switched, within 15 s.
+fn device_request(
+    path: &PathBuf,
+    request: &Request,
+) -> Result<(UnixStream, BufReader<UnixStream>), String> {
+    let (s, r) = crate::connect(path, request)?;
+    s.set_read_timeout(Some(Duration::from_secs(20))).ok();
+    Ok((s, r))
+}
+
+/// `device.use <choice>`, retried while the set-up switch is still running.
+fn use_choice(path: &PathBuf, choice: &str) -> Result<(), String> {
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let (_s, mut r) = device_request(
+            path,
+            &Request::UseDevice {
+                device: choice.into(),
+            },
+        )?;
+        match crate::read_msg(&mut r)?.1 {
+            Message::Ok => return Ok(()),
+            Message::Error { message }
+                if message == "another device switch is running" && Instant::now() < until =>
+            {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Message::Error { message } => return Err(message),
+            other => return Err(format!("unexpected reply {other:?}")),
+        }
+    }
+}
+
+/// From here on, Ctrl-C, a closed window or a kill goes back to the choice
+/// before (if still armed) and exits with 130.
+fn arm(path: &Path, restore: &Arc<Restore>) -> Result<(), String> {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    let mut signals = signal_hook::iterator::Signals::new([SIGINT, SIGHUP, SIGTERM])
+        .map_err(|e| format!("cannot watch for signals: {e}"))?;
+    let (path, restore) = (path.to_owned(), Arc::clone(restore));
+    std::thread::spawn(move || {
+        if signals.forever().next().is_some() {
+            let _ = restore.run(|c| use_choice(&path, c));
+            std::process::exit(130);
+        }
+    });
+    Ok(())
 }
 
 fn status(path: &PathBuf) -> Result<Status, String> {
@@ -121,24 +235,48 @@ fn set_up_device(path: &PathBuf, kind: &DeviceKind) -> Result<(), String> {
         pair()?;
     }
 
-    // Active now; set up on its first press.
-    let (s, mut r) = crate::connect(
-        path,
-        &Request::SetUpDevice {
-            device: kind.id.into(),
-        },
-    )?;
-    // agentallyd answers once it has switched, within 15 s.
-    s.set_read_timeout(Some(Duration::from_secs(20))).ok();
-    match crate::read_msg(&mut r)?.1 {
-        Message::Ok => {}
-        Message::Error { message } => return Err(message),
-        other => {
-            return Err(format!(
-                "unexpected reply {other:?} (is agentallyd older than this agentally?)"
-            ))
+    // Active once agentallyd answers; set up on its first press.
+    let was_set_up = set_up(&before, kind.id);
+    let restore = Arc::new(Restore::new(restore_to(&before, kind.id)));
+    // Armed before the request: a signal while it switches still goes
+    // back (`use_choice` waits for the switch to end).
+    arm(path, &restore)?;
+    let request = Request::SetUpDevice {
+        device: kind.id.into(),
+    };
+    let (_s, mut r) = match device_request(path, &request) {
+        Ok(c) => c,
+        Err(e) => {
+            restore.disarm();
+            return Err(e);
         }
-    }
+    };
+    // Any error from here on may leave the device switched: go back.
+    let outcome = (|| {
+        let reply = crate::read_msg(&mut r)
+            .map_err(|e| format!("no answer from agentallyd to the set-up request ({e})"))?;
+        match reply.1 {
+            Message::Ok => {}
+            Message::Error { message } => return Err(message),
+            other => {
+                return Err(format!(
+                    "unexpected reply {other:?} (is agentallyd older than this agentally?)"
+                ))
+            }
+        }
+        after_switch(path, kind, was_set_up)
+    })();
+    finish(
+        outcome,
+        &restore,
+        |c| use_choice(path, c),
+        kind.name,
+        was_set_up,
+    )
+}
+
+/// Waits for the device, then for its first press: whether it came.
+fn after_switch(path: &PathBuf, kind: &DeviceKind, was_set_up: bool) -> Result<bool, String> {
     let until = Instant::now() + PRESENT_WITHIN;
     let mut now = status(path)?;
     while !present(&now, kind.id) && Instant::now() < until {
@@ -156,10 +294,10 @@ fn set_up_device(path: &PathBuf, kind: &DeviceKind) -> Result<(), String> {
     let pressed = presstest::wait_for(path, kind.id, PRESS_SECONDS)? == 0;
     let after = status(path).ok();
     // A press before the wait began (one that woke it) set it up as well.
-    let marked = !set_up(&before, kind.id) && after.as_ref().is_some_and(|s| set_up(s, kind.id));
+    let marked = !was_set_up && after.as_ref().is_some_and(|s| set_up(s, kind.id));
     if pressed || marked {
         println!("{} set up; agentally drives it now.", kind.name);
-        return Ok(());
+        return Ok(true);
     }
     // Why, if the driver knows and has not said so above.
     if let Some(e) = after.and_then(|s| s.device_error) {
@@ -167,20 +305,7 @@ fn set_up_device(path: &PathBuf, kind: &DeviceKind) -> Result<(), String> {
             println!("{e}");
         }
     }
-    if let Some(choice) = previous_choice(&before) {
-        match crate::simple(path, &Request::UseDevice { device: choice }) {
-            Ok(Message::Ok) => {}
-            Ok(Message::Error { message }) => {
-                println!("Could not go back to the device before: {message}")
-            }
-            Ok(other) => println!("Could not go back to the device before: {other:?}"),
-            Err(e) => println!("Could not go back to the device before: {e}"),
-        }
-    }
-    Err(format!(
-        "no press seen from the {}; the device is not set up",
-        kind.name
-    ))
+    Ok(false)
 }
 
 #[cfg(target_os = "linux")]
@@ -247,26 +372,116 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_failed_setup_goes_back_to_the_previous_choice() {
-        let info = |automatic| DeviceInfo {
-            id: "au05".into(),
-            name: "Ulanzi AU05".into(),
-            short: "Keypad".into(),
+    fn info(id: &str, automatic: bool) -> DeviceInfo {
+        DeviceInfo {
+            id: id.into(),
+            name: "x".into(),
+            short: "x".into(),
             controls: vec![],
             lights: true,
             battery: true,
             settings: true,
             automatic,
-        };
+        }
+    }
+
+    #[test]
+    fn a_failed_setup_goes_back_to_the_previous_choice() {
         let mut s = Status {
-            device: Some(info(true)),
+            device: Some(info("au05", true)),
             ..Default::default()
         };
-        assert_eq!(previous_choice(&s).as_deref(), Some("auto"));
-        s.device = Some(info(false));
-        assert_eq!(previous_choice(&s).as_deref(), Some("au05"));
+        assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("auto"));
+        s.device = Some(info("au05", false));
+        assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("au05"));
         s.device = None;
-        assert_eq!(previous_choice(&s), None);
+        assert_eq!(restore_to(&s, "siri_remote"), None);
+        // Set up and chosen already: setup switched nothing.
+        s.device = Some(info("siri_remote", false));
+        assert_eq!(restore_to(&s, "siri_remote"), None);
+        // Active only automatically: setup made it the choice.
+        s.device = Some(info("siri_remote", true));
+        assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn no_press_says_not_set_up_only_when_it_was_not() {
+        assert_eq!(
+            no_press_message("Siri Remote", false),
+            "no press seen from the Siri Remote; the device is not set up"
+        );
+        assert_eq!(
+            no_press_message("Siri Remote", true),
+            "no press seen from the Siri Remote"
+        );
+    }
+
+    /// `finish` with a sender that records what it was asked.
+    fn finished(
+        outcome: Result<bool, String>,
+        was_set_up: bool,
+    ) -> (Result<(), String>, Vec<String>, Restore) {
+        let restore = Restore::new(Some("au05".into()));
+        let sent = std::cell::RefCell::new(Vec::new());
+        let r = finish(
+            outcome,
+            &restore,
+            |c| {
+                sent.borrow_mut().push(c.to_owned());
+                Ok(())
+            },
+            "Siri Remote",
+            was_set_up,
+        );
+        (r, sent.into_inner(), restore)
+    }
+
+    #[test]
+    fn setup_goes_back_on_no_press_and_on_errors_once() {
+        let (r, sent, restore) = finished(Ok(true), false);
+        assert_eq!(r, Ok(()));
+        assert!(sent.is_empty());
+        // Disarmed: a late signal does nothing.
+        assert_eq!(restore.run(|_| panic!("sent after success")), None);
+
+        let (r, sent, restore) = finished(Ok(false), false);
+        assert_eq!(
+            r,
+            Err("no press seen from the Siri Remote; the device is not set up".into())
+        );
+        assert_eq!(sent, ["au05"]);
+        assert_eq!(restore.run(|_| panic!("sent twice")), None);
+
+        let (r, sent, _) = finished(Ok(false), true);
+        assert_eq!(r, Err("no press seen from the Siri Remote".into()));
+        assert_eq!(sent, ["au05"]);
+
+        // A timed-out reply or a lost daemon after the switch: back as well.
+        let (r, sent, restore) = finished(Err("timed out".into()), false);
+        assert_eq!(r, Err("timed out".into()));
+        assert_eq!(sent, ["au05"]);
+        assert_eq!(restore.run(|_| panic!("sent twice")), None);
+    }
+
+    #[test]
+    fn a_signal_restores_once_and_nothing_after_disarm() {
+        let restore = Restore::new(Some("auto".into()));
+        let mut sent = Vec::new();
+        assert_eq!(
+            restore.run(|c| {
+                sent.push(c.to_owned());
+                Ok(())
+            }),
+            Some(Ok(()))
+        );
+        assert_eq!(sent, ["auto"]);
+        assert_eq!(restore.run(|_| panic!("twice")), None);
+        let restore = Restore::new(Some("auto".into()));
+        restore.disarm();
+        assert_eq!(restore.run(|_| panic!("after disarm")), None);
+        assert_eq!(
+            Restore::new(None).run(|_| panic!("nothing to restore")),
+            None
+        );
     }
 }
