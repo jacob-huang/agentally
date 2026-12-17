@@ -47,6 +47,18 @@ pub trait Driver {
     fn fill_status(&self, s: &mut Status);
     /// Give the device back as found (AU05: restore lights, hand back).
     fn release(&mut self, hub: &Hub);
+    /// Unpair this device in the OS, if it is paired (`device.remove`).
+    /// Err: it is still paired; the text is the request's answer. By
+    /// default there is nothing to unpair.
+    fn unpair(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    /// Whether the OS answered at the last look (`present`) and lists no
+    /// paired unit: the device was unpaired some other way. Never true when
+    /// the OS did not answer.
+    fn unpaired(&self) -> bool {
+        false
+    }
 }
 
 /// Whether agentallyd can drive this device id: the AU05, and the Siri

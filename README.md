@@ -117,6 +117,22 @@ while it is the active device, and gives them back when you switch.
 The Apple TV Siri Remote has no lights. Change any of this under
 `[devices.siri_remote]` ([docs/CONFIG.md](docs/CONFIG.md#devices)).
 
+### Moving a device to another computer
+
+A remote pairs with one computer at a time. Run `agentally device remove
+siri_remote` (or **Remove Apple TV Siri Remote…** in the Device menu) on the
+computer it is set up on: after you confirm, agentally unpairs it and
+switches to another device. On macOS it opens Bluetooth settings instead:
+forget the remote there (ⓘ next to it, then Forget This Device), and
+agentally finishes once macOS no longer lists it, or when you press Enter.
+Then run `agentally device setup siri_remote` on the other computer.
+On Linux, a remote unpaired elsewhere (Bluetooth settings, `bluetoothctl
+remove`) is no longer listed as set up either, and agentally switches to
+another device.
+`agentally device remove au05`, while another device is set up, only stops
+agentally driving the AU05 here: there is nothing to unpair, and its
+receiver can stay plugged in.
+
 ## What the lights mean
 
 Most urgent first:

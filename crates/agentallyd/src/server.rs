@@ -330,6 +330,9 @@ fn handle(stream: UnixStream, hub: &Hub) -> io::Result<()> {
             Ok(Request::SetUpDevice { device }) => {
                 device_request(hub, DeviceRequest::SetUp(device))
             }
+            Ok(Request::RemoveDevice { device }) => {
+                device_request(hub, DeviceRequest::Remove(device))
+            }
             Ok(Request::OrcaShow { handle }) => orca_show(hub, handle),
             Ok(Request::Sessions) => Message::Sessions {
                 sessions: hub.registry.lock().unwrap().list(Instant::now()),

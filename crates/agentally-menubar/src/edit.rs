@@ -105,6 +105,12 @@ pub fn setup_device(id: &str) {
     run(&["device", "setup", id, "--window"]);
 }
 
+/// Remove a device in a terminal (`agentally device remove ID --window`):
+/// it asks for confirmation there.
+pub fn remove_device(id: &str) {
+    run(&["device", "remove", id, "--window"]);
+}
+
 /// Quit agentally until the next login: stop agentallyd and the
 /// speech-to-text server, then exit. (On macOS `agentally stop` ends the menu
 /// bar itself, last.)

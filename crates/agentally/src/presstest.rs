@@ -5,10 +5,14 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use agentally_api::{Event, Message, Request};
+
+/// How often [`wait_for`] looks whether it should stop.
+const STOP_POLL: Duration = Duration::from_millis(250);
 
 enum Seen {
     Press(String),
@@ -74,22 +78,30 @@ fn device_press(m: &Message, device: &str) -> Option<String> {
 }
 
 /// For `agentally device setup`: wait for one press on `device`, its
-/// `control` events only. Prints nothing; 0 a press came, 1 none in time
-/// (`run`'s codes; nothing here skips, so never 2).
-pub fn wait_for(path: &PathBuf, device: &str, timeout: u64) -> Result<u8, String> {
+/// `control` events only, until `stop` is set. Prints nothing; 0 a press
+/// came, 1 none in time or stopped (`run`'s codes; nothing here skips, so
+/// never 2).
+pub fn wait_for(
+    path: &PathBuf,
+    device: &str,
+    timeout: u64,
+    stop: &AtomicBool,
+) -> Result<u8, String> {
     let (s, mut r) = crate::connect(path, &Request::Subscribe)?;
     match crate::read_msg(&mut r)?.1 {
         Message::Subscribed { .. } => {}
         other => return Err(format!("unexpected reply {other:?}")),
     }
     let deadline = Instant::now() + Duration::from_secs(timeout);
+    // Kept across timeouts: a read cut short keeps what it read of a line.
+    let mut line = String::new();
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if left.is_zero() || stop.load(Ordering::Relaxed) {
             return Ok(1);
         }
-        s.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
-        let mut line = String::new();
+        s.set_read_timeout(Some(left.min(STOP_POLL)))
+            .map_err(|e| e.to_string())?;
         match r.read_line(&mut line) {
             Ok(0) => return Err("agentallyd closed the connection".into()),
             Ok(_) => {
@@ -99,15 +111,13 @@ pub fn wait_for(path: &PathBuf, device: &str, timeout: u64) -> Result<u8, String
                 if press.is_some() {
                     return Ok(0);
                 }
+                line.clear();
             }
             Err(e)
                 if matches!(
                     e.kind(),
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                return Ok(1)
-            }
+                ) => {}
             Err(e) => return Err(e.to_string()),
         }
     }
@@ -226,6 +236,35 @@ mod tests {
             control: control.into(),
             pressed: true,
         })
+    }
+
+    #[test]
+    fn a_stopped_wait_ends_without_a_press() {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let path = std::env::temp_dir().join(format!("agentally-wait-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.write_all(b"{\"type\":\"subscribed\",\"api\":1}\n")
+                .unwrap();
+            // Holds the connection open, sending nothing, until the client
+            // hangs up.
+            let _ = std::io::Read::read_to_end(&mut s, &mut Vec::new());
+        });
+        let stop = AtomicBool::new(false);
+        let started = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                stop.store(true, Ordering::Relaxed);
+            });
+            assert_eq!(wait_for(&path, "siri_remote", 30, &stop), Ok(1));
+        });
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let _ = std::fs::remove_file(&path);
+        server.join().unwrap();
     }
 
     #[test]

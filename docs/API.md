@@ -68,6 +68,7 @@ fields not listed below, may change in any release.
 | `{"cmd":"voice.deliver","mode":"orca"}` | `{"type":"ok"}`, or an error |
 | `{"cmd":"device.use","device":"siri_remote"}` | `{"type":"ok"}`, or an error; `"auto"` means automatic (the present device used last) |
 | `{"cmd":"device.setup","device":"siri_remote"}` | `{"type":"ok"}` once the device is active, or an error (unknown id, no driver); the device counts as set up after its first press |
+| `{"cmd":"device.remove","device":"siri_remote"}` | `{"type":"ok"}` once the device is removed, or an error (unknown id, no driver, not set up, the AU05 while no other device is set up, or the unpairing failed, which changes nothing); see below |
 
 - **session.update** creates or updates one agent session. `source` (your
   tool or agent's name) and `id` identify it; `state` is one of the
@@ -93,6 +94,15 @@ fields not listed below, may change in any release.
   names to match; `""` for none). GNOME and macOS do this themselves.
 - **voice.deliver** switches where dictation goes until agentallyd
   restarts: `type`, `orca`, `command`, or `default` (back to the config).
+- **device.remove** takes a set-up device off this computer: on Linux
+  the daemon unpairs the Siri Remote in BlueZ (on macOS the client has the
+  user forget it in Bluetooth settings first), the device is no longer
+  set up, and if it was active the daemon switches to another set-up
+  device (most recent first) or to automatic. A choice of the removed
+  device becomes automatic. The daemon then publishes the status and an
+  `active_device` event. It does the same on its own, without unpairing,
+  when Linux's BlueZ answers and lists no paired Siri Remote while the
+  remote is set up.
 
 Internal, used by agentally's own commands and not covered by the
 compatibility rules: `keys.refresh` (`agentally keys --refresh`),
@@ -178,7 +188,7 @@ current state.
 | `control` | `device`, `control`, `pressed` | a control of a device was pressed or released (any device; the AU05 also sends `button`) |
 | `control_turn` | `device`, `control`, `delta` | a turning control moved (the AU05 also sends `knob`) |
 | `control_gesture` | `device`, `control`, `gesture` | a gesture on a control of any device (the AU05 also sends `gesture`) |
-| `active_device` | `device` (`null`: none) | the active device, or how it was chosen, changed (`device.use`), or the active device was set up: read `status` again |
+| `active_device` | `device` (`null`: none) | the active device, or how it was chosen, changed (`device.use`), the active device was set up, or a device was removed (`device.remove`, or on Linux unpaired some other way): read `status` again |
 
 Clients skip events whose `kind` they do not know, so older clients ignore
 the `control*` and `active_device` events.

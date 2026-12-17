@@ -65,6 +65,8 @@ pub enum DeviceRequest {
     Use(String),
     /// `device.setup`: a device id; it is set up on its first press.
     SetUp(String),
+    /// `device.remove`: a set-up device id; unpaired and no longer set up.
+    Remove(String),
 }
 
 /// Where the device thread answers a device request.
@@ -104,8 +106,8 @@ pub struct Hub {
             std::sync::mpsc::Sender<crate::devsettings::Reply>,
         )>,
     >,
-    /// A `device.use` or `device.setup` request for the device thread, with
-    /// where to send the outcome.
+    /// A `device.use`, `device.setup` or `device.remove` request for the
+    /// device thread, with where to send the outcome.
     pub device_request: Mutex<Option<(DeviceRequest, UseReply)>>,
 }
 

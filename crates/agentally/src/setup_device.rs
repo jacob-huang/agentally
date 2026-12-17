@@ -12,14 +12,24 @@ use std::time::{Duration, Instant};
 use agentally_api::devices::{self, DeviceKind};
 use agentally_api::{Message, Request, Status};
 
+#[cfg(target_os = "linux")]
+use crate::pair_linux::PairedRemote;
 use crate::presstest;
 use crate::terminal::{self, Run};
+
+/// The remote BlueZ has paired (Linux only).
+#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
+struct PairedRemote {
+    address: String,
+    name: String,
+}
 
 /// How to put the remote in pairing mode.
 const PAIRING: &str =
     "Put the Apple TV Siri Remote in pairing mode: hold Back (‹) + Volume Up for about \
      5 seconds, close to the computer; keep an Apple TV it knows unplugged.";
-const PAIR_SECONDS: u64 = 60;
+pub(crate) const PAIR_SECONDS: u64 = 60;
 /// How long the device has to show up once it is chosen.
 const PRESENT_WITHIN: Duration = Duration::from_secs(10);
 /// How long to wait for the first press.
@@ -69,7 +79,12 @@ fn drain_input() {
 pub fn window(path: &Path, id: &str) -> Result<(), String> {
     let id = id.trim().to_ascii_lowercase();
     devices::find(&id).ok_or_else(|| devices::unknown_device(&id))?;
-    let mut args = setup_args(&id);
+    window_running(path, setup_args(&id))
+}
+
+/// A new terminal window running this `agentally` with `args`, plus
+/// `--socket` when it is not the default.
+pub fn window_running(path: &Path, mut args: Vec<String>) -> Result<(), String> {
     if path != agentally_api::socket_path() {
         args.extend(["--socket".into(), path.to_string_lossy().into_owned()]);
     }
@@ -92,8 +107,9 @@ fn setup_args(id: &str) -> Vec<String> {
         .to_vec()
 }
 
-/// The choice to go back to when setup fails: what was active before,
-/// unless that was this device chosen already (setup changed nothing);
+/// The choice to go back to when setup fails: what was active before
+/// (this device itself when it was chosen already: the `device.use` then
+/// switches nothing but ends agentallyd's wait for its first press);
 /// automatic when nothing was active.
 fn restore_to(status: &Status, id: &str) -> Option<String> {
     let Some(d) = status.device.as_ref() else {
@@ -101,7 +117,7 @@ fn restore_to(status: &Status, id: &str) -> Option<String> {
     };
     match (d.automatic, d.id == id) {
         (true, _) => Some("auto".into()),
-        (false, true) => None,
+        (false, true) => Some(id.into()),
         (false, false) => Some(d.id.clone()),
     }
 }
@@ -163,10 +179,23 @@ impl Restore {
     }
 }
 
-/// The end of setup after the switch: set up (`Ok(true)`) disarms the
-/// restore; no press or an error goes back to the choice before.
+/// How setup ended after the switch.
+#[derive(Debug, PartialEq)]
+enum Setup {
+    /// Set up: agentally drives it now.
+    Done,
+    /// No press came in time.
+    NoPress,
+    /// The user kept the paired remote rather than replace it with another
+    /// one in pairing mode (Linux).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Unchanged,
+}
+
+/// The end of setup after the switch: set up disarms the restore; no
+/// press, a declined replace or an error goes back to the choice before.
 fn finish(
-    outcome: Result<bool, String>,
+    outcome: Result<Setup, String>,
     restore: &Restore,
     send: impl FnOnce(&str) -> Result<(), String>,
     name: &str,
@@ -174,11 +203,17 @@ fn finish(
     hint: Option<&str>,
 ) -> Result<(), String> {
     let error = match outcome {
-        Ok(true) => {
+        Ok(Setup::Done) => {
             restore.disarm();
             return Ok(());
         }
-        Ok(false) => match hint {
+        Ok(Setup::Unchanged) => {
+            if let Some(Err(e)) = restore.run(send) {
+                println!("Could not go back to the device before: {e}");
+            }
+            return Ok(());
+        }
+        Ok(Setup::NoPress) => match hint {
             Some(h) => format!("{}\n{h}", no_press_message(name, was_set_up)),
             None => no_press_message(name, was_set_up),
         },
@@ -190,9 +225,10 @@ fn finish(
     Err(error)
 }
 
-/// Sends one `device.use` or `device.setup`, connected and with the reply
-/// read in 20 s: agentallyd answers once it has switched, within 15 s.
-fn device_request(
+/// Sends one `device.use`, `device.setup` or `device.remove`, connected and
+/// with the reply read in 20 s: agentallyd answers once it has switched,
+/// within 15 s.
+pub(crate) fn device_request(
     path: &PathBuf,
     request: &Request,
 ) -> Result<(UnixStream, BufReader<UnixStream>), String> {
@@ -240,7 +276,7 @@ fn arm(path: &Path, restore: &Arc<Restore>) -> Result<(), String> {
     Ok(())
 }
 
-fn status(path: &PathBuf) -> Result<Status, String> {
+pub(crate) fn status(path: &PathBuf) -> Result<Status, String> {
     match crate::simple(path, &Request::Status) {
         Ok(Message::Status { status }) => Ok(status),
         Ok(other) => Err(format!("unexpected reply {other:?}")),
@@ -271,14 +307,18 @@ fn set_up_device(path: &PathBuf, kind: &DeviceKind) -> Result<(), String> {
             kind.name
         ));
     }
-    // Paired before this run (Linux): its address, for the hint should no
-    // press come.
-    let paired_before = if !present(&before, kind.id) && kind.id == devices::SIRI_REMOTE.id {
-        pair()?
+    // Paired before this run (Linux): its address, to tell another remote
+    // in pairing mode from it, and for the hint should no press come.
+    let was_present = present(&before, kind.id);
+    let paired_before = if kind.id == devices::SIRI_REMOTE.id {
+        pair(was_present)?
     } else {
         None
     };
-    let hint = paired_before.map(|a| stale_bond_hint(&a, kind.id));
+    let hint = paired_before
+        .as_ref()
+        .filter(|_| !was_present)
+        .map(|p| stale_bond_hint(&p.address, kind.id));
 
     // Active once agentallyd answers; set up on its first press.
     let was_set_up = set_up(&before, kind.id);
@@ -297,20 +337,8 @@ fn set_up_device(path: &PathBuf, kind: &DeviceKind) -> Result<(), String> {
         }
     };
     // Any error from here on may leave the device switched: go back.
-    let outcome = (|| {
-        let reply = crate::read_msg(&mut r)
-            .map_err(|e| format!("no answer from agentallyd to the set-up request ({e})"))?;
-        match reply.1 {
-            Message::Ok => {}
-            Message::Error { message } => return Err(message),
-            other => {
-                return Err(format!(
-                    "unexpected reply {other:?} (is agentallyd older than this agentally?)"
-                ))
-            }
-        }
-        after_switch(path, kind, was_set_up)
-    })();
+    let outcome = setup_reply(&mut r)
+        .and_then(|()| after_switch(path, kind, was_set_up, paired_before.as_ref()));
     finish(
         outcome,
         &restore,
@@ -321,8 +349,28 @@ fn set_up_device(path: &PathBuf, kind: &DeviceKind) -> Result<(), String> {
     )
 }
 
-/// Waits for the device, then for its first press: whether it came.
-fn after_switch(path: &PathBuf, kind: &DeviceKind, was_set_up: bool) -> Result<bool, String> {
+/// agentallyd's answer to `device.setup`.
+fn setup_reply(r: &mut BufReader<UnixStream>) -> Result<(), String> {
+    let reply = crate::read_msg(r)
+        .map_err(|e| format!("no answer from agentallyd to the set-up request ({e})"))?;
+    match reply.1 {
+        Message::Ok => Ok(()),
+        Message::Error { message } => Err(message),
+        other => Err(format!(
+            "unexpected reply {other:?} (is agentallyd older than this agentally?)"
+        )),
+    }
+}
+
+/// Waits for the device, then for its first press. `paired` (Linux): the
+/// remote BlueZ had paired before, while another remote in pairing mode may
+/// come instead and replace it.
+fn after_switch(
+    path: &PathBuf,
+    kind: &DeviceKind,
+    was_set_up: bool,
+    paired: Option<&PairedRemote>,
+) -> Result<Setup, String> {
     let until = Instant::now() + PRESENT_WITHIN;
     let mut now = status(path)?;
     while !present(&now, kind.id) && Instant::now() < until {
@@ -337,13 +385,25 @@ fn after_switch(path: &PathBuf, kind: &DeviceKind, was_set_up: bool) -> Result<b
     }
 
     println!("{}", press_prompt(kind));
-    let pressed = presstest::wait_for(path, kind.id, PRESS_SECONDS)? == 0;
+    // Only the press wait off Linux.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(clippy::infallible_destructuring_match)
+    )]
+    let pressed = match press_or_other(path, kind.id, paired.map(|p| p.address.as_str()))? {
+        Raced::Pressed(p) => p,
+        #[cfg(target_os = "linux")]
+        Raced::Other(identity) => match paired {
+            Some(p) => return other_remote(path, kind, p, &identity),
+            None => false,
+        },
+    };
     let after = status(path).ok();
     // A press before the wait began (one that woke it) set it up as well.
     let marked = !was_set_up && after.as_ref().is_some_and(|s| set_up(s, kind.id));
     if pressed || marked {
         println!("{} set up; agentally drives it now.", kind.name);
-        return Ok(true);
+        return Ok(Setup::Done);
     }
     // Why, if the driver knows and has not said so above.
     if let Some(e) = after.and_then(|s| s.device_error) {
@@ -351,25 +411,187 @@ fn after_switch(path: &PathBuf, kind: &DeviceKind, was_set_up: bool) -> Result<b
             println!("{e}");
         }
     }
-    Ok(false)
+    Ok(Setup::NoPress)
 }
 
-/// Pairs the remote unless BlueZ has it paired already; then its address.
+/// What ended the wait for the first press.
+#[derive(Debug, PartialEq)]
+enum Raced {
+    /// The wait itself: whether a press came.
+    Pressed(bool),
+    /// Another remote in pairing mode (Linux): its identity address.
+    #[cfg(target_os = "linux")]
+    Other(String),
+}
+
+/// One thread's answer in [`press_or_other`].
 #[cfg(target_os = "linux")]
-fn pair() -> Result<Option<String>, String> {
-    if let Some(address) = crate::pair_linux::paired()? {
-        println!("The Apple TV Siri Remote is paired but not connected: press any button on it.");
-        return Ok(Some(address));
-    }
-    println!("{PAIRING}");
-    crate::pair_linux::pair(Duration::from_secs(PAIR_SECONDS))?;
-    Ok(None)
+enum Answer {
+    Press(Result<u8, String>),
+    Other(Result<Option<String>, String>),
 }
 
-/// The CoreBluetooth helper in the app, next to this program.
+/// Whether an answer ends the wait: the press wait always does, the watch
+/// for another remote only when it found one.
+#[cfg(target_os = "linux")]
+fn settle(answer: Answer) -> Option<Result<Raced, String>> {
+    match answer {
+        Answer::Press(r) => Some(r.map(|code| Raced::Pressed(code == 0))),
+        Answer::Other(Ok(Some(path))) => Some(Ok(Raced::Other(path))),
+        Answer::Other(_) => None,
+    }
+}
+
+/// The wait for the first press, and with `paired` (the address of the
+/// remote BlueZ has paired) a watch for another remote in pairing mode, each
+/// on its own thread: the first to settle wins, and the other stops.
+#[cfg(target_os = "linux")]
+fn press_or_other(path: &PathBuf, id: &str, paired: Option<&str>) -> Result<Raced, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    let stop = AtomicBool::new(false);
+    let Some(address) = paired else {
+        return presstest::wait_for(path, id, PRESS_SECONDS, &stop).map(|c| Raced::Pressed(c == 0));
+    };
+    let (tx, rx) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let (stop, press) = (&stop, tx.clone());
+        scope.spawn(move || {
+            let _ = press.send(Answer::Press(presstest::wait_for(
+                path,
+                id,
+                PRESS_SECONDS,
+                stop,
+            )));
+        });
+        scope.spawn(move || {
+            let found =
+                crate::pair_linux::watch_other(address, Duration::from_secs(PRESS_SECONDS), stop);
+            let _ = tx.send(Answer::Other(found));
+        });
+        let result = loop {
+            // The press wait always answers, so this ends.
+            let Ok(answer) = rx.recv() else {
+                break Err("the wait for a press ended without an answer".into());
+            };
+            if let Answer::Other(Err(e)) = &answer {
+                println!("Not looking for another remote ({e}).");
+            }
+            if let Some(r) = settle(answer) {
+                break r;
+            }
+        };
+        // The other thread sees this within a quarter second; the scope
+        // waits for it (discovery ends with it).
+        stop.store(true, Ordering::Relaxed);
+        result
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn press_or_other(path: &PathBuf, id: &str, _paired: Option<&str>) -> Result<Raced, String> {
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    presstest::wait_for(path, id, PRESS_SECONDS, &stop).map(|c| Raced::Pressed(c == 0))
+}
+
+/// Whether to replace the paired remote: only on a yes typed in a terminal
+/// (`read` gives the line); `--yes` does not apply.
+#[cfg(target_os = "linux")]
+fn wants_replace(tty: bool, read: impl FnOnce() -> String) -> bool {
+    tty && crate::remove_device::confirmed(&read())
+}
+
+/// What setup says when BlueZ has a remote paired already.
+#[cfg(target_os = "linux")]
+fn already_paired(name: &str) -> String {
+    format!(
+        "A remote is already paired ({name}): press any button on it. To set up a different \
+         remote instead, put that one in pairing mode."
+    )
+}
+
+/// The question before replacing the paired remote.
+#[cfg(target_os = "linux")]
+fn replace_question(name: &str) -> String {
+    format!("Replace the paired remote {name} with this one? [y/N] ")
+}
+
+/// Another remote in pairing mode came first: on a yes, unpair `paired`,
+/// pair the remote with `identity` and set it up from the start
+/// (agentallyd may have dropped the setup while no remote was paired).
+#[cfg(target_os = "linux")]
+fn other_remote(
+    path: &PathBuf,
+    kind: &DeviceKind,
+    paired: &PairedRemote,
+    identity: &str,
+) -> Result<Setup, String> {
+    use std::io::Write;
+    let tty = std::io::stdin().is_terminal();
+    if tty {
+        // A Select press types Return here: it must not answer.
+        // SAFETY: flushes the input queue of descriptor 0; no memory involved.
+        unsafe { libc::tcflush(0, libc::TCIFLUSH) };
+        print!("{}", replace_question(&paired.name));
+        let _ = std::io::stdout().flush();
+    } else {
+        println!(
+            "Another {} is in pairing mode; replacing the paired one needs a terminal.",
+            kind.name
+        );
+    }
+    let read = || {
+        let mut answer = String::new();
+        let _ = std::io::stdin().read_line(&mut answer);
+        answer
+    };
+    if !wants_replace(tty, read) {
+        println!("Nothing changed.");
+        return Ok(Setup::Unchanged);
+    }
+    crate::pair_linux::replace(&paired.name, identity)?;
+    let was_set_up = set_up(&status(path)?, kind.id);
+    let (_s, mut r) = device_request(
+        path,
+        &Request::SetUpDevice {
+            device: kind.id.into(),
+        },
+    )?;
+    setup_reply(&mut r)?;
+    match after_switch(path, kind, was_set_up, None)? {
+        // Without the hint about the remote paired before.
+        Setup::NoPress => Err(no_press_message(kind.name, was_set_up)),
+        s => Ok(s),
+    }
+}
+
+/// The remote BlueZ has paired already, if any; otherwise pairs one,
+/// unless agentallyd has the remote `present` (and BlueZ did not answer).
+#[cfg(target_os = "linux")]
+fn pair(present: bool) -> Result<Option<PairedRemote>, String> {
+    match crate::pair_linux::paired() {
+        Ok(Some(remote)) => {
+            println!("{}", already_paired(&remote.name));
+            Ok(Some(remote))
+        }
+        Ok(None) | Err(_) if present => Ok(None),
+        Ok(None) => {
+            println!("{PAIRING}");
+            crate::pair_linux::pair(Duration::from_secs(PAIR_SECONDS))?;
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The CoreBluetooth helper in the app, next to this program, unless
+/// agentallyd has the remote `present`.
 #[cfg(target_os = "macos")]
-fn pair() -> Result<Option<String>, String> {
+fn pair(present: bool) -> Result<Option<PairedRemote>, String> {
     use std::process::{Command, Stdio};
+    if present {
+        return Ok(None);
+    }
     println!("{PAIRING}");
     let helper = std::env::current_exe()
         .and_then(|e| e.canonicalize())
@@ -403,7 +625,10 @@ fn pair() -> Result<Option<String>, String> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn pair() -> Result<Option<String>, String> {
+fn pair(present: bool) -> Result<Option<PairedRemote>, String> {
+    if present {
+        return Ok(None);
+    }
     Err("pairing the Apple TV Siri Remote works on Linux and macOS only".into())
 }
 
@@ -444,9 +669,13 @@ mod tests {
         // Nothing active before: back to automatic.
         s.device = None;
         assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("auto"));
-        // Set up and chosen already: setup switched nothing.
+        // Set up and chosen already: setup switched nothing, but the
+        // `device.use` ends the daemon's wait for a press.
         s.device = Some(info("siri_remote", false));
-        assert_eq!(restore_to(&s, "siri_remote"), None);
+        assert_eq!(
+            restore_to(&s, "siri_remote").as_deref(),
+            Some("siri_remote")
+        );
         // Active only automatically: setup made it the choice.
         s.device = Some(info("siri_remote", true));
         assert_eq!(restore_to(&s, "siri_remote").as_deref(), Some("auto"));
@@ -490,7 +719,7 @@ mod tests {
     fn no_press_from_a_remote_paired_before_adds_the_hint() {
         let restore = Restore::new(Some("au05".into()));
         let r = finish(
-            Ok(false),
+            Ok(Setup::NoPress),
             &restore,
             |_| Ok(()),
             "Apple TV Siri Remote",
@@ -519,7 +748,7 @@ mod tests {
 
     /// `finish` with a sender that records what it was asked.
     fn finished(
-        outcome: Result<bool, String>,
+        outcome: Result<Setup, String>,
         was_set_up: bool,
     ) -> (Result<(), String>, Vec<String>, Restore) {
         let restore = Restore::new(Some("au05".into()));
@@ -540,13 +769,13 @@ mod tests {
 
     #[test]
     fn setup_goes_back_on_no_press_and_on_errors_once() {
-        let (r, sent, restore) = finished(Ok(true), false);
+        let (r, sent, restore) = finished(Ok(Setup::Done), false);
         assert_eq!(r, Ok(()));
         assert!(sent.is_empty());
         // Disarmed: a late signal does nothing.
         assert_eq!(restore.run(|_| panic!("sent after success")), None);
 
-        let (r, sent, restore) = finished(Ok(false), false);
+        let (r, sent, restore) = finished(Ok(Setup::NoPress), false);
         assert_eq!(
             r,
             Err("no press seen from the Apple TV Siri Remote; the device is not set up".into())
@@ -554,7 +783,7 @@ mod tests {
         assert_eq!(sent, ["au05"]);
         assert_eq!(restore.run(|_| panic!("sent twice")), None);
 
-        let (r, sent, _) = finished(Ok(false), true);
+        let (r, sent, _) = finished(Ok(Setup::NoPress), true);
         assert_eq!(r, Err("no press seen from the Apple TV Siri Remote".into()));
         assert_eq!(sent, ["au05"]);
 
@@ -563,6 +792,61 @@ mod tests {
         assert_eq!(r, Err("timed out".into()));
         assert_eq!(sent, ["au05"]);
         assert_eq!(restore.run(|_| panic!("sent twice")), None);
+    }
+
+    #[test]
+    fn a_declined_replace_goes_back_and_succeeds() {
+        let (r, sent, restore) = finished(Ok(Setup::Unchanged), false);
+        assert_eq!(r, Ok(()));
+        assert_eq!(sent, ["au05"]);
+        assert_eq!(restore.run(|_| panic!("sent twice")), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn replacing_needs_a_terminal_and_a_yes() {
+        assert!(wants_replace(true, || "y\n".into()));
+        assert!(!wants_replace(true, || "\n".into()));
+        assert!(!wants_replace(true, || "n\n".into()));
+        // No terminal: no, without reading.
+        assert!(!wants_replace(false, || panic!("read without a terminal")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_paired_remote_is_named() {
+        assert_eq!(
+            already_paired("H6XYZ0000001"),
+            "A remote is already paired (H6XYZ0000001): press any button on it. To set up a \
+             different remote instead, put that one in pairing mode."
+        );
+        assert_eq!(
+            replace_question("H6XYZ0000001"),
+            "Replace the paired remote H6XYZ0000001 with this one? [y/N] "
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_first_press_or_other_remote_ends_the_race() {
+        let over = |a| match settle(a) {
+            Some(Ok(r)) => Some(r),
+            Some(Err(e)) => panic!("error {e}"),
+            None => None,
+        };
+        assert_eq!(over(Answer::Press(Ok(0))), Some(Raced::Pressed(true)));
+        assert_eq!(over(Answer::Press(Ok(1))), Some(Raced::Pressed(false)));
+        assert_eq!(
+            settle(Answer::Press(Err("gone".into()))),
+            Some(Err("gone".into()))
+        );
+        assert_eq!(
+            over(Answer::Other(Ok(Some("58:0A:D4:AB:52:5B".into())))),
+            Some(Raced::Other("58:0A:D4:AB:52:5B".into()))
+        );
+        // No other remote, or no discovery: the press wait goes on.
+        assert_eq!(over(Answer::Other(Ok(None))), None);
+        assert_eq!(over(Answer::Other(Err("Bluetooth is off".into()))), None);
     }
 
     #[test]

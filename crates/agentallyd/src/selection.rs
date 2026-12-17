@@ -102,6 +102,16 @@ impl Remembered {
         self.recent.retain(|r| r != id);
         self.recent.insert(0, id.to_string());
     }
+
+    /// `id` is no longer set up: off `set_up` and `recent`, and a choice of
+    /// it becomes automatic.
+    pub fn forget(&mut self, id: &str) {
+        self.set_up.retain(|s| s != id);
+        self.recent.retain(|r| r != id);
+        if self.choice == Choice::Device(id.to_string()) {
+            self.choice = Choice::Auto;
+        }
+    }
 }
 
 /// The device to run when the daemon starts, or `None` if there is
@@ -163,6 +173,28 @@ pub fn check_setup(
     let d = devices::find(id).ok_or_else(|| devices::unknown_device(id))?;
     if !has_driver(d.id) {
         return Err(format!("the {} is not supported yet", d.name));
+    }
+    Ok(d)
+}
+
+/// What `agentally device remove <id>` asks for, if it can be done: a known
+/// device with a driver that is set up. The AU05 may not go while no other
+/// device is set up; the Siri Remote always may.
+pub fn check_remove(
+    id: &str,
+    r: &Remembered,
+    has_driver: &dyn Fn(&str) -> bool,
+) -> Result<&'static DeviceKind, String> {
+    let d = check_setup(id, has_driver)?;
+    if !r.set_up.iter().any(|s| s == d.id) {
+        return Err(format!("the {} is not set up", d.name));
+    }
+    let another = r
+        .set_up
+        .iter()
+        .any(|s| s != d.id && devices::find(s).is_some_and(|k| has_driver(k.id)));
+    if d.id == devices::AU05.id && !another {
+        return Err("agentally needs a device that is set up; set up another one first.".into());
     }
     Ok(d)
 }
@@ -328,6 +360,50 @@ mod tests {
             check("auto", &rem(Choice::Auto, &[], &[]), &[]),
             Ok(Choice::Auto)
         );
+    }
+
+    fn remove(id: &str, r: &Remembered) -> Result<&'static str, String> {
+        check_remove(id, r, &|d| BOTH.contains(&d)).map(|d| d.id)
+    }
+
+    #[test]
+    fn check_remove_needs_a_set_up_device() {
+        let r = Remembered::upgrade_default();
+        let e = remove("siri_remote", &r).unwrap_err();
+        assert!(e.contains("is not set up"), "{e}");
+        assert_eq!(remove("tv", &r), Err(devices::unknown_device("tv")));
+    }
+
+    #[test]
+    fn check_remove_refuses_the_last_au05() {
+        let r = rem(Choice::Auto, &["au05"], &["au05"]);
+        assert_eq!(
+            remove("au05", &r),
+            Err("agentally needs a device that is set up; set up another one first.".into())
+        );
+        let r = rem(Choice::Auto, BOTH, &["au05"]);
+        assert_eq!(remove("au05", &r), Ok("au05"));
+        // The remote may go even when it is the only one.
+        let r = rem(Choice::Auto, &["siri_remote"], &["siri_remote"]);
+        assert_eq!(remove("siri_remote", &r), Ok("siri_remote"));
+    }
+
+    #[test]
+    fn forget_drops_the_device_and_its_choice() {
+        let mut r = rem(
+            Choice::Device("siri_remote".into()),
+            BOTH,
+            &["siri_remote", "au05"],
+        );
+        r.forget("siri_remote");
+        assert_eq!(r, rem(Choice::Auto, &["au05"], &["au05"]));
+        let mut r = rem(
+            Choice::Device("au05".into()),
+            BOTH,
+            &["au05", "siri_remote"],
+        );
+        r.forget("siri_remote");
+        assert_eq!(r, rem(Choice::Device("au05".into()), &["au05"], &["au05"]));
     }
 
     #[test]

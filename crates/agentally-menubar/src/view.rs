@@ -155,9 +155,13 @@ pub struct DeviceMenu {
     /// "Set up …" for each device this daemon can drive and that is not set
     /// up yet; after a separator, below `items`.
     pub setup: Vec<SetupItem>,
+    /// "Remove …" for each device this daemon can drive and that is set up;
+    /// after a separator, below `setup`.
+    pub remove: Vec<SetupItem>,
 }
 
-/// "Set up Apple TV Siri Remote…": runs `agentally device setup <id> --window`.
+/// "Set up Apple TV Siri Remote…": runs `agentally device setup <id> --window`
+/// (and "Remove …": `agentally device remove <id> --window`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetupItem {
     pub id: String,
@@ -318,7 +322,23 @@ fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
             label: format!("Set up {}…", d.name),
         })
         .collect();
-    if setup.is_empty() && !st.devices.iter().any(|d| d.set_up && !d.active) {
+    // As the daemon's check: the AU05 is not removable while it is the only
+    // supported device set up.
+    let other_set_up = |id: &str| {
+        st.devices
+            .iter()
+            .any(|o| o.supported && o.set_up && o.id != id)
+    };
+    let remove: Vec<SetupItem> = st
+        .devices
+        .iter()
+        .filter(|d| d.supported && d.set_up && (d.id != devices::AU05.id || other_set_up(&d.id)))
+        .map(|d| SetupItem {
+            id: d.id.clone(),
+            label: format!("Remove {}…", d.name),
+        })
+        .collect();
+    if setup.is_empty() && remove.is_empty() && !st.devices.iter().any(|d| d.set_up && !d.active) {
         return None;
     }
     let automatic = st.device.as_ref().is_some_and(|d| d.automatic);
@@ -347,6 +367,7 @@ fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
         automatic,
         items,
         setup,
+        remove,
     })
 }
 
@@ -909,6 +930,7 @@ mod tests {
         let st = s.status.as_mut().unwrap();
         st.devices[0].set_up = false;
         st.devices[0].supported = false;
+        st.devices[1].supported = false;
         assert_eq!(view(&s).devices, None, "nothing else to choose");
 
         s.running = false;
@@ -928,6 +950,48 @@ mod tests {
             }]
         );
         assert_eq!(d.items[0].id, "auto");
+    }
+
+    #[test]
+    fn remove_items_for_set_up_supported_devices() {
+        let mut s = au05_alone();
+        let st = s.status.as_mut().unwrap();
+        st.devices[1].supported = true;
+        st.devices[1].set_up = true;
+        let d = view(&s).devices.expect("the submenu shows");
+        let labels: Vec<_> = d.remove.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Remove Ulanzi Vibekey AU05…",
+                "Remove Apple TV Siri Remote…"
+            ]
+        );
+        assert_eq!(d.remove[1].id, "siri_remote");
+    }
+
+    #[test]
+    fn no_remove_item_for_the_only_set_up_au05() {
+        let s = au05_alone();
+        assert_eq!(view(&s).devices, None);
+        let mut s = au05_alone();
+        let st = s.status.as_mut().unwrap();
+        st.devices[1].supported = true;
+        let d = view(&s).devices.expect("Set up shows");
+        assert!(d.remove.is_empty());
+    }
+
+    #[test]
+    fn no_remove_item_from_an_old_daemon() {
+        let mut s = au05_alone();
+        for k in &mut s.status.as_mut().unwrap().devices {
+            k.supported = false;
+        }
+        assert_eq!(view(&s).devices, None);
+        let st = s.status.as_mut().unwrap();
+        st.devices[1].set_up = true;
+        let d = view(&s).devices.expect("a choice of two");
+        assert!(d.remove.is_empty());
     }
 
     #[test]

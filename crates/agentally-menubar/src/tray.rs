@@ -300,6 +300,18 @@ fn menu<T: 'static>(v: &View, font: Option<&FontVec>) -> Vec<MenuItem<T>> {
                 .into()
             }));
         }
+        if !d.remove.is_empty() {
+            submenu.push(MenuItem::Separator);
+            submenu.extend(d.remove.iter().map(|i| {
+                let id = i.id.clone();
+                StandardItem {
+                    label: label(&i.label),
+                    activate: Box::new(move |_: &mut T| edit::remove_device(&id)),
+                    ..Default::default()
+                }
+                .into()
+            }));
+        }
         m.push(
             SubMenu {
                 label: view::DEVICE.into(),
@@ -902,6 +914,49 @@ mod tests {
         match &sub[sub.len() - 1] {
             MenuItem::Standard(s) => assert_eq!(s.label, "Set up Apple TV Siri Remote…"),
             _ => panic!("a Set up item"),
+        }
+    }
+
+    #[test]
+    fn device_submenu_ends_with_remove_items_after_a_separator() {
+        use agentally_api::KnownDevice;
+        let mut snap = online(vec![]);
+        snap.status.as_mut().unwrap().devices = vec![
+            KnownDevice {
+                id: "au05".into(),
+                name: "Ulanzi Vibekey AU05".into(),
+                set_up: true,
+                present: true,
+                active: true,
+                supported: true,
+            },
+            KnownDevice {
+                id: "siri_remote".into(),
+                name: "Apple TV Siri Remote".into(),
+                set_up: true,
+                present: false,
+                active: false,
+                supported: true,
+            },
+        ];
+        let m: Vec<MenuItem<()>> = menu(&view::view(&snap), None);
+        let sub = m
+            .iter()
+            .find_map(|i| match i {
+                MenuItem::SubMenu(s) if s.label == view::DEVICE => Some(&s.submenu),
+                _ => None,
+            })
+            .expect("a Device submenu");
+        let n = sub.len();
+        assert!(matches!(sub[n - 3], MenuItem::Separator));
+        for (k, want) in [
+            (2, "Remove Ulanzi Vibekey AU05…"),
+            (1, "Remove Apple TV Siri Remote…"),
+        ] {
+            match &sub[n - k] {
+                MenuItem::Standard(s) => assert_eq!(s.label, want),
+                _ => panic!("a Remove item"),
+            }
         }
     }
 }

@@ -191,6 +191,15 @@ pub enum Request {
     SetUpDevice {
         device: String,
     },
+    /// Take a set-up device off this computer: unpair it where the daemon
+    /// can (BlueZ on Linux), drop it from the set-up devices and, if it was
+    /// active, switch to another set-up device or to automatic. Refused for
+    /// the AU05 while it is the only set-up device. Answered like
+    /// [`Request::UseDevice`].
+    #[serde(rename = "device.remove")]
+    RemoveDevice {
+        device: String,
+    },
 }
 
 /// One change to the keypad's own settings. Each is a fixed command; a client
@@ -962,6 +971,16 @@ mod tests {
         };
         let j = serde_json::to_string(&r).unwrap();
         assert_eq!(j, r#"{"cmd":"device.setup","device":"siri_remote"}"#);
+        assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
+    }
+
+    #[test]
+    fn remove_device_request_json() {
+        let r = Request::RemoveDevice {
+            device: "siri_remote".into(),
+        };
+        let j = serde_json::to_string(&r).unwrap();
+        assert_eq!(j, r#"{"cmd":"device.remove","device":"siri_remote"}"#);
         assert_eq!(serde_json::from_str::<Request>(&j).unwrap(), r);
     }
 

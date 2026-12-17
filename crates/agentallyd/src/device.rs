@@ -32,6 +32,10 @@ const CONFIG_CHECK_EVERY: Duration = Duration::from_secs(1);
 /// depend on it, so a probe (a Bluetooth or HID scan) need not run twice a
 /// second.
 const PROBE_NOT_SET_UP_EVERY: Duration = Duration::from_secs(5);
+/// How long a `device.setup` waits for the device's first press at most:
+/// a setup whose `agentally device setup` never ended (killed, a lost
+/// terminal) must not keep its device from being forgotten as unpaired.
+const SETUP_EXPIRES: Duration = Duration::from_secs(180);
 
 /// Where the config lives and what the command line overrides.
 pub struct Settings {
@@ -634,6 +638,8 @@ struct Devices {
     new_probe: DriverFn,
     /// A `device.setup` is active and waiting for the device's first press.
     pending_setup: Option<&'static str>,
+    /// When `pending_setup` was set; it expires [`SETUP_EXPIRES`] later.
+    setup_at: Instant,
     /// The last answer of each probe of a device not set up, and when.
     probed: Vec<(&'static str, Instant, bool)>,
     /// What the `device` and `battery` events last said of the active
@@ -659,6 +665,7 @@ impl Devices {
             new_driver: driver_for,
             new_probe: probe_for,
             pending_setup: None,
+            setup_at: Instant::now(),
             probed: Vec::new(),
             announced: None,
         }
@@ -769,7 +776,7 @@ impl Devices {
     /// names another device, remember the choice. The active device stays as
     /// it was on an error. A set-up skips the set-up check and waits for the
     /// device's first press (`note_input`); asking for any other device
-    /// drops that wait.
+    /// drops that wait. `device.remove`: see [`remove`](Self::remove).
     fn request(
         &mut self,
         request: DeviceRequest,
@@ -778,6 +785,7 @@ impl Devices {
         hub: &Hub,
     ) -> Result<(), String> {
         let (choice, setup) = match &request {
+            DeviceRequest::Remove(id) => return self.remove(id, driver, controls, hub),
             DeviceRequest::Use(id) => (
                 selection::check_use(id, &self.remembered, &self.has_driver)?,
                 None,
@@ -793,8 +801,119 @@ impl Devices {
         let result = self.use_choice(choice, driver, controls, hub);
         if result.is_ok() {
             self.pending_setup = setup;
+            if setup.is_some() {
+                self.setup_at = Instant::now();
+            }
         }
         result
+    }
+
+    /// `device.remove`: unpair a set-up device (through the active driver if
+    /// it is the one, else its probe), then forget it and, if it was active,
+    /// switch as `device.use` of the remembered choice would. Nothing changes
+    /// on an error.
+    fn remove(
+        &mut self,
+        id: &str,
+        driver: &mut Option<Box<dyn Driver>>,
+        controls: &mut Controls,
+        hub: &Hub,
+    ) -> Result<(), String> {
+        let d = selection::check_remove(id, &self.remembered, &self.has_driver)?;
+        match driver.as_mut().filter(|a| a.kind().id == d.id) {
+            Some(active) => active.unpair()?,
+            None => {
+                if !self.probes.iter().any(|p| p.kind().id == d.id) {
+                    if let Some(p) = (self.new_probe)(d.id, &self.engine, &self.stop) {
+                        self.probes.push(p);
+                    }
+                }
+                if let Some(p) = self.probes.iter_mut().find(|p| p.kind().id == d.id) {
+                    p.unpair()?;
+                }
+            }
+        }
+        self.forget(d, driver, controls, hub)?;
+        log!("device: {} removed", d.name);
+        Ok(())
+    }
+
+    /// The set-up devices whose driver (the active one, or a probe) says
+    /// the OS no longer pairs them are forgotten as `device.remove` would,
+    /// without unpairing. True if any was. Not while a `device.setup` waits
+    /// for the device's first press: that setup decides (a remote being
+    /// replaced is briefly unpaired).
+    fn forget_unpaired(
+        &mut self,
+        driver: &mut Option<Box<dyn Driver>>,
+        controls: &mut Controls,
+        hub: &Hub,
+    ) -> bool {
+        self.forget_unpaired_at(driver, controls, hub, Instant::now())
+    }
+
+    /// [`forget_unpaired`](Self::forget_unpaired) at `now`: a pending setup
+    /// older than [`SETUP_EXPIRES`] is dropped first.
+    fn forget_unpaired_at(
+        &mut self,
+        driver: &mut Option<Box<dyn Driver>>,
+        controls: &mut Controls,
+        hub: &Hub,
+        now: Instant,
+    ) -> bool {
+        if let Some(id) = self.pending_setup {
+            if now.saturating_duration_since(self.setup_at) >= SETUP_EXPIRES {
+                log!(
+                    "device: no press from {id} within {} minutes; its setup is over",
+                    SETUP_EXPIRES.as_secs() / 60
+                );
+                self.pending_setup = None;
+            }
+        }
+        let gone: Vec<&'static DeviceKind> = devices::ALL
+            .iter()
+            .copied()
+            .filter(|d| self.remembered.set_up.iter().any(|s| s == d.id))
+            .filter(|d| self.pending_setup != Some(d.id))
+            .filter(|d| match driver.as_ref().filter(|a| a.kind().id == d.id) {
+                Some(active) => active.unpaired(),
+                None => self
+                    .probes
+                    .iter()
+                    .find(|p| p.kind().id == d.id)
+                    .is_some_and(|p| p.unpaired()),
+            })
+            .collect();
+        for d in &gone {
+            log!(
+                "device: the {} is no longer paired; it is not set up any more",
+                d.name
+            );
+            if let Err(e) = self.forget(d, driver, controls, hub) {
+                log!("{e}");
+            }
+        }
+        !gone.is_empty()
+    }
+
+    /// `d` is no longer set up: drop a set-up waiting for it, remember that,
+    /// and if it was active switch per the remembered choice.
+    fn forget(
+        &mut self,
+        d: &'static DeviceKind,
+        driver: &mut Option<Box<dyn Driver>>,
+        controls: &mut Controls,
+        hub: &Hub,
+    ) -> Result<(), String> {
+        if self.pending_setup == Some(d.id) {
+            self.pending_setup = None;
+        }
+        self.remembered.forget(d.id);
+        self.save();
+        if driver.as_ref().is_some_and(|a| a.kind().id == d.id) {
+            self.use_choice(self.remembered.choice.clone(), driver, controls, hub)?;
+        }
+        Ok(())
     }
 
     /// The active device's input: its first press while a set-up waits for
@@ -953,6 +1072,8 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
     let mut last_agent: Option<AgentState> = None;
     let mut last_sessions: Option<u64> = None;
     let mut last_status = Instant::now();
+    // When the set-up devices were last checked for being unpaired.
+    let mut last_unpaired = Instant::now();
     let mut inputs = Vec::new();
     publish_status(&hub, driver.as_deref_mut(), &controls, &mut devs);
 
@@ -970,6 +1091,17 @@ pub fn run(cfg: Config, hub: Arc<Hub>, stop: Arc<AtomicBool>, settings: Settings
             }
             let _ = reply.send(r);
             continue;
+        }
+        if last_unpaired.elapsed() >= STATUS_EVERY {
+            last_unpaired = Instant::now();
+            if devs.forget_unpaired(&mut driver, &mut controls, &hub) {
+                // Status first: clients read it again on the event.
+                publish_status(&hub, driver.as_deref_mut(), &controls, &mut devs);
+                last_status = Instant::now();
+                hub.publish(Event::ActiveDevice {
+                    device: driver.as_ref().map(|d| d.kind().id.to_string()),
+                });
+            }
         }
         let Some(d) = driver.as_mut() else {
             // Nothing to drive: keep answering, and look again.
@@ -1265,6 +1397,10 @@ mod tests {
         open: bool,
         log: Log,
         events: Arc<Mutex<Receiver<String>>>,
+        /// What `unpair` answers.
+        unpair: Result<(), String>,
+        /// What `unpaired` answers.
+        unpaired: bool,
     }
 
     impl Fake {
@@ -1317,6 +1453,13 @@ mod tests {
             self.note("release");
             self.open = false;
         }
+        fn unpair(&mut self) -> Result<(), String> {
+            self.note("unpair");
+            self.unpair.clone()
+        }
+        fn unpaired(&self) -> bool {
+            self.unpaired
+        }
     }
 
     fn setup() -> (Arc<Hub>, Controls, Log, Events) {
@@ -1336,6 +1479,8 @@ mod tests {
             open: true,
             log: log.clone(),
             events: events.clone(),
+            unpair: Ok(()),
+            unpaired: false,
         }
     }
 
@@ -1400,6 +1545,9 @@ mod tests {
         /// Where `new_fake`'s drivers log (set by the test on its thread).
         static FAKES: std::cell::RefCell<Option<(Log, Events)>> =
             const { std::cell::RefCell::new(None) };
+        /// The ids whose `new_fake` drivers report `unpaired`.
+        static UNPAIRED: std::cell::RefCell<Vec<&'static str>> =
+            const { std::cell::RefCell::new(Vec::new()) };
     }
 
     /// A closed `Fake` for any catalog id, logging to this thread's `FAKES`.
@@ -1410,6 +1558,7 @@ mod tests {
             let (log, events) = f.as_ref()?;
             let mut d = fake(kind, log, events);
             d.open = false;
+            d.unpaired = UNPAIRED.with(|u| u.borrow().contains(&kind.id));
             Some(Box::new(d) as Box<dyn Driver>)
         })
     }
@@ -1521,6 +1670,250 @@ mod tests {
         );
         assert_eq!(d.pending_setup, None);
         assert_eq!(current.unwrap().kind().id, "au05");
+    }
+
+    /// `devs()` with both devices set up, `FAKES` logging to `log`, and
+    /// `active` the active device (a `Fake`, open).
+    fn both_set_up(
+        active: &'static DeviceKind,
+        log: &Log,
+        events: &Events,
+    ) -> (Devices, Option<Box<dyn Driver>>) {
+        let mut d = devs();
+        FAKES.with(|f| *f.borrow_mut() = Some((log.clone(), events.clone())));
+        d.remembered.set_up.push("siri_remote".into());
+        d.remembered.activated(active.id);
+        (d, Some(Box::new(fake(active, log, events))))
+    }
+
+    fn set_up(d: &Devices, id: &str) -> bool {
+        d.remembered.set_up.iter().any(|s| s == id)
+    }
+
+    #[test]
+    fn remove_active_switches_to_another_set_up_device() {
+        let (hub, mut controls, log, events) = setup();
+        let (mut d, mut current) = both_set_up(&devices::SIRI_REMOTE, &log, &events);
+        d.remembered.choice = Choice::Device("siri_remote".into());
+        d.request(
+            DeviceRequest::Remove("siri_remote".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        assert_eq!(d.remembered.choice, Choice::Auto);
+        assert!(!set_up(&d, "siri_remote"));
+        assert!(!d.remembered.recent.iter().any(|s| s == "siri_remote"));
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["unpair siri_remote", "release siri_remote", "open au05"]
+        );
+    }
+
+    #[test]
+    fn remove_inactive_keeps_the_active_device() {
+        let (hub, mut controls, log, events) = setup();
+        let (mut d, mut current) = both_set_up(&devices::AU05, &log, &events);
+        d.request(
+            DeviceRequest::Remove("siri_remote".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        assert!(!set_up(&d, "siri_remote"));
+        assert!(set_up(&d, "au05"));
+        assert_eq!(*log.lock().unwrap(), ["unpair siri_remote"]);
+    }
+
+    #[test]
+    fn remove_drops_a_pending_setup() {
+        let (hub, mut controls, log, events) = setup();
+        let (mut d, mut current) = both_set_up(&devices::AU05, &log, &events);
+        for request in [
+            DeviceRequest::SetUp("siri_remote".into()),
+            DeviceRequest::Remove("siri_remote".into()),
+        ] {
+            d.request(request, &mut current, &mut controls, &hub)
+                .unwrap();
+        }
+        assert_eq!(d.pending_setup, None);
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        // A press from the remote, as if it were still active, marks nothing.
+        assert!(!d.note_input("siri_remote", Input::Press("select")));
+        assert!(!set_up(&d, "siri_remote"));
+    }
+
+    #[test]
+    fn failed_unpair_changes_nothing() {
+        let (hub, mut controls, log, events) = setup();
+        let (mut d, _) = both_set_up(&devices::SIRI_REMOTE, &log, &events);
+        d.remembered.choice = Choice::Device("siri_remote".into());
+        let mut remote = fake(&devices::SIRI_REMOTE, &log, &events);
+        remote.unpair = Err("bluez said no".into());
+        let mut current: Option<Box<dyn Driver>> = Some(Box::new(remote));
+        let before = d.remembered.clone();
+        assert_eq!(
+            d.request(
+                DeviceRequest::Remove("siri_remote".into()),
+                &mut current,
+                &mut controls,
+                &hub,
+            ),
+            Err("bluez said no".into())
+        );
+        assert_eq!(d.remembered, before);
+        assert_eq!(current.as_ref().unwrap().kind().id, "siri_remote");
+        assert_eq!(*log.lock().unwrap(), ["unpair siri_remote"]);
+    }
+
+    #[test]
+    fn remove_of_the_last_au05_is_refused() {
+        let (hub, mut controls, log, events) = setup();
+        let mut d = devs();
+        let mut current: Option<Box<dyn Driver>> =
+            Some(Box::new(fake(&devices::AU05, &log, &events)));
+        assert_eq!(
+            d.request(
+                DeviceRequest::Remove("au05".into()),
+                &mut current,
+                &mut controls,
+                &hub,
+            ),
+            Err("agentally needs a device that is set up; set up another one first.".into())
+        );
+        assert!(set_up(&d, "au05"));
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn unpaired_set_up_device_is_forgotten() {
+        let (hub, mut controls, log, events) = setup();
+        let (mut d, _) = both_set_up(&devices::SIRI_REMOTE, &log, &events);
+        d.remembered.choice = Choice::Device("siri_remote".into());
+        let mut remote = fake(&devices::SIRI_REMOTE, &log, &events);
+        remote.unpaired = true;
+        let mut current: Option<Box<dyn Driver>> = Some(Box::new(remote));
+        assert!(d.forget_unpaired(&mut current, &mut controls, &hub));
+        assert!(!set_up(&d, "siri_remote"));
+        assert_eq!(d.remembered.choice, Choice::Auto);
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        assert!(!log.lock().unwrap().iter().any(|l| l.starts_with("unpair")));
+        // Once forgotten, it is not forgotten again.
+        assert!(!d.forget_unpaired(&mut current, &mut controls, &hub));
+    }
+
+    #[test]
+    fn unpaired_waits_for_a_pending_setup() {
+        let (hub, mut controls, log, events) = setup();
+        let (mut d, mut current) = both_set_up(&devices::AU05, &log, &events);
+        // The remote's driver reports unpaired (a replace's gap) while its
+        // setup waits for the first press.
+        UNPAIRED.with(|u| *u.borrow_mut() = vec!["siri_remote"]);
+        d.request(
+            DeviceRequest::SetUp("siri_remote".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        assert_eq!(current.as_ref().unwrap().kind().id, "siri_remote");
+        assert!(!d.forget_unpaired(&mut current, &mut controls, &hub));
+        assert!(set_up(&d, "siri_remote"));
+        assert_eq!(d.pending_setup, Some("siri_remote"));
+        // Once the setup is over, it is forgotten.
+        d.request(
+            DeviceRequest::Use("au05".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        d.present(current.as_deref_mut());
+        assert!(d.forget_unpaired(&mut current, &mut controls, &hub));
+        assert!(!set_up(&d, "siri_remote"));
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        UNPAIRED.with(|u| u.borrow_mut().clear());
+    }
+
+    #[test]
+    fn a_pending_setup_expires_after_three_minutes() {
+        let (hub, mut controls, log, events) = setup();
+        let (mut d, mut current) = both_set_up(&devices::AU05, &log, &events);
+        UNPAIRED.with(|u| *u.borrow_mut() = vec!["siri_remote"]);
+        d.request(
+            DeviceRequest::SetUp("siri_remote".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        let t = d.setup_at;
+        // Still waiting just before: the remote stays set up.
+        assert!(!d.forget_unpaired_at(
+            &mut current,
+            &mut controls,
+            &hub,
+            t + SETUP_EXPIRES - Duration::from_secs(1),
+        ));
+        assert_eq!(d.pending_setup, Some("siri_remote"));
+        assert!(set_up(&d, "siri_remote"));
+        // Expired: the setup is dropped and the unpaired remote forgotten.
+        assert!(d.forget_unpaired_at(&mut current, &mut controls, &hub, t + SETUP_EXPIRES));
+        assert_eq!(d.pending_setup, None);
+        assert!(!set_up(&d, "siri_remote"));
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        UNPAIRED.with(|u| u.borrow_mut().clear());
+    }
+
+    #[test]
+    fn remove_of_the_only_set_up_remote_leaves_nothing_to_run() {
+        let (hub, mut controls, log, events) = setup();
+        let mut d = devs();
+        FAKES.with(|f| *f.borrow_mut() = Some((log.clone(), events.clone())));
+        d.remembered.set_up = vec!["siri_remote".into()];
+        d.remembered.recent.clear();
+        d.remembered.activated("siri_remote");
+        d.remembered.choice = Choice::Device("siri_remote".into());
+        let mut current: Option<Box<dyn Driver>> =
+            Some(Box::new(fake(&devices::SIRI_REMOTE, &log, &events)));
+        d.request(
+            DeviceRequest::Remove("siri_remote".into()),
+            &mut current,
+            &mut controls,
+            &hub,
+        )
+        .unwrap();
+        assert!(current.is_none());
+        assert_eq!(d.remembered.choice, Choice::Auto);
+        assert!(d.remembered.set_up.is_empty());
+        assert!(d.pick().is_none());
+    }
+
+    #[test]
+    fn unpaired_ignores_devices_not_set_up() {
+        let (hub, mut controls, log, events) = setup();
+        let mut d = devs();
+        FAKES.with(|f| *f.borrow_mut() = Some((log.clone(), events.clone())));
+        UNPAIRED.with(|u| *u.borrow_mut() = vec!["siri_remote"]);
+        let mut current: Option<Box<dyn Driver>> =
+            Some(Box::new(fake(&devices::AU05, &log, &events)));
+        // The remote's probe exists and reports unpaired.
+        d.present(current.as_deref_mut());
+        let before = d.remembered.clone();
+        assert!(!d.forget_unpaired(&mut current, &mut controls, &hub));
+        assert_eq!(d.remembered, before);
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        // Set up, the same probe's answer forgets it.
+        d.remembered.set_up.push("siri_remote".into());
+        assert!(d.forget_unpaired(&mut current, &mut controls, &hub));
+        assert!(!set_up(&d, "siri_remote"));
+        assert_eq!(current.as_ref().unwrap().kind().id, "au05");
+        assert!(log.lock().unwrap().is_empty());
+        UNPAIRED.with(|u| u.borrow_mut().clear());
     }
 
     fn status(connected: bool, percent: Option<u8>) -> Status {

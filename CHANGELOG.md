@@ -1,5 +1,18 @@
 # Changes
 
+## Unreleased
+
+- `agentally device remove <id>` (and **Remove …** in the menus) takes a
+  device off this computer: it unpairs the Apple TV Siri Remote (on macOS
+  through Bluetooth settings), so it can be set up on another computer.
+- `device.remove` in the socket API removes a device from this computer
+  (see `agentally device remove`).
+- Setting up the Apple TV Siri Remote on Linux while another remote is
+  paired offers to replace it.
+- On Linux, an Apple TV Siri Remote unpaired elsewhere (Bluetooth settings,
+  `bluetoothctl remove`) is no longer listed as set up; agentally switches to
+  another device.
+
 ## 0.3.21
 
 - Siri Remote setup on Linux says when a remote is nearby but not in pairing

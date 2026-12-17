@@ -139,6 +139,44 @@ fn find_remote(objects: &ManagedObjects) -> Option<Remote> {
     found.into_iter().next()
 }
 
+/// Every paired Siri Remote with the adapter it is paired on (the device's
+/// parent path), for unpairing.
+fn paired_remotes(objects: &ManagedObjects) -> Vec<(OwnedObjectPath, OwnedObjectPath)> {
+    let mut out: Vec<_> = objects
+        .keys()
+        .filter(|p| {
+            flag(objects, p, DEVICE, "Paired")
+                && text(objects, p, DEVICE, "Modalias").is_some_and(is_remote_modalias)
+        })
+        .filter_map(|p| {
+            let (adapter, _) = p.as_str().rsplit_once('/')?;
+            Some((OwnedObjectPath::try_from(adapter).ok()?, p.clone()))
+        })
+        .collect();
+    out.sort_by(|a, b| a.1.as_str().cmp(b.1.as_str()));
+    out
+}
+
+/// The adapter a device of BlueZ's is under (its parent path).
+fn adapter_of(device: &OwnedObjectPath) -> Option<String> {
+    let (adapter, _) = device.as_str().rsplit_once('/')?;
+    Some(adapter.to_owned())
+}
+
+/// Whether BlueZ's answer lists the adapter the remote was last found under
+/// (`adapter`; any adapter when it was never found) and no paired remote.
+/// No answer (bluetoothd stopped, Bluetooth off, the bus gone) is not
+/// "unpaired", and neither is one without that adapter (a dongle unplugged,
+/// another adapter still there, bluetoothd still starting): the remote
+/// would be forgotten for a restart of the service.
+fn unpaired_answer(objects: &zbus::Result<ManagedObjects>, adapter: Option<&str>) -> bool {
+    matches!(objects, Ok(o)
+        if o.iter().any(|(p, i)| {
+            i.keys().any(|k| k.as_str() == "org.bluez.Adapter1")
+                && adapter.is_none_or(|a| p.as_str() == a)
+        }) && find_remote(o).is_none())
+}
+
 /// The device's HID report characteristics, each with its Report Reference
 /// descriptor and that descriptor's value if BlueZ has it already.
 fn report_descriptors(
@@ -516,6 +554,10 @@ pub struct SiriRemote {
     open: Option<Open>,
     link: Link,
     device_error: Option<String>,
+    /// BlueZ answered at the last look and lists no paired remote.
+    unpaired: bool,
+    /// The adapter the remote was last found under, for `unpaired`.
+    adapter: Option<String>,
     /// Failures already logged, by operation, so one that repeats on every
     /// idle reconnect is logged once; an operation's are forgotten when it
     /// succeeds.
@@ -530,6 +572,8 @@ impl SiriRemote {
             open: None,
             link: Link::default(),
             device_error: None,
+            unpaired: false,
+            adapter: None,
             logged: Vec::new(),
         }
     }
@@ -665,11 +709,18 @@ impl Driver for SiriRemote {
             if let Some(Err(e)) = &objects {
                 self.drop_broken_bus(e);
             }
-            // No BlueZ counts as disconnected, so the bridge runs out.
-            let connected = match objects {
-                Some(Ok(o)) => find_remote(&o).is_some_and(|r| r.connected),
-                _ => false,
+            let remote = match &objects {
+                Some(Ok(o)) => find_remote(o),
+                _ => None,
             };
+            if let Some(r) = &remote {
+                self.adapter = adapter_of(&r.path);
+            }
+            self.unpaired = objects
+                .as_ref()
+                .is_some_and(|o| unpaired_answer(o, self.adapter.as_deref()));
+            // No BlueZ counts as disconnected, so the bridge runs out.
+            let connected = remote.is_some_and(|r| r.connected);
             return self.seen(connected, now);
         }
         self.link.present(now)
@@ -683,8 +734,14 @@ impl Driver for SiriRemote {
             self.note(Op::Open, "Apple TV Siri Remote: no system D-Bus".into());
             return Ok(false);
         };
-        let remote = match managed_objects(&bus) {
-            Ok(objects) => find_remote(&objects),
+        let objects = managed_objects(&bus);
+        let remote = objects.as_ref().ok().and_then(find_remote);
+        if let Some(r) = &remote {
+            self.adapter = adapter_of(&r.path);
+        }
+        self.unpaired = unpaired_answer(&objects, self.adapter.as_deref());
+        let remote = match objects {
+            Ok(_) => remote,
             Err(e) => {
                 self.drop_broken_bus(&e);
                 self.note(
@@ -708,6 +765,7 @@ impl Driver for SiriRemote {
             .spawn(move || watch(b, path, tx))
             .map_err(|e| format!("Apple TV Siri Remote: cannot start its watcher ({e})"))?;
         self.done(Op::Open);
+        self.unpaired = false;
         log!("Siri Remote: following {}", remote.path);
         // A fresh link: the watcher reports the current state first.
         self.link = Link::default();
@@ -788,6 +846,35 @@ impl Driver for SiriRemote {
 
     fn release(&mut self, _hub: &Hub) {
         self.close();
+    }
+
+    /// Asks BlueZ to remove every paired remote from its adapter.
+    fn unpair(&mut self) -> Result<(), String> {
+        let name = self.kind().name;
+        let fail = |e: &dyn std::fmt::Display| format!("cannot unpair the {name}: {e}");
+        self.close();
+        let Some(bus) = self.bus().cloned() else {
+            return Err(fail(&"no system D-Bus"));
+        };
+        let objects = managed_objects(&bus).map_err(|e| {
+            self.drop_broken_bus(&e);
+            fail(&e)
+        })?;
+        for (adapter, device) in paired_remotes(&objects) {
+            let removed: zbus::Result<()> = call(
+                &bus,
+                adapter.as_str(),
+                "org.bluez.Adapter1",
+                "RemoveDevice",
+                &(device,),
+            );
+            removed.map_err(|e| fail(&e))?;
+        }
+        Ok(())
+    }
+
+    fn unpaired(&self) -> bool {
+        self.unpaired
     }
 }
 
@@ -969,6 +1056,83 @@ mod tests {
                 ("Connected", v(Value::from(connected))),
                 ("ServicesResolved", v(Value::from(connected))),
             ],
+        );
+    }
+
+    #[test]
+    fn paired_remotes_lists_each_with_its_adapter() {
+        let mut o = ManagedObjects::new();
+        remote(&mut o, DEV, "bluetooth:v004Cp0314d0001", true, false);
+        remote(
+            &mut o,
+            "/org/bluez/hci0/dev_01",
+            "bluetooth:v004Cp0314d0001",
+            false,
+            false,
+        );
+        remote(
+            &mut o,
+            "/org/bluez/hci1/dev_02",
+            "bluetooth:v004Cp0314d0001",
+            true,
+            false,
+        );
+        let path = |p: &str| OwnedObjectPath::try_from(p).unwrap();
+        assert_eq!(
+            paired_remotes(&o),
+            [
+                (path("/org/bluez/hci0"), path(DEV)),
+                (path("/org/bluez/hci1"), path("/org/bluez/hci1/dev_02")),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_bluez_answer_is_not_unpaired() {
+        assert!(!unpaired_answer(
+            &Err(zbus::Error::Failure("x".into())),
+            None
+        ));
+        assert!(!unpaired_answer(
+            &Err(zbus::Error::Failure("x".into())),
+            Some("/org/bluez/hci0")
+        ));
+    }
+
+    #[test]
+    fn bluez_without_a_paired_remote_is_unpaired() {
+        let mut o = ManagedObjects::new();
+        assert!(
+            !unpaired_answer(&Ok(o.clone()), None),
+            "no adapter: no answer"
+        );
+        add(&mut o, "/org/bluez/hci0", "org.bluez.Adapter1", vec![]);
+        // Never seen a remote: any adapter counts.
+        assert!(unpaired_answer(&Ok(o.clone()), None));
+        // The adapter it was last found under, there and without a remote.
+        assert!(unpaired_answer(&Ok(o.clone()), Some("/org/bluez/hci0")));
+        remote(&mut o, DEV, "bluetooth:v004Cp0314d0001", true, false);
+        assert!(!unpaired_answer(&Ok(o.clone()), None));
+        assert!(!unpaired_answer(&Ok(o), Some("/org/bluez/hci0")));
+    }
+
+    #[test]
+    fn another_adapter_does_not_stand_in_for_the_remotes_own() {
+        // The dongle the remote was paired on (hci1) is unplugged; the
+        // built-in adapter (hci0) is still there, without a remote.
+        let mut o = ManagedObjects::new();
+        add(&mut o, "/org/bluez/hci0", "org.bluez.Adapter1", vec![]);
+        assert!(!unpaired_answer(&Ok(o.clone()), Some("/org/bluez/hci1")));
+        // Plugged back in, it lists no remote: unpaired.
+        add(&mut o, "/org/bluez/hci1", "org.bluez.Adapter1", vec![]);
+        assert!(unpaired_answer(&Ok(o), Some("/org/bluez/hci1")));
+    }
+
+    #[test]
+    fn the_adapter_is_the_devices_parent() {
+        assert_eq!(
+            adapter_of(&OwnedObjectPath::try_from(DEV).unwrap()).as_deref(),
+            Some("/org/bluez/hci0")
         );
     }
 
