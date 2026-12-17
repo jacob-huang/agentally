@@ -65,6 +65,9 @@
   next login, or `agentally stop` then `agentally start`).
 - GNOME no longer shows "battery null%" when the keypad reports no
   percent; it says "Ulanzi Vibekey AU05: connected", as the tray and macOS menu do.
+- On macOS, VolumeUp, VolumeDown and Mute bindings change the volume (they
+  were sent as ordinary keys, which macOS ignores), and PlayPause, Next and
+  Previous now control media playback (they were skipped).
 
 ## 0.3.20
 
