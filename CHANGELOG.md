@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- `device.remove` in the socket API removes a device from this computer
+  (see `agentally device remove`).
+
 ## 0.3.21
 
 - Siri Remote setup on Linux says when a remote is nearby but not in pairing
