@@ -87,10 +87,11 @@ menu.
   below. Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
 
 `agentally device list` shows the devices, `agentally device use <id|auto>`
-chooses one (automatic is the default), and the menus have a **Device**
-submenu once a second device is set up. Each device has its own bindings
-under `[devices.<id>]` ([docs/CONFIG.md](docs/CONFIG.md#devices)); with only
-a keypad nothing changes.
+chooses one (automatic is the default), and the menus' **Device** submenu
+switches between the devices set up and offers to set up the others
+(**Set up Siri Remote…**). Each device has its own bindings under
+`[devices.<id>]` ([docs/CONFIG.md](docs/CONFIG.md#devices)); with only a
+keypad nothing else changes.
 
 ### Siri Remote
 
@@ -98,7 +99,8 @@ Run `agentally device setup siri_remote` (or **Set up Siri Remote…** in the
 Device menu). Hold Back (‹) and Volume Up for about 5 seconds, close to the
 computer, until it pairs; keep an Apple TV that knows the remote unplugged,
 or it takes the remote back. The remote counts as set up after its first
-press. On macOS, allow Input Monitoring and Bluetooth for Agentally when
+press (setup asks for a tap on the Siri button, which does nothing by
+default). On macOS, allow Input Monitoring and Bluetooth for Agentally when
 asked. On macOS agentally takes the remote's buttons away from macOS only
 while it is the active device, and gives them back when you switch.
 

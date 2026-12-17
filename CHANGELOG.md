@@ -8,7 +8,9 @@
   udev rule gives access to the remote's hidraw node: .deb users get it on
   upgrade, `install.sh` users re-run `./install.sh`. On macOS allow Input
   Monitoring and Bluetooth for Agentally; while the remote is the active
-  device agentally keeps its buttons from macOS.
+  device agentally keeps its buttons from macOS. While it is active the
+  menus count it as connected also when it sleeps between presses, and
+  follow its connection and battery as they change.
 - The menus' **Device** submenu offers **Set up Siri Remote…** (after a
   separator) while a device agentallyd can drive is not set up yet; it
   opens a terminal running `agentally device setup siri_remote`.
@@ -16,12 +18,18 @@
   through BlueZ with a Just Works agent, which GNOME's Bluetooth settings
   cannot do; on macOS through a helper in the app, which asks for the
   Bluetooth permission), makes it the active device and marks it set up on
-  its first press; with no press it goes back to the device before.
+  its first press (it asks for a tap on the Siri button, which does
+  nothing by default); with no press it goes back to the device before,
+  or to automatic.
   `agentally device use siri_remote` typed in a terminal does the same
   while the remote is not set up.
   `agentally device setup au05` runs `agentally setup`.
-- `agentally status` and `monitor` show a battery without a voltage (the
-  Siri Remote's) as `80%`, not `80% 0 mV, charging unknown`.
+- `agentally status` shows the active Siri Remote's connection, battery
+  and why it gives no input, if it does not (macOS: Input Monitoring is
+  off; Linux: no access to its hidraw node); that reason is also one of the
+  menus' problems, which `agentally fix` hands over. `status` and
+  `monitor` show a battery without a voltage (the Siri Remote's) as `80%`,
+  not `80% 0 mV, charging unknown`.
 - `voice.source = "auto"` follows the active device: the AU05's own
   microphone while it is active, the system's default input otherwise.
 - `agentally device list` and `agentally device use <id|auto>` show and
@@ -32,8 +40,8 @@
 - `agentally config summary --device auto` means the active device, and
   `--window` honours `--device`.
 - The menus' first line names the active device (**Siri Remote: battery
-  80%**; the AU05 is still **Keypad**), and once a second device is set
-  up a **Device** submenu switches between them: **Automatic**, then each
+  80%**; the AU05 is still **Keypad**), and the **Device** submenu (shown
+  once there is a choice) switches between them: **Automatic**, then each
   device set up, marked when active and "(not connected)" when absent.
 - `[devices.<id>]` gives each device its own layout: `bindings.<control>`,
   `voice_cancel`, `lights.<state>` (devices with lights) and
@@ -41,10 +49,11 @@
   Remote layout. The old AU05 tables (`[bindings.*]`, `[lights.*]`,
   `[device]`, `voice.cancel`, `[profiles.<name>.bindings.*]`) keep
   meaning the AU05; setting one both ways is an error. Nothing changes for
-  a keypad alone. The Siri Remote's driver is
-  described above.
+  a keypad alone. The Siri Remote's driver is described above.
 - `device.use` and the `active_device` and `control*` events in the socket
-  API ([docs/API.md](docs/API.md)); the daemon remembers the choice in
+  API ([docs/API.md](docs/API.md)); `connected` and the `device` and
+  `battery` events describe the active device, and its `device_error` is
+  a `device` problem; the daemon remembers the choice in
   `$XDG_STATE_HOME/agentally/devices.json`. Choosing the device already
   active changes nothing and no longer discards dictation.
 - A tray or menu bar still running from before the upgrade keeps working

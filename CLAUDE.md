@@ -78,8 +78,9 @@ Workspace crates, from the wire up:
   keeps the sticky choice (auto or a device) and the recent order in
   `$XDG_STATE_HOME/agentally/devices.json`. The Siri Remote's drivers are
   `siri_remote_linux.rs` (BlueZ D-Bus) and `siri_remote_macos.rs` (hidapi,
-  `hidutil` key mapping), sharing `siri_remote.rs`. Per-device layouts are `[devices.<id>.*]` in the
-  config; the legacy AU05 tables mean `[devices.au05.*]`.
+  `hidutil` key mapping), sharing `siri_remote.rs`. Per-device layouts are
+  `[devices.<id>.*]` in the config; the legacy AU05 tables mean
+  `[devices.au05.*]`.
 - `agentally`: the CLI. Agents' hooks call `agentally hook <agent> <event>`
   (`hooks.rs` installs them into each agent's settings; pi and opencode get
   plugins), which becomes a session state in the daemon via the
