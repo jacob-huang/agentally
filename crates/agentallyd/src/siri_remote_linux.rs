@@ -20,10 +20,11 @@ use std::time::{Duration, Instant};
 use agentally_api::devices::{self, DeviceKind};
 use agentally_api::{AgentState, Battery, Status};
 use agentally_hid::FeatureError;
-use zbus::blocking::{fdo::DBusProxy, Connection, MessageIterator};
+use zbus::blocking::{fdo::DBusProxy, Connection, MessageIterator, Proxy};
 use zbus::fdo::ManagedObjects;
 use zbus::message::Type;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::proxy::{CacheProperties, MethodFlags};
+use zbus::zvariant::{DynamicDeserialize, DynamicType, OwnedObjectPath, OwnedValue, Value};
 use zbus::MatchRule;
 
 use crate::device::Settings;
@@ -168,15 +169,13 @@ fn report_descriptors(
 }
 
 fn managed_objects(bus: &Connection) -> zbus::Result<ManagedObjects> {
-    bus.call_method(
-        Some(BLUEZ),
+    call(
+        bus,
         "/",
-        Some("org.freedesktop.DBus.ObjectManager"),
+        "org.freedesktop.DBus.ObjectManager",
         "GetManagedObjects",
         &(),
-    )?
-    .body()
-    .deserialize()
+    )
 }
 
 /// The button characteristic (report 0xFB, input) of the device.
@@ -199,20 +198,42 @@ fn find_buttons(
 
 fn read_value(bus: &Connection, descriptor: &str) -> zbus::Result<Vec<u8>> {
     let options: HashMap<&str, Value> = HashMap::new();
-    bus.call_method(
-        Some(BLUEZ),
-        descriptor,
-        Some(DESCRIPTOR),
-        "ReadValue",
-        &(options,),
-    )?
-    .body()
-    .deserialize()
+    call(bus, descriptor, DESCRIPTOR, "ReadValue", &(options,))
 }
 
-fn call(bus: &Connection, path: &str, iface: &str, method: &str) -> zbus::Result<()> {
-    bus.call_method(Some(BLUEZ), path, Some(iface), method, &())
-        .map(|_| ())
+/// Calls a BlueZ method.
+fn call<B, R>(bus: &Connection, path: &str, iface: &str, method: &str, body: &B) -> zbus::Result<R>
+where
+    B: serde::Serialize + DynamicType,
+    R: for<'d> DynamicDeserialize<'d>,
+{
+    call_on(bus, BLUEZ, path, iface, method, body)
+}
+
+/// Calls a method without D-Bus activation: where the service is stopped
+/// (BlueZ installed but not running, or stopped by the user), asking every
+/// half second whether the remote is there must not start it.
+fn call_on<B, R>(
+    bus: &Connection,
+    service: &str,
+    path: &str,
+    iface: &str,
+    method: &str,
+    body: &B,
+) -> zbus::Result<R>
+where
+    B: serde::Serialize + DynamicType,
+    R: for<'d> DynamicDeserialize<'d>,
+{
+    let proxy: Proxy = zbus::blocking::proxy::Builder::new(bus)
+        .destination(service)?
+        .path(path)?
+        .interface(iface)?
+        .cache_properties(CacheProperties::No)
+        .build()?;
+    proxy
+        .call_with_flags(method, MethodFlags::NoAutoStart.into(), body)?
+        .ok_or_else(|| zbus::Error::Failure(format!("{method}: no reply")))
 }
 
 /// What the watcher thread tells the driver.
@@ -362,6 +383,37 @@ fn sync(
     Ok(send(Watch::Link(LinkEvent::Connected(now))))
 }
 
+/// Feeds one batch from the watcher to the link, appending its inputs, and
+/// returns what to do next: nothing unless the batch leaves the remote
+/// connected (a connect and a disconnect in one batch ask for nothing).
+fn feed(
+    link: &mut Link,
+    batch: Vec<Watch>,
+    buttons: &mut Option<OwnedObjectPath>,
+    now: Instant,
+    out: &mut Vec<Input>,
+) -> Vec<LinkAction> {
+    let mut actions = Vec::new();
+    for w in batch {
+        match w {
+            Watch::Buttons(b) => *buttons = b,
+            Watch::Link(ev) => link.on(ev, now, out, &mut actions),
+        }
+    }
+    if !link.connected() {
+        actions.clear();
+    }
+    actions
+}
+
+/// What a logged failure was about (see [`SiriRemote::note`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Open,
+    Subscribe,
+    Enable,
+}
+
 /// Retrying the enable after a connect.
 struct Enable {
     until: Instant,
@@ -385,9 +437,10 @@ pub struct SiriRemote {
     open: Option<Open>,
     link: Link,
     device_error: Option<String>,
-    /// The last line logged, so a failure that repeats on every idle
-    /// reconnect is logged once.
-    logged: Option<String>,
+    /// Failures already logged, by operation, so one that repeats on every
+    /// idle reconnect is logged once; an operation's are forgotten when it
+    /// succeeds.
+    logged: Vec<(Op, String)>,
 }
 
 impl SiriRemote {
@@ -398,7 +451,7 @@ impl SiriRemote {
             open: None,
             link: Link::default(),
             device_error: None,
-            logged: None,
+            logged: Vec::new(),
         }
     }
 
@@ -407,11 +460,17 @@ impl SiriRemote {
         SiriRemote::new(Arc::new(AtomicBool::new(false)))
     }
 
-    fn note(&mut self, line: String) {
-        if self.logged.as_ref() != Some(&line) {
+    /// Logs a failure of `op` unless it was logged since `op` last succeeded.
+    fn note(&mut self, op: Op, line: String) {
+        if !self.logged.iter().any(|(o, l)| *o == op && *l == line) {
             log!("{line}");
-            self.logged = Some(line);
+            self.logged.push((op, line));
         }
+    }
+
+    /// `op` succeeded: its failures are logged again should they recur.
+    fn done(&mut self, op: Op) {
+        self.logged.retain(|(o, _)| *o != op);
     }
 
     fn bus(&mut self) -> Option<&Connection> {
@@ -424,14 +483,21 @@ impl SiriRemote {
     fn subscribe(&mut self) {
         let Some(o) = self.open.as_mut() else { return };
         let Some(path) = o.buttons.clone() else {
-            self.note("Siri Remote: its button characteristic was not found".into());
+            self.note(
+                Op::Subscribe,
+                "Siri Remote: its button characteristic was not found".into(),
+            );
             return;
         };
-        match call(&o.bus, &path, CHARACTERISTIC, "StartNotify") {
-            Ok(()) => o.notifying = Some(path),
-            Err(e) => self.note(format!(
-                "Siri Remote: cannot subscribe to its buttons ({e})"
-            )),
+        match call::<_, ()>(&o.bus, &path, CHARACTERISTIC, "StartNotify", &()) {
+            Ok(()) => {
+                o.notifying = Some(path);
+                self.done(Op::Subscribe);
+            }
+            Err(e) => self.note(
+                Op::Subscribe,
+                format!("Siri Remote: cannot subscribe to its buttons ({e})"),
+            ),
         }
     }
 
@@ -446,6 +512,7 @@ impl SiriRemote {
             Ok(()) => {
                 o.enable = None;
                 self.device_error = None;
+                self.done(Op::Enable);
                 return;
             }
             Err(e) => e,
@@ -461,7 +528,21 @@ impl SiriRemote {
             e => format!("cannot enable the Siri Remote: {e}"),
         };
         self.device_error = Some(line.clone());
-        self.note(line);
+        self.note(Op::Enable, line);
+    }
+
+    /// A probe's view: whether BlueZ says the remote is connected now, fed
+    /// to the link so idle reconnects (and BlueZ going away) are bridged
+    /// the same way as for the open driver. Returns `present`.
+    fn seen(&mut self, connected: bool, now: Instant) -> bool {
+        let (mut inputs, mut actions) = (Vec::new(), Vec::new());
+        self.link.on(
+            LinkEvent::Connected(connected),
+            now,
+            &mut inputs,
+            &mut actions,
+        );
+        self.link.present(now)
     }
 
     /// Ends the watcher and forgets the link (held controls were already
@@ -469,7 +550,7 @@ impl SiriRemote {
     fn close(&mut self) {
         if let Some(mut o) = self.open.take() {
             if let Some(path) = o.notifying.take() {
-                let _ = call(&o.bus, &path, CHARACTERISTIC, "StopNotify");
+                let _: zbus::Result<()> = call(&o.bus, &path, CHARACTERISTIC, "StopNotify", &());
             }
             // Closing the shared connection ends the watcher's message loop.
             let _ = o.bus.close();
@@ -492,17 +573,17 @@ impl Driver for SiriRemote {
     fn present(&mut self) -> bool {
         let now = Instant::now();
         if self.open.is_none() {
-            let Some(objects) = self.bus().and_then(|b| managed_objects(b).ok()) else {
-                return self.link.present(now);
+            let objects = self.bus().map(managed_objects);
+            if !matches!(objects, Some(Ok(_))) {
+                // A new connection next time (BlueZ or the bus may be back).
+                self.bus = None;
+            }
+            // No BlueZ counts as disconnected, so the bridge runs out.
+            let connected = match objects {
+                Some(Ok(o)) => find_remote(&o).is_some_and(|r| r.connected),
+                _ => false,
             };
-            let connected = find_remote(&objects).is_some_and(|r| r.connected);
-            let (mut inputs, mut actions) = (Vec::new(), Vec::new());
-            self.link.on(
-                LinkEvent::Connected(connected),
-                now,
-                &mut inputs,
-                &mut actions,
-            );
+            return self.seen(connected, now);
         }
         self.link.present(now)
     }
@@ -512,19 +593,19 @@ impl Driver for SiriRemote {
             return Ok(true);
         }
         let Some(bus) = self.bus().cloned() else {
-            self.note("Siri Remote: no system D-Bus".into());
+            self.note(Op::Open, "Siri Remote: no system D-Bus".into());
             return Ok(false);
         };
         let remote = match managed_objects(&bus) {
             Ok(objects) => find_remote(&objects),
             Err(e) => {
                 self.bus = None;
-                self.note(format!("Siri Remote: waiting for BlueZ ({e})"));
+                self.note(Op::Open, format!("Siri Remote: waiting for BlueZ ({e})"));
                 return Ok(false);
             }
         };
         let Some(remote) = remote else {
-            self.note("Siri Remote: waiting for a paired remote".into());
+            self.note(Op::Open, "Siri Remote: waiting for a paired remote".into());
             return Ok(false);
         };
         let (tx, rx) = mpsc::channel();
@@ -533,7 +614,8 @@ impl Driver for SiriRemote {
             .name("siri-remote".into())
             .spawn(move || watch(b, path, tx))
             .map_err(|e| format!("Siri Remote: cannot start its watcher ({e})"))?;
-        self.note(format!("Siri Remote: following {}", remote.path));
+        self.done(Op::Open);
+        log!("Siri Remote: following {}", remote.path);
         // A fresh link: the watcher reports the current state first.
         self.link = Link::default();
         self.open = Some(Open {
@@ -567,18 +649,11 @@ impl Driver for SiriRemote {
                 return Err(LOST.into());
             }
         }
-        let mut actions = Vec::new();
-        for w in got {
-            match w {
-                Watch::Buttons(b) => o.buttons = b,
-                Watch::Link(ev) => self.link.on(ev, now, out, &mut actions),
-            }
-        }
+        let actions = feed(&mut self.link, got, &mut o.buttons, now, out);
         if !self.link.connected() {
-            // Gone again before the enable went through: retried on the next connect.
-            if let Some(o) = self.open.as_mut() {
-                o.enable = None;
-            }
+            // The enable waits for the next connect, which asks again.
+            o.enable = None;
+            return Ok(());
         }
         if self.stop.load(Ordering::Relaxed) {
             return Ok(());
@@ -636,6 +711,61 @@ mod tests {
         assert_eq!(report_reference(&[0xFB, 0x01]), Some((0xFB, 1)));
         assert_eq!(report_reference(&[0xF0, 0x03]), Some((0xF0, 3)));
         assert_eq!(report_reference(&[]), None);
+    }
+
+    #[test]
+    fn note_logs_each_failure_once_until_it_succeeds() {
+        let mut r = SiriRemote::probe();
+        let (a, b) = ("failure a".to_owned(), "failure b".to_owned());
+        // Two failures that alternate on every reconnect: each logged once.
+        for _ in 0..3 {
+            r.note(Op::Enable, a.clone());
+            r.note(Op::Subscribe, b.clone());
+            r.note(Op::Enable, b.clone());
+        }
+        assert_eq!(
+            r.logged,
+            [
+                (Op::Enable, a.clone()),
+                (Op::Subscribe, b.clone()),
+                (Op::Enable, b.clone())
+            ]
+        );
+        // The enable went through: its failures count as new again.
+        r.done(Op::Enable);
+        assert_eq!(r.logged, [(Op::Subscribe, b.clone())]);
+        r.note(Op::Enable, a.clone());
+        assert_eq!(r.logged.len(), 2);
+    }
+
+    #[test]
+    fn probe_without_bluez_stops_being_present_after_the_bridge() {
+        let (mut r, t) = (SiriRemote::probe(), Instant::now());
+        assert!(r.seen(true, t));
+        // BlueZ gone (GetManagedObjects fails): counted as disconnected.
+        assert!(r.seen(false, t + Duration::from_secs(1)));
+        assert!(r.seen(false, t + Duration::from_secs(30)));
+        assert!(!r.seen(false, t + Duration::from_secs(32)));
+    }
+
+    #[test]
+    fn feed_asks_for_nothing_after_a_connect_and_disconnect_in_one_batch() {
+        let path = OwnedObjectPath::try_from(format!("{DEV}/service0034/char0039")).unwrap();
+        let (mut link, mut buttons, t) = (Link::default(), None, Instant::now());
+        let mut out = Vec::new();
+        let batch = vec![
+            Watch::Buttons(Some(path.clone())),
+            Watch::Link(LinkEvent::Connected(true)),
+            Watch::Link(LinkEvent::Connected(false)),
+        ];
+        assert!(feed(&mut link, batch, &mut buttons, t, &mut out).is_empty());
+        assert_eq!(buttons, Some(path));
+        assert!(out.is_empty());
+        let batch = vec![Watch::Link(LinkEvent::Connected(true))];
+        assert_eq!(
+            feed(&mut link, batch, &mut buttons, t, &mut out),
+            [LinkAction::Enable, LinkAction::Subscribe]
+        );
     }
 
     fn v(x: Value<'static>) -> OwnedValue {
