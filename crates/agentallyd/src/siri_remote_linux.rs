@@ -252,6 +252,23 @@ fn removed(device: &str, object: &str, interfaces: &[String]) -> bool {
     object == device && interfaces.iter().any(|i| i == DEVICE)
 }
 
+/// The battery level that `InterfacesAdded` for `object` brings to the
+/// remote at `device`: BlueZ adds `Battery1` a moment after the services
+/// resolve, announcing it here rather than as a property change.
+fn added_battery(
+    device: &str,
+    object: &str,
+    interfaces: &HashMap<String, HashMap<String, OwnedValue>>,
+) -> Option<u8> {
+    if object != device {
+        return None;
+    }
+    match interfaces.get(BATTERY)?.get("Percentage").map(|v| &**v) {
+        Some(Value::U8(p)) => Some(*p),
+        _ => None,
+    }
+}
+
 /// Whether a `Device1` change unpairs the remote.
 fn unpaired(changed: &HashMap<String, OwnedValue>) -> bool {
     matches!(
@@ -304,12 +321,19 @@ fn watch_until_lost(
         .interface(OBJECT_MANAGER)?
         .member("InterfacesRemoved")?
         .build();
+    let added = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(BLUEZ)?
+        .interface(OBJECT_MANAGER)?
+        .member("InterfacesAdded")?
+        .build();
     // Subscribed before the first read, so no change falls in between.
     let messages = MessageIterator::from(bus);
     let dbus = DBusProxy::new(bus)?;
     dbus.add_match_rule(changes.clone())?;
     dbus.add_match_rule(owner.clone())?;
     dbus.add_match_rule(gone.clone())?;
+    dbus.add_match_rule(added.clone())?;
 
     let send = |w: Watch| tx.send(w).is_ok();
     // Battery and the button characteristic, read again on each connect.
@@ -348,6 +372,18 @@ fn watch_until_lost(
             let (object, interfaces): (OwnedObjectPath, Vec<String>) = msg.body().deserialize()?;
             if removed(device.as_str(), object.as_str(), &interfaces) {
                 return Ok(());
+            }
+            continue;
+        }
+        if added.matches(&msg)? {
+            let (object, interfaces): (
+                OwnedObjectPath,
+                HashMap<String, HashMap<String, OwnedValue>>,
+            ) = msg.body().deserialize()?;
+            if let Some(b) = added_battery(device.as_str(), object.as_str(), &interfaces) {
+                if !send(Watch::Link(LinkEvent::Battery(b))) {
+                    return Ok(());
+                }
             }
             continue;
         }
@@ -838,6 +874,27 @@ mod tests {
         assert!(unpaired(&change("Paired", false)));
         assert!(!unpaired(&change("Paired", true)));
         assert!(!unpaired(&change("Connected", false)));
+    }
+
+    #[test]
+    fn battery_added_to_the_remote_is_read_from_interfaces_added() {
+        let with = |iface: &str, props: &[(&str, Value<'static>)]| {
+            HashMap::from([(
+                iface.to_owned(),
+                props
+                    .iter()
+                    .map(|(k, x)| (k.to_string(), v(x.clone())))
+                    .collect::<HashMap<_, _>>(),
+            )])
+        };
+        let battery = with(BATTERY, &[("Percentage", Value::U8(88))]);
+        assert_eq!(added_battery(DEV, DEV, &battery), Some(88));
+        assert_eq!(added_battery(DEV, "/org/bluez/hci0/dev_11", &battery), None);
+        assert_eq!(
+            added_battery(DEV, DEV, &with(DEVICE, &[("Connected", Value::Bool(true))])),
+            None
+        );
+        assert_eq!(added_battery(DEV, DEV, &with(BATTERY, &[])), None);
     }
 
     #[test]
