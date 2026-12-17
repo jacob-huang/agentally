@@ -933,7 +933,7 @@ mod tests {
             KnownDevice {
                 id: "siri_remote".into(),
                 name: "Apple TV Siri Remote".into(),
-                set_up: false,
+                set_up: true,
                 present: false,
                 active: false,
                 supported: true,
@@ -948,14 +948,15 @@ mod tests {
             })
             .expect("a Device submenu");
         let n = sub.len();
-        assert!(matches!(sub[n - 4], MenuItem::Separator));
-        assert!(
-            matches!(&sub[n - 3], MenuItem::Standard(s) if s.label == "Set up Apple TV Siri Remote…")
-        );
-        assert!(matches!(sub[n - 2], MenuItem::Separator));
-        match &sub[n - 1] {
-            MenuItem::Standard(s) => assert_eq!(s.label, "Remove Ulanzi Vibekey AU05…"),
-            _ => panic!("a Remove item"),
+        assert!(matches!(sub[n - 3], MenuItem::Separator));
+        for (k, want) in [
+            (2, "Remove Ulanzi Vibekey AU05…"),
+            (1, "Remove Apple TV Siri Remote…"),
+        ] {
+            match &sub[n - k] {
+                MenuItem::Standard(s) => assert_eq!(s.label, want),
+                _ => panic!("a Remove item"),
+            }
         }
     }
 }

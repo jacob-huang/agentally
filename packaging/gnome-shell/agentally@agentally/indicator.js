@@ -381,7 +381,9 @@ export const Indicator = GObject.registerClass({
     _renderDevices() {
         const known = this._running ? this._status?.devices ?? [] : [];
         const setups = known.filter(d => d.supported && !d.set_up);
-        const removes = known.filter(d => d.supported && d.set_up);
+        // Not the AU05 while it is the only supported device set up (the daemon refuses).
+        const removes = known.filter(d => d.supported && d.set_up &&
+            (d.id !== 'au05' || known.some(o => o.supported && o.set_up && o.id !== 'au05')));
         const show = setups.length > 0 || removes.length > 0 || known.some(d => d.set_up && !d.active);
         this._deviceMenu.visible = show;
         if (!show) {

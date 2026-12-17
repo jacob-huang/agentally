@@ -322,10 +322,17 @@ fn device_menu(snap: &Snapshot) -> Option<DeviceMenu> {
             label: format!("Set up {}…", d.name),
         })
         .collect();
+    // As the daemon's check: the AU05 is not removable while it is the only
+    // supported device set up.
+    let other_set_up = |id: &str| {
+        st.devices
+            .iter()
+            .any(|o| o.supported && o.set_up && o.id != id)
+    };
     let remove: Vec<SetupItem> = st
         .devices
         .iter()
-        .filter(|d| d.supported && d.set_up)
+        .filter(|d| d.supported && d.set_up && (d.id != "au05" || other_set_up(&d.id)))
         .map(|d| SetupItem {
             id: d.id.clone(),
             label: format!("Remove {}…", d.name),
@@ -847,11 +854,7 @@ mod tests {
     fn au05_alone_has_no_device_submenu_and_the_same_header() {
         let mut s = au05_alone();
         let v = view(&s);
-        // Nothing to switch to or set up; only "Remove …" is offered.
-        let d = v.devices.as_ref().expect("Remove shows");
-        assert_eq!(d.items.len(), 2, "Automatic and the AU05");
-        assert!(d.setup.is_empty());
-        assert_eq!(d.remove.len(), 1);
+        assert_eq!(v.devices, None);
         assert_eq!(v.header, "Ulanzi Vibekey AU05: connected");
 
         let st = s.status.as_mut().unwrap();
@@ -871,7 +874,7 @@ mod tests {
         st.devices[0].present = false;
         let v = view(&s);
         assert_eq!(v.header, "Ulanzi Vibekey AU05: receiver not connected");
-        assert_eq!(v.devices.map(|d| d.remove.len()), Some(1));
+        assert_eq!(v.devices, None);
     }
 
     #[test]
@@ -965,6 +968,17 @@ mod tests {
             ]
         );
         assert_eq!(d.remove[1].id, "siri_remote");
+    }
+
+    #[test]
+    fn no_remove_item_for_the_only_set_up_au05() {
+        let s = au05_alone();
+        assert_eq!(view(&s).devices, None);
+        let mut s = au05_alone();
+        let st = s.status.as_mut().unwrap();
+        st.devices[1].supported = true;
+        let d = view(&s).devices.expect("Set up shows");
+        assert!(d.remove.is_empty());
     }
 
     #[test]
