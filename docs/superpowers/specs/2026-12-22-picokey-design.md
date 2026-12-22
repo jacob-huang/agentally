@@ -47,7 +47,9 @@ wants the PicoKey on Linux and on macOS.
   exclusively (`grab.rs`) while the PicoKey is the active device, so the keys
   never reach the desktop. A udev rule (uaccess) covers its hidraw and event
   nodes.
-- macOS: agentally reads interface 3 through hidapi (Input Monitoring).
+- macOS: agentally reads interface 3 through hidapi (Input Monitoring),
+  opened shared: macOS lets only root seize a keyboard (a seize fails with
+  `kIOReturnNotPrivileged`, found on the Mac).
   While the PicoKey is active, a `hidutil` UserKeyMapping on `514c:8850` maps
   its six usages (LeftCtrl, LeftGUI, Enter, Backspace, Volume Up and Volume
   Down) to nothing. Release clears the mapping, as the Siri Remote's driver

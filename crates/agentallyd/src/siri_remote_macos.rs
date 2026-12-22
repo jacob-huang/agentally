@@ -28,30 +28,12 @@ use crate::siri_remote::{self as remote, Link, LinkEvent};
 
 /// Usage page and usage of the remote's buttons device (Consumer Control).
 const BUTTONS: (u16, u16) = (0x0C, 0x01);
-const HIDUTIL: &str = "/usr/bin/hidutil";
 /// Reports read in one poll at most, so a stream cannot starve the loop.
 const READS_PER_POLL: usize = 16;
 /// After a failed read IOKit may still list the remote for a while: `open`
 /// waits this long, so the loop's retry paces the reopening (each one a HID
 /// enumeration and a `hidutil` run).
 const REOPEN_AFTER: Duration = Duration::from_secs(1);
-
-/// Runs `/usr/bin/hidutil` with `args`.
-fn run_hidutil(args: &[&str]) -> Result<(), String> {
-    let out = std::process::Command::new(HIDUTIL)
-        .args(args)
-        .output()
-        .map_err(|e| format!("{HIDUTIL}: {e}"))?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-    Err(if said.is_empty() {
-        format!("{HIDUTIL}: {}", out.status)
-    } else {
-        said
-    })
-}
 
 /// What a logged failure was about (see [`SiriRemote::note`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +75,7 @@ impl SiriRemote {
             device_error: None,
             read_failed: None,
             logged: Vec::new(),
-            hidutil: run_hidutil,
+            hidutil: crate::hidutil::run,
         }
     }
 

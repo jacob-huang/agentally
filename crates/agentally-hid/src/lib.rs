@@ -243,8 +243,10 @@ impl InputReader {
 
     /// Open the device with this vendor and product id whose top-level
     /// collection is `usage` (page, usage), preferring USB interface
-    /// `interface`; `Ok(None)` when there is none. On macOS
-    /// hidapi opens it exclusively (seize).
+    /// `interface`; `Ok(None)` when there is none. On macOS it is opened
+    /// shared, not seized: macOS lets only root seize a keyboard
+    /// (`kIOReturnNotPrivileged`), so the caller keeps its keys from the
+    /// desktop by other means.
     pub fn open_interface(
         vendor: u16,
         product: u16,
@@ -259,9 +261,13 @@ impl InputReader {
         let Some(info) = pick(&entries(&ours), interface, usage).map(|i| ours[i]) else {
             return Ok(None);
         };
-        let device = api
-            .open_path(info.path())
-            .map_err(|e| open_error(info, e))?;
+        // hidapi's exclusive flag is process-wide: shared for this open only.
+        #[cfg(target_os = "macos")]
+        api.set_open_exclusive(false);
+        let opened = api.open_path(info.path());
+        #[cfg(target_os = "macos")]
+        api.set_open_exclusive(true);
+        let device = opened.map_err(|e| open_error(info, e))?;
         Ok(Some(InputReader {
             device,
             path: info.path().to_string_lossy().into_owned(),

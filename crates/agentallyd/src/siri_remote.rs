@@ -84,23 +84,11 @@ const MAPPED: [u64; 13] = [
     0xC00000030,
 ];
 
-/// A usage nothing acts on.
-const UNUSED: u64 = 0xFF00000001;
-
 /// The `UserKeyMapping` property for the remote's services on macOS: every
-/// button to an unused usage (`0xFF00000001`) while agentally drives it
-/// (`active`), so macOS no longer acts on it (seize does not stop that),
-/// and nothing otherwise.
+/// button to an unused usage while agentally drives it (`active`), so macOS
+/// no longer acts on it (seize does not stop that), and nothing otherwise.
 pub fn key_mapping_json(active: bool) -> String {
-    let entries: Vec<String> = if active { &MAPPED[..] } else { &[] }
-        .iter()
-        .map(|src| {
-            format!(
-                r#"{{"HIDKeyboardModifierMappingSrc":{src},"HIDKeyboardModifierMappingDst":{UNUSED}}}"#
-            )
-        })
-        .collect();
-    format!(r#"{{"UserKeyMapping":[{}]}}"#, entries.join(","))
+    crate::hidutil::key_mapping_json(&MAPPED, active)
 }
 
 /// How long a disconnected remote still counts as present. The remote drops

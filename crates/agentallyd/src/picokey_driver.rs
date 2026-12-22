@@ -3,8 +3,10 @@
 //! agentally reads interface 3 (keyboard, mouse, consumer control) and
 //! decodes it with `picokey.rs`. While the PicoKey is the active device its
 //! keys must not reach the desktop. On Linux, [`Grab`] holds the interface's
-//! evdev nodes, which the kernel lets go when agentallyd exits. On macOS,
-//! hidapi's exclusive open (seize) holds them, as for the AU05, and reading
+//! evdev nodes, which the kernel lets go when agentallyd exits. On macOS
+//! only root may seize a keyboard, so agentally opens it shared and a
+//! `hidutil` key mapping on its services keeps its keys from the desktop
+//! (see `hidutil.rs`); release clears it, and unplugging drops it. Reading
 //! needs the Input Monitoring permission. Nothing is ever written to the
 //! PicoKey, and it has no lights or battery level to show.
 //! See `docs/devices/PICOKEY.md`.
@@ -47,7 +49,7 @@ fn no_access_error() -> String {
 fn open_failed_error(e: &str) -> String {
     let mut text = format!("cannot open the SikaiCase PicoKey ({e})");
     if e.contains("0xE00002E2") {
-        // kIOReturnNotPermitted: macOS refused the exclusive open.
+        // kIOReturnNotPermitted: macOS's privacy settings refused the open.
         text.push_str(
             "; in System Settings > Privacy & Security, allow Agentally under Accessibility \
              (and Input Monitoring, if listed)",
@@ -108,6 +110,9 @@ pub struct PicoKey {
     open_reader: fn() -> Result<Option<InputReader>, FeatureError>,
     grab_open: fn(&str) -> Result<Grab, String>,
     access: fn() -> Option<String>,
+    /// Runs `hidutil` with these arguments; tests record them instead.
+    #[cfg(target_os = "macos")]
+    hidutil: fn(&[&str]) -> Result<(), String>,
 }
 
 impl PicoKey {
@@ -127,6 +132,8 @@ impl PicoKey {
             open_reader: open_keys,
             grab_open: Grab::open,
             access: input_access,
+            #[cfg(target_os = "macos")]
+            hidutil: crate::hidutil::run,
         }
     }
 
@@ -161,7 +168,7 @@ impl PicoKey {
     /// reads them, and they also reach the desktop: that is shown as the
     /// device error, and `poll` tries again (see [`HOLD_RETRY`]).
     fn hold(&mut self, path: &str, now: Instant) {
-        match (self.grab_open)(path) {
+        match self.take_hold(path) {
             Ok(g) => {
                 self.done(Op::Grab);
                 self.grab = Some(g);
@@ -171,6 +178,30 @@ impl PicoKey {
                 let text = hold_error(&e);
                 self.note(Op::Grab, text.clone());
                 self.hold_failed = Some((text, now));
+            }
+        }
+    }
+
+    /// The hold: the grab, and on macOS the key mapping.
+    fn take_hold(&self, path: &str) -> Result<Grab, String> {
+        let grab = (self.grab_open)(path)?;
+        #[cfg(target_os = "macos")]
+        self.set_mapping(true)?;
+        Ok(grab)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_mapping(&self, active: bool) -> Result<(), String> {
+        let json = crate::hidutil::key_mapping_json(&pk::MAPPED, active);
+        (self.hidutil)(&["property", "--matching", pk::MATCHING, "--set", &json])
+    }
+
+    /// Handing the PicoKey back: on macOS its keys reach the desktop again.
+    fn let_go(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.grab.is_some() {
+            if let Err(e) = self.set_mapping(false) {
+                log!("SikaiCase PicoKey: cannot give its keys back to macOS ({e})");
             }
         }
     }
@@ -288,6 +319,7 @@ impl Driver for PicoKey {
     }
 
     fn release(&mut self, _hub: &Hub) {
+        self.let_go();
         self.close(&mut Vec::new());
     }
 }
@@ -327,6 +359,10 @@ mod tests {
     fn testing() -> PicoKey {
         let mut k = PicoKey::new(Arc::new(AtomicBool::new(false)));
         k.access = || None;
+        #[cfg(target_os = "macos")]
+        {
+            k.hidutil = mapping::record;
+        }
         k
     }
 
@@ -352,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_seize_names_accessibility() {
+    fn a_refused_open_names_the_privacy_settings() {
         assert_eq!(
             open_failed_error("hid_open_path: failed to open IOHIDDevice (0xE00002E2)"),
             "cannot open the SikaiCase PicoKey (hid_open_path: failed to open IOHIDDevice \
@@ -389,5 +425,70 @@ mod tests {
         k.read_failed = Some(t);
         assert!(k.backing_off(t + Duration::from_millis(999)));
         assert!(!k.backing_off(t + Duration::from_secs(1)));
+    }
+
+    /// macOS keeps the keys from the desktop with a `hidutil` key mapping.
+    #[cfg(target_os = "macos")]
+    mod mapping {
+        use super::*;
+        use std::cell::RefCell;
+
+        thread_local! {
+            static CALLS: RefCell<Vec<Vec<String>>> = const { RefCell::new(Vec::new()) };
+        }
+
+        /// A `hidutil` runner that only records its arguments.
+        pub fn record(args: &[&str]) -> Result<(), String> {
+            CALLS.with(|c| {
+                c.borrow_mut()
+                    .push(args.iter().map(|a| a.to_string()).collect())
+            });
+            Ok(())
+        }
+
+        fn calls() -> Vec<Vec<String>> {
+            CALLS.with(|c| c.borrow().clone())
+        }
+
+        fn set(active: bool) -> Vec<String> {
+            ["property", "--matching", pk::MATCHING, "--set"]
+                .iter()
+                .map(|a| a.to_string())
+                .chain([crate::hidutil::key_mapping_json(&pk::MAPPED, active)])
+                .collect()
+        }
+
+        #[test]
+        fn the_hold_maps_the_keys_and_release_clears_it() {
+            let mut k = testing();
+            k.hold("DevSrvsID:1", Instant::now());
+            assert_eq!(calls(), [set(true)]);
+            assert_eq!(error(&k), None);
+            k.release(&hub());
+            assert_eq!(calls(), [set(true), set(false)]);
+            // Cleared once: a second release has nothing to clear.
+            k.release(&hub());
+            assert_eq!(calls().len(), 2);
+        }
+
+        #[test]
+        fn a_failed_mapping_is_shown_and_retried() {
+            let mut k = testing();
+            k.hidutil = |_| Err("hidutil: no services".into());
+            let t = Instant::now();
+            k.hold("DevSrvsID:1", t);
+            assert_eq!(
+                error(&k).as_deref(),
+                Some(
+                    "SikaiCase PicoKey: its keys also reach the desktop (cannot hold its input \
+                     devices: hidutil: no services)"
+                )
+            );
+            assert!(k.hold_due(t + Duration::from_secs(2)));
+            // Nothing was mapped, so release clears nothing.
+            k.hidutil = record;
+            k.release(&hub());
+            assert!(calls().is_empty());
+        }
     }
 }

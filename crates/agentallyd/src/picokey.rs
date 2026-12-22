@@ -28,6 +28,21 @@ const KEY_BACKSPACE: u8 = 0x2A;
 const VOLUME_UP: u16 = 0xE9;
 const VOLUME_DOWN: u16 = 0xEA;
 
+/// `hidutil --matching` for the PicoKey's services on macOS.
+pub const MATCHING: &str = r#"{"VendorID":20812,"ProductID":34896}"#;
+
+/// What the factory keys send (usage page << 32 | usage), which the key
+/// mapping on macOS keeps from the desktop: LeftCtrl and LeftGUI
+/// (push-to-talk), Enter (Yes), Backspace (No), Volume Up and Down (knob).
+pub const MAPPED: [u64; 6] = [
+    0x7000000E0,
+    0x7000000E3,
+    0x700000028,
+    0x70000002A,
+    0xC000000E9,
+    0xC000000EA,
+];
+
 /// The keys, in the order their presses and releases are emitted.
 const KEYS: [&str; 3] = ["talk", "yes", "no"];
 
@@ -199,6 +214,39 @@ mod tests {
         let mut d = Decoder::default();
         for r in ["020100000000", "01", "03e9", ""] {
             assert!(feed(&mut d, r).is_empty(), "{r}");
+        }
+    }
+
+    #[test]
+    fn matching_names_the_picokey() {
+        let v: serde_json::Value = serde_json::from_str(MATCHING).unwrap();
+        assert_eq!(v["VendorID"], 0x514C);
+        assert_eq!(v["ProductID"], 0x8850);
+    }
+
+    #[test]
+    fn key_mapping_silences_every_key() {
+        let json = crate::hidutil::key_mapping_json(&MAPPED, true);
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let list = v["UserKeyMapping"].as_array().unwrap();
+        let src: Vec<u64> = list
+            .iter()
+            .map(|e| e["HIDKeyboardModifierMappingSrc"].as_u64().unwrap())
+            .collect();
+        // LeftCtrl, LeftGUI, Enter, Backspace, Volume Up, Volume Down.
+        assert_eq!(
+            src,
+            [
+                0x7000000E0,
+                0x7000000E3,
+                0x700000028,
+                0x70000002A,
+                0xC000000E9,
+                0xC000000EA
+            ]
+        );
+        for e in list {
+            assert_eq!(e["HIDKeyboardModifierMappingDst"], crate::hidutil::UNUSED);
         }
     }
 }

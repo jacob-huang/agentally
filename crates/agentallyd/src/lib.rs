@@ -17,6 +17,7 @@ pub mod focus_macos;
 pub mod gesture;
 #[cfg_attr(target_os = "macos", path = "grab_macos.rs")]
 pub mod grab;
+pub mod hidutil;
 pub mod hub;
 pub mod input_access;
 #[cfg_attr(target_os = "macos", path = "cgevent.rs")]
