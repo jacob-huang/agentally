@@ -162,6 +162,39 @@ fn open_error(info: &hidapi::DeviceInfo, e: hidapi::HidError) -> FeatureError {
     }
 }
 
+/// (interface number, usage page, usage) of each entry.
+fn entries(list: &[&hidapi::DeviceInfo]) -> Vec<(i32, u16, u16)> {
+    list.iter()
+        .map(|d| (d.interface_number(), d.usage_page(), d.usage()))
+        .collect()
+}
+
+/// Which of one device's HID entries (interface number, usage page, usage)
+/// is its `usage` collection: one on `interface` if there is one, else the
+/// first. None without such a collection, so another device that shares
+/// generic vendor and product ids is not taken for it. Linux lists an
+/// interface once, with its first collection; macOS lists every top-level
+/// collection; either may report no interface number (-1).
+fn pick(entries: &[(i32, u16, u16)], interface: i32, usage: (u16, u16)) -> Option<usize> {
+    let has = |e: &(i32, u16, u16)| (e.1, e.2) == usage;
+    entries
+        .iter()
+        .position(|e| has(e) && e.0 == interface)
+        .or_else(|| entries.iter().position(has))
+}
+
+/// Whether a device with this vendor and product id and a `usage`
+/// collection is attached: one on `interface`, or any if none is there.
+pub fn present_interface(vendor: u16, product: u16, interface: i32, usage: (u16, u16)) -> bool {
+    HidApi::new().is_ok_and(|api| {
+        let ours: Vec<_> = api
+            .device_list()
+            .filter(|d| d.vendor_id() == vendor && d.product_id() == product)
+            .collect();
+        pick(&entries(&ours), interface, usage).is_some()
+    })
+}
+
 /// Whether any HID device with this vendor and product id is attached.
 pub fn present(vendor: u16, product: u16) -> bool {
     HidApi::new().is_ok_and(|api| {
@@ -208,11 +241,10 @@ impl InputReader {
         }))
     }
 
-    /// Open the first device with this vendor and product id on USB
-    /// interface `interface`, or, where the system does not report interface
-    /// numbers, whose top-level collection is `usage` (page, usage);
-    /// `Ok(None)` when there is none. On macOS hidapi opens it exclusively
-    /// (seize).
+    /// Open the device with this vendor and product id whose top-level
+    /// collection is `usage` (page, usage), preferring USB interface
+    /// `interface`; `Ok(None)` when there is none. On macOS
+    /// hidapi opens it exclusively (seize).
     pub fn open_interface(
         vendor: u16,
         product: u16,
@@ -224,11 +256,7 @@ impl InputReader {
             .device_list()
             .filter(|d| d.vendor_id() == vendor && d.product_id() == product)
             .collect();
-        let Some(info) = ours
-            .iter()
-            .find(|d| d.interface_number() == interface)
-            .or_else(|| ours.iter().find(|d| (d.usage_page(), d.usage()) == usage))
-        else {
+        let Some(info) = pick(&entries(&ours), interface, usage).map(|i| ours[i]) else {
             return Ok(None);
         };
         let device = api
@@ -501,5 +529,50 @@ impl InputWatch {
         // Drain the rest of the same batch so one action does not trigger several resumes.
         while self.device.read_timeout(&mut buf, 0)? > 0 {}
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEYBOARD: (u16, u16) = (0x01, 0x06);
+
+    #[test]
+    fn pick_needs_the_keyboard_collection() {
+        // A Jieli speaker or microphone with the same generic ids: no
+        // keyboard, so no PicoKey.
+        assert_eq!(pick(&[(3, 0x0C, 0x01)], 3, KEYBOARD), None);
+        assert_eq!(pick(&[], 3, KEYBOARD), None);
+    }
+
+    #[test]
+    fn pick_finds_the_keyboard_on_each_system() {
+        // Linux (hidraw): one entry per interface, its first collection.
+        assert_eq!(
+            pick(&[(2, 0xFF00, 0x01), (3, 0x01, 0x06)], 3, KEYBOARD),
+            Some(1)
+        );
+        // macOS: one entry per top-level collection.
+        assert_eq!(
+            pick(
+                &[
+                    (2, 0xFF00, 0x01),
+                    (3, 0x01, 0x02),
+                    (3, 0x01, 0x06),
+                    (3, 0x0C, 0x01)
+                ],
+                3,
+                KEYBOARD
+            ),
+            Some(2)
+        );
+        // No interface numbers reported: the keyboard collection decides.
+        assert_eq!(pick(&[(-1, 0x01, 0x06)], 3, KEYBOARD), Some(0));
+        // A keyboard on another interface only when none is on ours.
+        assert_eq!(
+            pick(&[(1, 0x01, 0x06), (3, 0x01, 0x06)], 3, KEYBOARD),
+            Some(1)
+        );
     }
 }

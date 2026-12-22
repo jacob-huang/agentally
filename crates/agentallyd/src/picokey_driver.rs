@@ -31,12 +31,49 @@ const READS_PER_POLL: usize = 16;
 /// After a failed read the system may still list the PicoKey for a moment:
 /// `open` waits this long, so the loop's retry paces the reopening.
 const REOPEN_AFTER: Duration = Duration::from_secs(1);
+/// How often a failed hold is tried again. The event nodes' permissions can
+/// arrive a moment after the hidraw node's, and until the hold works every
+/// key also reaches the desktop.
+const HOLD_RETRY: Duration = Duration::from_secs(2);
 
 /// The device error when this user may not open the hidraw node.
 fn no_access_error() -> String {
     "cannot open the SikaiCase PicoKey: no access to its hidraw node (update or reinstall \
      agentally for its udev rule, or install packaging/linux/70-agentally.rules)"
         .to_owned()
+}
+
+/// The device error when the PicoKey cannot be opened for another reason.
+fn open_failed_error(e: &str) -> String {
+    let mut text = format!("cannot open the SikaiCase PicoKey ({e})");
+    if e.contains("0xE00002E2") {
+        // kIOReturnNotPermitted: macOS refused the exclusive open.
+        text.push_str(
+            "; in System Settings > Privacy & Security, allow Agentally under Accessibility \
+             (and Input Monitoring, if listed)",
+        );
+    }
+    text
+}
+
+/// The device error while the keys cannot be held from the desktop.
+fn hold_error(e: &str) -> String {
+    format!(
+        "SikaiCase PicoKey: its keys also reach the desktop (cannot hold its input devices: {e})"
+    )
+}
+
+/// Opens interface 3.
+fn open_keys() -> Result<Option<InputReader>, FeatureError> {
+    InputReader::open_interface(pk::VENDOR, pk::PRODUCT, pk::INTERFACE, KEYBOARD)
+}
+
+/// macOS: the Input Monitoring check; elsewhere nothing to check.
+fn input_access() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return crate::input_access::access();
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 /// What a logged failure was about (see [`PicoKey::note`]).
@@ -51,8 +88,12 @@ pub struct PicoKey {
     /// Answers `present` only: never opens.
     probe: bool,
     reader: Option<InputReader>,
+    /// The open reader's hidapi path, for the hold.
+    path: String,
     /// Holds the keys from the desktop while open.
     grab: Option<Grab>,
+    /// Why the hold failed, while it does, and when it was tried.
+    hold_failed: Option<(String, Instant)>,
     decoder: Decoder,
     /// "reading its keys" was logged (once per driver, not on every
     /// reconnect).
@@ -63,6 +104,10 @@ pub struct PicoKey {
     /// Failures already logged, by operation, so one that repeats on every
     /// retry is logged once; an operation's are forgotten when it succeeds.
     logged: Vec<(Op, String)>,
+    /// What `open`, the hold and the permission check call; tests swap them.
+    open_reader: fn() -> Result<Option<InputReader>, FeatureError>,
+    grab_open: fn(&str) -> Result<Grab, String>,
+    access: fn() -> Option<String>,
 }
 
 impl PicoKey {
@@ -71,12 +116,17 @@ impl PicoKey {
             stop,
             probe: false,
             reader: None,
+            path: String::new(),
             grab: None,
+            hold_failed: None,
             decoder: Decoder::default(),
             announced: false,
             device_error: None,
             read_failed: None,
             logged: Vec::new(),
+            open_reader: open_keys,
+            grab_open: Grab::open,
+            access: input_access,
         }
     }
 
@@ -108,24 +158,35 @@ impl PicoKey {
     }
 
     /// Holds the keys from the desktop. Without the hold agentally still
-    /// reads them; they also reach the desktop.
-    fn hold(&mut self, path: &str) {
-        match Grab::open(path) {
+    /// reads them, and they also reach the desktop: that is shown as the
+    /// device error, and `poll` tries again (see [`HOLD_RETRY`]).
+    fn hold(&mut self, path: &str, now: Instant) {
+        match (self.grab_open)(path) {
             Ok(g) => {
                 self.done(Op::Grab);
                 self.grab = Some(g);
+                self.hold_failed = None;
             }
-            Err(e) => self.note(
-                Op::Grab,
-                format!("SikaiCase PicoKey: cannot keep its keys from the desktop ({e})"),
-            ),
+            Err(e) => {
+                let text = hold_error(&e);
+                self.note(Op::Grab, text.clone());
+                self.hold_failed = Some((text, now));
+            }
         }
+    }
+
+    /// Whether a failed hold is due to be tried again.
+    fn hold_due(&self, now: Instant) -> bool {
+        self.hold_failed
+            .as_ref()
+            .is_some_and(|(_, t)| now.saturating_duration_since(*t) >= HOLD_RETRY)
     }
 
     /// The PicoKey went away or is handed back: held keys are lost.
     fn close(&mut self, out: &mut Vec<Input>) {
         self.reader = None;
         self.grab = None;
+        self.hold_failed = None;
         self.decoder.lost(out);
     }
 }
@@ -136,7 +197,8 @@ impl Driver for PicoKey {
     }
 
     fn present(&mut self) -> bool {
-        self.reader.is_some() || agentally_hid::present(pk::VENDOR, pk::PRODUCT)
+        self.reader.is_some()
+            || agentally_hid::present_interface(pk::VENDOR, pk::PRODUCT, pk::INTERFACE, KEYBOARD)
     }
 
     fn open(&mut self, _hub: &Hub) -> Result<bool, String> {
@@ -146,39 +208,37 @@ impl Driver for PicoKey {
         if self.probe || self.stop.load(Ordering::Relaxed) || self.backing_off(Instant::now()) {
             return Ok(false);
         }
-        #[cfg(target_os = "macos")]
-        if let Some(e) = crate::input_access::access() {
+        if let Some(e) = (self.access)() {
             self.device_error = Some(e.clone());
             self.note(Op::Open, format!("SikaiCase PicoKey: {e}"));
             return Ok(false);
         }
-        let reader =
-            match InputReader::open_interface(pk::VENDOR, pk::PRODUCT, pk::INTERFACE, KEYBOARD) {
-                Ok(Some(r)) => r,
-                // Not plugged in: the loop asks again.
-                Ok(None) => return Ok(false),
-                Err(FeatureError::NoAccess(_)) => {
-                    let e = no_access_error();
-                    self.device_error = Some(e.clone());
-                    self.note(Op::Open, e);
-                    return Ok(false);
-                }
-                Err(e) => {
-                    self.note(
-                        Op::Open,
-                        format!("SikaiCase PicoKey: cannot open its keys ({e})"),
-                    );
-                    return Ok(false);
-                }
-            };
+        let reader = match (self.open_reader)() {
+            Ok(Some(r)) => r,
+            // Not plugged in: nothing is wrong; the loop asks again.
+            Ok(None) => {
+                self.device_error = None;
+                return Ok(false);
+            }
+            Err(e) => {
+                let text = match e {
+                    FeatureError::NoAccess(_) => no_access_error(),
+                    e => open_failed_error(&e.to_string()),
+                };
+                self.device_error = Some(text.clone());
+                self.note(Op::Open, text);
+                return Ok(false);
+            }
+        };
         self.done(Op::Open);
         self.device_error = None;
         if !self.announced {
             log!("SikaiCase PicoKey: reading its keys");
             self.announced = true;
         }
-        self.hold(reader.path());
+        self.path = reader.path().to_owned();
         self.reader = Some(reader);
+        self.hold(&self.path.clone(), Instant::now());
         Ok(true)
     }
 
@@ -186,7 +246,10 @@ impl Driver for PicoKey {
         self.reader.is_some()
     }
 
-    fn poll(&mut self, _hub: &Hub, _now: Instant, out: &mut Vec<Input>) -> Result<(), String> {
+    fn poll(&mut self, _hub: &Hub, now: Instant, out: &mut Vec<Input>) -> Result<(), String> {
+        if self.reader.is_some() && self.grab.is_none() && self.hold_due(now) {
+            self.hold(&self.path.clone(), now);
+        }
         let mut buf = [0u8; 64];
         let mut timeout = POLL.as_millis() as i32;
         for _ in 0..READS_PER_POLL {
@@ -218,7 +281,10 @@ impl Driver for PicoKey {
 
     fn fill_status(&self, s: &mut Status) {
         s.connected = self.reader.is_some();
-        s.device_error = self.device_error.clone();
+        s.device_error = self
+            .device_error
+            .clone()
+            .or_else(|| self.hold_failed.as_ref().map(|(e, _)| e.clone()));
     }
 
     fn release(&mut self, _hub: &Hub) {
@@ -256,6 +322,63 @@ mod tests {
         PicoKey::new(Arc::new(AtomicBool::new(false))).fill_status(&mut s);
         assert!(!s.connected);
         assert_eq!(s.device_error, None);
+    }
+
+    fn testing() -> PicoKey {
+        let mut k = PicoKey::new(Arc::new(AtomicBool::new(false)));
+        k.access = || None;
+        k
+    }
+
+    fn error(k: &PicoKey) -> Option<String> {
+        let mut s = Status::default();
+        k.fill_status(&mut s);
+        s.device_error
+    }
+
+    #[test]
+    fn a_failed_open_is_shown_until_unplugged() {
+        let mut k = testing();
+        k.open_reader = || Err(FeatureError::Failed("busy".into()));
+        assert_eq!(k.open(&hub()), Ok(false));
+        assert_eq!(
+            error(&k).as_deref(),
+            Some("cannot open the SikaiCase PicoKey (busy)")
+        );
+        // Unplugged: nothing is wrong with a device that is not there.
+        k.open_reader = || Ok(None);
+        assert_eq!(k.open(&hub()), Ok(false));
+        assert_eq!(error(&k), None);
+    }
+
+    #[test]
+    fn a_refused_seize_names_accessibility() {
+        assert_eq!(
+            open_failed_error("hid_open_path: failed to open IOHIDDevice (0xE00002E2)"),
+            "cannot open the SikaiCase PicoKey (hid_open_path: failed to open IOHIDDevice \
+             (0xE00002E2)); in System Settings > Privacy & Security, allow Agentally under \
+             Accessibility (and Input Monitoring, if listed)"
+        );
+    }
+
+    #[test]
+    fn a_failed_hold_is_shown_and_retried() {
+        let mut k = testing();
+        k.grab_open = |_| Err("busy".into());
+        let t = Instant::now();
+        k.hold("/dev/hidraw11", t);
+        assert_eq!(
+            error(&k).as_deref(),
+            Some(
+                "SikaiCase PicoKey: its keys also reach the desktop (cannot hold its input \
+                 devices: busy)"
+            )
+        );
+        assert!(!k.hold_due(t + Duration::from_millis(1999)));
+        assert!(k.hold_due(t + Duration::from_secs(2)));
+        // Released: the hold is no longer wanted.
+        k.release(&hub());
+        assert_eq!(error(&k), None);
     }
 
     #[test]
