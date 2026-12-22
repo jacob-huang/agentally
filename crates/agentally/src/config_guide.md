@@ -74,7 +74,10 @@ Each device has its own layout; the AU05's are the plain `[bindings.*]`,
 `tv`, `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`, no
 lights, and only the same gestures (nothing turns). It is driven on Linux and
 macOS: set it up with `agentally device setup siri_remote`; its layout is
-`[devices.siri_remote.*]`. Which
+`[devices.siri_remote.*]`. The SikaiCase PicoKey (`picokey`) has keys
+`talk`, `yes`, `no` and a `knob` that only turns (`left`, `right`; it does not
+press), no lights, and is driven on Linux and macOS (`agentally device setup
+picokey`); its layout is `[devices.picokey.*]`. Which
 device is driven: `agentally device list`, `agentally device use <id|auto>`.
 
     [devices.siri_remote]

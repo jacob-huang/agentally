@@ -1787,6 +1787,43 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
     }
 
     #[test]
+    fn picokey_defaults_load() {
+        let c = Config::builtin();
+        let s = c.layout("picokey");
+        assert_eq!(
+            s.action("talk", Gesture::Hold),
+            &Action::Voice { deliver: None }
+        );
+        assert_eq!(
+            s.action("talk", Gesture::Double),
+            &Action::VoiceToggle { deliver: None }
+        );
+        assert!(!s.is_bound("talk", Gesture::Tap));
+        assert!(s.voice_starts_on("talk"));
+        assert_eq!(s.action("yes", Gesture::Tap), &Action::VoiceSubmit);
+        assert_eq!(s.action("yes", Gesture::Hold), &Action::VoiceSubmit);
+        assert_eq!(s.action("no", Gesture::Tap), &keys_action("Escape"));
+        assert_eq!(s.action("no", Gesture::Double), &Action::OrcaNext);
+        assert_eq!(s.action("knob", Gesture::Left), &keys_action("Up"));
+        assert_eq!(s.action("knob", Gesture::Right), &keys_action("Down"));
+        // No throws a recording away, like the AU05's bottom key.
+        assert_eq!(s.voice_cancel(), Some("no"));
+        let kind = agentally_api::devices::find("picokey").unwrap();
+        for (control, _, _) in s.bindings() {
+            assert!(kind.control(control).is_some(), "{control}");
+        }
+    }
+
+    #[test]
+    fn picokey_lights_is_an_error() {
+        let e = Config::parse(Some("[devices.picokey.lights.done]\nknob = \"off\"\n")).unwrap_err();
+        assert!(
+            e.contains("devices.picokey.lights: the SikaiCase PicoKey has no lights"),
+            "{e}"
+        );
+    }
+
+    #[test]
     fn siri_bindings_do_not_touch_au05() {
         let builtin = Config::builtin();
         let c = Config::parse(Some(
@@ -1815,7 +1852,7 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
         let err = |s: &str| Config::parse(Some(s)).unwrap_err();
         let e = err("[devices.au06.bindings.key1]\ntap = \"a\"\n");
         assert!(
-            e.contains("devices.au06: unknown device (au05, siri_remote)"),
+            e.contains("devices.au06: unknown device (au05, siri_remote, picokey)"),
             "{e}"
         );
         let e = err("[devices.siri_remote.bindings.key1]\ntap = \"a\"\n");
@@ -1858,7 +1895,7 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
             "[profiles.p]\nmatch = [\"a\"]\n[profiles.p.devices.tv.bindings.up]\ntap = \"a\"\n",
         );
         assert!(
-            e.contains("profiles.p.devices.tv: unknown device (au05, siri_remote)"),
+            e.contains("profiles.p.devices.tv: unknown device (au05, siri_remote, picokey)"),
             "{e}"
         );
     }

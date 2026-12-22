@@ -230,7 +230,7 @@ enum DeviceAction {
         #[arg(long)]
         json: bool,
     },
-    /// Drive this device (au05, siri_remote), or `auto`: whichever present
+    /// Drive this device (au05, siri_remote, picokey), or `auto`: whichever present
     /// device was used last.
     Use { device: String },
     /// Set up a device: pair it if it needs it (the Siri Remote), make it
@@ -245,7 +245,7 @@ enum DeviceAction {
         #[arg(long, hide = true)]
         pause: bool,
     },
-    /// Take a set-up device off this computer (au05, siri_remote), so it
+    /// Take a set-up device off this computer (au05, siri_remote, picokey), so it
     /// can be set up on another one: unpair it (on macOS through Bluetooth
     /// settings) and switch to another device if it was active.
     Remove {
@@ -310,7 +310,7 @@ enum ConfigAction {
         /// Wait for Enter before exiting (in its own window).
         #[arg(long, hide = true)]
         pause: bool,
-        /// Show this device's layout (au05, siri_remote); default: the
+        /// Show this device's layout (au05, siri_remote, picokey); default: the
         /// active one.
         #[arg(long)]
         device: Option<String>,

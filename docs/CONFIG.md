@@ -361,8 +361,9 @@ reads only this table.
 ## Devices
 
 agentally drives one device at a time: the Ulanzi Vibekey AU05 keypad (`au05`),
-and the Apple TV Siri Remote (`siri_remote`; set it up with
-`agentally device setup siri_remote`). `agentally device list`
+the Apple TV Siri Remote (`siri_remote`; set it up with
+`agentally device setup siri_remote`) and the SikaiCase PicoKey (`picokey`;
+`agentally device setup picokey`). `agentally device list`
 shows them and `agentally device use <id|auto>` chooses; automatic (the
 default) uses the device that is attached, the one used last if several.
 
@@ -384,8 +385,10 @@ above:
 
 - The controls are the device's own (`agentally config defaults` lists the
   Apple TV Siri Remote's: `select`, `up`, `down`, `left`, `right`, `back`, `tv`,
-  `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`), and
-  only knobs turn.
+  `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`; the
+  SikaiCase PicoKey's: `talk`, `yes`, `no`, `knob`), and only knobs turn. The
+  PicoKey's knob does not press, so `tap`, `double`, `hold`, `press_left`
+  and `press_right` on it never fire.
 - The tables this page describes without `devices.` (`[bindings.*]`,
   `[lights.*]`, `voice.cancel`, `[profiles.<name>.bindings.*]`) are the
   AU05's and keep working. They are the same as `[devices.au05.*]`

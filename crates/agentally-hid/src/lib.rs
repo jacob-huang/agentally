@@ -112,7 +112,8 @@ pub enum FeatureError {
     /// No HID device with that vendor and product.
     NotFound,
     /// The device is there, but this user may not open it (Linux: the
-    /// permissions of its `hidraw` node).
+    /// permissions of its `hidraw` node). Also what
+    /// [`InputReader::open_interface`] answers for that.
     NoAccess(String),
     /// Anything else, as hidapi put it.
     Failed(String),
@@ -137,24 +138,61 @@ pub fn send_feature(vendor: u16, product: u16, report: &[u8]) -> Result<(), Feat
         .device_list()
         .find(|d| d.vendor_id() == vendor && d.product_id() == product)
         .ok_or(FeatureError::NotFound)?;
-    let device = api.open_path(info.path()).map_err(|e| {
-        // hidapi words open failures as text; ask the file system (a device
-        // node on Linux) whether it was the permissions.
-        let denied = info.path().to_str().ok().is_some_and(|p| {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open(p)
-                .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
-        });
-        if denied {
-            FeatureError::NoAccess(e.to_string())
-        } else {
-            FeatureError::Failed(e.to_string())
-        }
-    })?;
+    let device = api
+        .open_path(info.path())
+        .map_err(|e| open_error(info, e))?;
     device
         .send_feature_report(report)
         .map_err(|e| FeatureError::Failed(e.to_string()))
+}
+
+/// Why opening `info` failed. hidapi words open failures as text; ask the
+/// file system (a device node on Linux) whether it was the permissions.
+fn open_error(info: &hidapi::DeviceInfo, e: hidapi::HidError) -> FeatureError {
+    let denied = info.path().to_str().ok().is_some_and(|p| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(p)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    });
+    if denied {
+        FeatureError::NoAccess(e.to_string())
+    } else {
+        FeatureError::Failed(e.to_string())
+    }
+}
+
+/// (interface number, usage page, usage) of each entry.
+fn entries(list: &[&hidapi::DeviceInfo]) -> Vec<(i32, u16, u16)> {
+    list.iter()
+        .map(|d| (d.interface_number(), d.usage_page(), d.usage()))
+        .collect()
+}
+
+/// Which of one device's HID entries (interface number, usage page, usage)
+/// is its `usage` collection: one on `interface` if there is one, else the
+/// first. None without such a collection, so another device that shares
+/// generic vendor and product ids is not taken for it. Linux lists an
+/// interface once, with its first collection; macOS lists every top-level
+/// collection; either may report no interface number (-1).
+fn pick(entries: &[(i32, u16, u16)], interface: i32, usage: (u16, u16)) -> Option<usize> {
+    let has = |e: &(i32, u16, u16)| (e.1, e.2) == usage;
+    entries
+        .iter()
+        .position(|e| has(e) && e.0 == interface)
+        .or_else(|| entries.iter().position(has))
+}
+
+/// Whether a device with this vendor and product id and a `usage`
+/// collection is attached: one on `interface`, or any if none is there.
+pub fn present_interface(vendor: u16, product: u16, interface: i32, usage: (u16, u16)) -> bool {
+    HidApi::new().is_ok_and(|api| {
+        let ours: Vec<_> = api
+            .device_list()
+            .filter(|d| d.vendor_id() == vendor && d.product_id() == product)
+            .collect();
+        pick(&entries(&ours), interface, usage).is_some()
+    })
 }
 
 /// Whether any HID device with this vendor and product id is attached.
@@ -168,6 +206,7 @@ pub fn present(vendor: u16, product: u16) -> bool {
 /// One HID device's input reports, read as they come (report id first).
 pub struct InputReader {
     device: hidapi::HidDevice,
+    path: String,
 }
 
 impl fmt::Debug for InputReader {
@@ -196,7 +235,54 @@ impl InputReader {
             return Ok(None);
         };
         let device = api.open_path(info.path()).map_err(|e| e.to_string())?;
-        Ok(Some(InputReader { device }))
+        Ok(Some(InputReader {
+            device,
+            path: info.path().to_string_lossy().into_owned(),
+        }))
+    }
+
+    /// Open the device with this vendor and product id whose top-level
+    /// collection is `usage` (page, usage), preferring USB interface
+    /// `interface`; `Ok(None)` when there is none. On macOS it is opened
+    /// shared, not seized: macOS lets only root seize a keyboard
+    /// (`kIOReturnNotPrivileged`), so the caller keeps its keys from the
+    /// desktop by other means.
+    pub fn open_interface(
+        vendor: u16,
+        product: u16,
+        interface: i32,
+        usage: (u16, u16),
+    ) -> Result<Option<InputReader>, FeatureError> {
+        let api = HidApi::new().map_err(|e| FeatureError::Failed(e.to_string()))?;
+        let ours: Vec<_> = api
+            .device_list()
+            .filter(|d| d.vendor_id() == vendor && d.product_id() == product)
+            .collect();
+        let Some(info) = pick(&entries(&ours), interface, usage).map(|i| ours[i]) else {
+            return Ok(None);
+        };
+        // hidapi's exclusive flag is process-wide: shared for this open only.
+        #[cfg(target_os = "macos")]
+        api.set_open_exclusive(false);
+        let opened = api.open_path(info.path());
+        #[cfg(target_os = "macos")]
+        api.set_open_exclusive(true);
+        let device = opened.map_err(|e| open_error(info, e))?;
+        Ok(Some(InputReader {
+            device,
+            path: info.path().to_string_lossy().into_owned(),
+        }))
+    }
+
+    /// hidapi path of the device (`/dev/hidrawN` on Linux).
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Where the device is plugged in (IOKit's `LocationID`), if known.
+    #[cfg(target_os = "macos")]
+    pub fn location_id(&self) -> Option<u32> {
+        self.device.get_location_id().ok()
     }
 
     /// One input report into `buf` within `timeout_ms` (-1: wait); 0 when
@@ -455,5 +541,50 @@ impl InputWatch {
         // Drain the rest of the same batch so one action does not trigger several resumes.
         while self.device.read_timeout(&mut buf, 0)? > 0 {}
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEYBOARD: (u16, u16) = (0x01, 0x06);
+
+    #[test]
+    fn pick_needs_the_keyboard_collection() {
+        // A Jieli speaker or microphone with the same generic ids: no
+        // keyboard, so no PicoKey.
+        assert_eq!(pick(&[(3, 0x0C, 0x01)], 3, KEYBOARD), None);
+        assert_eq!(pick(&[], 3, KEYBOARD), None);
+    }
+
+    #[test]
+    fn pick_finds_the_keyboard_on_each_system() {
+        // Linux (hidraw): one entry per interface, its first collection.
+        assert_eq!(
+            pick(&[(2, 0xFF00, 0x01), (3, 0x01, 0x06)], 3, KEYBOARD),
+            Some(1)
+        );
+        // macOS: one entry per top-level collection.
+        assert_eq!(
+            pick(
+                &[
+                    (2, 0xFF00, 0x01),
+                    (3, 0x01, 0x02),
+                    (3, 0x01, 0x06),
+                    (3, 0x0C, 0x01)
+                ],
+                3,
+                KEYBOARD
+            ),
+            Some(2)
+        );
+        // No interface numbers reported: the keyboard collection decides.
+        assert_eq!(pick(&[(-1, 0x01, 0x06)], 3, KEYBOARD), Some(0));
+        // A keyboard on another interface only when none is on ours.
+        assert_eq!(
+            pick(&[(1, 0x01, 0x06), (3, 0x01, 0x06)], 3, KEYBOARD),
+            Some(1)
+        );
     }
 }

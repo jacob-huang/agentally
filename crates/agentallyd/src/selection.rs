@@ -321,7 +321,7 @@ mod tests {
             assert_eq!(
                 check(bad, &r, BOTH),
                 Err(format!(
-                    "unknown device \"{bad}\" (auto, au05, siri_remote)"
+                    "unknown device \"{bad}\" (auto, au05, siri_remote, picokey)"
                 ))
             );
         }

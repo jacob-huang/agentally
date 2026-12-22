@@ -84,34 +84,11 @@ const MAPPED: [u64; 13] = [
     0xC00000030,
 ];
 
-/// A usage nothing acts on.
-const UNUSED: u64 = 0xFF00000001;
-
 /// The `UserKeyMapping` property for the remote's services on macOS: every
-/// button to an unused usage (`0xFF00000001`) while agentally drives it
-/// (`active`), so macOS no longer acts on it (seize does not stop that),
-/// and nothing otherwise.
+/// button to an unused usage while agentally drives it (`active`), so macOS
+/// no longer acts on it (seize does not stop that), and nothing otherwise.
 pub fn key_mapping_json(active: bool) -> String {
-    let entries: Vec<String> = if active { &MAPPED[..] } else { &[] }
-        .iter()
-        .map(|src| {
-            format!(
-                r#"{{"HIDKeyboardModifierMappingSrc":{src},"HIDKeyboardModifierMappingDst":{UNUSED}}}"#
-            )
-        })
-        .collect();
-    format!(r#"{{"UserKeyMapping":[{}]}}"#, entries.join(","))
-}
-
-/// What to tell the user for macOS's answer to `IOHIDCheckAccess` for
-/// listening to input (`IOHIDAccessType`: 0 granted, 1 denied, 2 unknown).
-/// Without the permission the remote opens but delivers nothing.
-pub fn access_error(access: u32) -> Option<String> {
-    (access != 0).then(|| {
-        "Input Monitoring is off for Agentally: turn it on in System Settings > \
-         Privacy & Security > Input Monitoring, then run agentally stop and agentally start"
-            .to_owned()
-    })
+    crate::hidutil::key_mapping_json(&MAPPED, active)
 }
 
 /// How long a disconnected remote still counts as present. The remote drops
@@ -422,16 +399,6 @@ mod tests {
     #[test]
     fn key_mapping_off_is_empty() {
         assert_eq!(key_mapping_json(false), r#"{"UserKeyMapping":[]}"#);
-    }
-
-    #[test]
-    fn access_error_only_when_not_granted() {
-        let text = "Input Monitoring is off for Agentally: turn it on in System Settings > \
-                    Privacy & Security > Input Monitoring, then run agentally stop and \
-                    agentally start";
-        assert_eq!(access_error(0), None);
-        assert_eq!(access_error(1).as_deref(), Some(text));
-        assert_eq!(access_error(2).as_deref(), Some(text));
     }
 
     #[test]

@@ -122,14 +122,27 @@ fn restore_to(status: &Status, id: &str) -> Option<String> {
     }
 }
 
-/// What to press to finish setup. On the Siri Remote the Siri button: a
-/// tap does nothing by default, where Select types Return (into this very
-/// terminal) and Play/Pause switches to Orca.
+/// What to press to finish setup: a control whose tap does nothing by
+/// default. On the Siri Remote the Siri button (Select types Return into
+/// this very terminal, Play/Pause switches to Orca); on the PicoKey
+/// push-to-talk (Yes types Return, No types Escape).
 fn press_prompt(kind: &DeviceKind) -> String {
     if kind.id == devices::SIRI_REMOTE.id {
         "Tap the Siri button on the remote (a tap does nothing by default).".into()
+    } else if kind.id == devices::PICOKEY.id {
+        "Tap the push-to-talk key on the PicoKey (a tap does nothing by default).".into()
     } else {
         format!("Press any button on the {}.", kind.name)
+    }
+}
+
+/// What setup says while the device is not there yet. The PicoKey is a
+/// USB device, with nothing to wake.
+fn not_connected_note(kind: &DeviceKind) -> String {
+    if kind.id == devices::PICOKEY.id {
+        format!("The {} is not plugged in; plug it in over USB.", kind.name)
+    } else {
+        format!("The {} is not connected yet; a press wakes it.", kind.name)
     }
 }
 
@@ -381,7 +394,7 @@ fn after_switch(
         println!("{e}");
     }
     if !present(&now, kind.id) {
-        println!("The {} is not connected yet; a press wakes it.", kind.name);
+        println!("{}", not_connected_note(kind));
     }
 
     println!("{}", press_prompt(kind));
@@ -690,6 +703,27 @@ mod tests {
         assert_eq!(
             no_press_message("Apple TV Siri Remote", true),
             "no press seen from the Apple TV Siri Remote"
+        );
+    }
+
+    #[test]
+    fn setup_asks_for_the_talk_key() {
+        assert_eq!(
+            press_prompt(&devices::PICOKEY),
+            "Tap the push-to-talk key on the PicoKey (a tap does nothing by default)."
+        );
+    }
+
+    #[test]
+    fn setup_says_to_plug_in_the_picokey() {
+        assert_eq!(
+            not_connected_note(&devices::PICOKEY),
+            "The SikaiCase PicoKey is not plugged in; plug it in over USB."
+        );
+        // Wireless devices wake on a press.
+        assert_eq!(
+            not_connected_note(&devices::SIRI_REMOTE),
+            "The Apple TV Siri Remote is not connected yet; a press wakes it."
         );
     }
 

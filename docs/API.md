@@ -124,7 +124,7 @@ The stable fields of `status`:
 | --- | --- |
 | `api` | API version |
 | `daemon` | agentallyd's version |
-| `connected` | the active device is there: the AU05's USB receiver is present and open; the Siri Remote is paired and followed (Linux, also while its link sleeps) or was connected within the last 30 s (macOS) |
+| `connected` | the active device is there: the AU05's USB receiver is present and open; the Siri Remote is paired and followed (Linux, also while its link sleeps) or was connected within the last 30 s (macOS); the PicoKey's keyboard interface is plugged in and open |
 | `conflict` | why a present receiver is left alone (macOS: Ulanzi Studio is running), or `null` |
 | `device_error` | why the active device gives no input although it may look connected, or absent |
 | `key_unit_online` | the keypad answers over the radio link (`null`: not known yet) |
@@ -143,7 +143,7 @@ The stable fields of `status`:
 | `device` | the active device, `{"id":"au05","name":"Ulanzi Vibekey AU05","controls":["key1","key2","key3","knob"],"lights":true,"battery":true,"settings":true,"automatic":false}`, or `null`; absent from older daemons |
 | `devices` | every device the daemon knows, `[{"id":"au05","name":"Ulanzi Vibekey AU05","set_up":true,"present":true,"active":true,"supported":true}]` (`supported`: this daemon has a driver for it); absent from older daemons |
 
-Device ids are `au05` and `siri_remote`. Treat a missing `device` as the
+Device ids are `au05`, `siri_remote` and `picokey`. Treat a missing `device` as the
 AU05.
 
 ## Sessions

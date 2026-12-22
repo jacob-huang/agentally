@@ -23,59 +23,17 @@ use agentally_hid::InputReader;
 use crate::device::Settings;
 use crate::driver::{Driver, Input, POLL};
 use crate::hub::Hub;
+use crate::input_access::access;
 use crate::siri_remote::{self as remote, Link, LinkEvent};
 
 /// Usage page and usage of the remote's buttons device (Consumer Control).
 const BUTTONS: (u16, u16) = (0x0C, 0x01);
-/// `kIOHIDRequestTypeListenEvent`: reading input devices (Input Monitoring).
-const LISTEN_EVENT: u32 = 1;
-const HIDUTIL: &str = "/usr/bin/hidutil";
 /// Reports read in one poll at most, so a stream cannot starve the loop.
 const READS_PER_POLL: usize = 16;
 /// After a failed read IOKit may still list the remote for a while: `open`
 /// waits this long, so the loop's retry paces the reopening (each one a HID
 /// enumeration and a `hidutil` run).
 const REOPEN_AFTER: Duration = Duration::from_secs(1);
-
-#[link(name = "IOKit", kind = "framework")]
-extern "C" {
-    fn IOHIDCheckAccess(request: u32) -> u32;
-    fn IOHIDRequestAccess(request: u32) -> bool;
-}
-
-/// Whether macOS was asked to prompt for Input Monitoring: at most once per
-/// process.
-static REQUESTED: AtomicBool = AtomicBool::new(false);
-
-/// What to tell the user if this process may not read input devices; the
-/// first time, also asks macOS to prompt for it (which lists Agentally
-/// under Input Monitoring).
-fn access() -> Option<String> {
-    // SAFETY: takes and returns plain integers.
-    let e = remote::access_error(unsafe { IOHIDCheckAccess(LISTEN_EVENT) })?;
-    if !REQUESTED.swap(true, Ordering::Relaxed) {
-        // SAFETY: as above; the answer comes later, through the check.
-        unsafe { IOHIDRequestAccess(LISTEN_EVENT) };
-    }
-    Some(e)
-}
-
-/// Runs `/usr/bin/hidutil` with `args`.
-fn run_hidutil(args: &[&str]) -> Result<(), String> {
-    let out = std::process::Command::new(HIDUTIL)
-        .args(args)
-        .output()
-        .map_err(|e| format!("{HIDUTIL}: {e}"))?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-    Err(if said.is_empty() {
-        format!("{HIDUTIL}: {}", out.status)
-    } else {
-        said
-    })
-}
 
 /// What a logged failure was about (see [`SiriRemote::note`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +75,7 @@ impl SiriRemote {
             device_error: None,
             read_failed: None,
             logged: Vec::new(),
-            hidutil: run_hidutil,
+            hidutil: crate::hidutil::run,
         }
     }
 
