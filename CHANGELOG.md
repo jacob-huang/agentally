@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- Supports the SikaiCase PicoKey over USB on Linux and macOS (`picokey`; set
+  it up with `agentally device setup picokey`). Push-to-talk is voice input,
+  Yes submits, No is Escape and the knob moves Up and Down. While it is the
+  active device its keys no longer reach the desktop. It has no lights
+  agentally can drive, and only its factory key settings are recognised. On
+  Linux it needs the updated udev rule (a new install or update brings it).
+
 ## 0.3.22
 
 - `agentally device remove <id>` (and **Remove …** in the menus) takes a

@@ -143,7 +143,7 @@ The stable fields of `status`:
 | `device` | the active device, `{"id":"au05","name":"Ulanzi Vibekey AU05","controls":["key1","key2","key3","knob"],"lights":true,"battery":true,"settings":true,"automatic":false}`, or `null`; absent from older daemons |
 | `devices` | every device the daemon knows, `[{"id":"au05","name":"Ulanzi Vibekey AU05","set_up":true,"present":true,"active":true,"supported":true}]` (`supported`: this daemon has a driver for it); absent from older daemons |
 
-Device ids are `au05` and `siri_remote`. Treat a missing `device` as the
+Device ids are `au05`, `siri_remote` and `picokey`. Treat a missing `device` as the
 AU05.
 
 ## Sessions

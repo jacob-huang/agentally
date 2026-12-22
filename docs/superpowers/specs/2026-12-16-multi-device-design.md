@@ -394,7 +394,8 @@ IOHID input but changed how the driver keeps the buttons from the system:
   labelled push-to-talk, yes and no, and a microphone. It connects by USB or
   a 2.4 GHz receiver, and its vendor app runs on macOS and Windows. It may
   share the AU05's protocol (possibly the same maker) or need reverse
-  engineering for lights. Decide once it can be captured.
+  engineering for lights. Decide once it can be captured. (Done: keys and
+  knob over USB, no lights; see `2026-12-22-picokey-design.md`.)
 - **Siri Remote touchpad swipes.** On macOS this needs the private
   MultitouchSupport framework. On Linux it is unknown.
 - **Device microphones as a voice source.** Siri Remote on Linux: possibly
