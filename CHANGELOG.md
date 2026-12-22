@@ -8,6 +8,9 @@
   active device its keys no longer reach the desktop. It has no lights
   agentally can drive, and only its factory key settings are recognised. On
   Linux it needs the updated udev rule (a new install or update brings it).
+- macOS: if agentallyd stopped unexpectedly while the Siri Remote was the
+  active device, the remote's buttons stayed silenced in macOS until it
+  reconnected. agentallyd now gives them back when it starts.
 
 ## 0.3.22
 

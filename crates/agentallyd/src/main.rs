@@ -105,6 +105,10 @@ fn main() -> ExitCode {
             .idle_handoff
             .map(|s| (s > 0).then(|| Duration::from_secs(s))),
     };
+    #[cfg(target_os = "macos")]
+    for line in agentallyd::hidutil::clear_leftovers(agentallyd::hidutil::run) {
+        log!("{line}");
+    }
     device::run(cfg, hub, stop, settings);
 
     let _ = std::fs::remove_file(&path);

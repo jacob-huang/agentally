@@ -136,6 +136,16 @@ fn press_prompt(kind: &DeviceKind) -> String {
     }
 }
 
+/// What setup says while the device is not there yet. The PicoKey is a
+/// USB device, with nothing to wake.
+fn not_connected_note(kind: &DeviceKind) -> String {
+    if kind.id == devices::PICOKEY.id {
+        format!("The {} is not plugged in; plug it in over USB.", kind.name)
+    } else {
+        format!("The {} is not connected yet; a press wakes it.", kind.name)
+    }
+}
+
 /// What to add when no press came from a remote that BlueZ had paired
 /// before this run: it may have bonded with something else since.
 fn stale_bond_hint(address: &str, id: &str) -> String {
@@ -384,7 +394,7 @@ fn after_switch(
         println!("{e}");
     }
     if !present(&now, kind.id) {
-        println!("The {} is not connected yet; a press wakes it.", kind.name);
+        println!("{}", not_connected_note(kind));
     }
 
     println!("{}", press_prompt(kind));
@@ -701,6 +711,19 @@ mod tests {
         assert_eq!(
             press_prompt(&devices::PICOKEY),
             "Tap the push-to-talk key on the PicoKey (a tap does nothing by default)."
+        );
+    }
+
+    #[test]
+    fn setup_says_to_plug_in_the_picokey() {
+        assert_eq!(
+            not_connected_note(&devices::PICOKEY),
+            "The SikaiCase PicoKey is not plugged in; plug it in over USB."
+        );
+        // Wireless devices wake on a press.
+        assert_eq!(
+            not_connected_note(&devices::SIRI_REMOTE),
+            "The Apple TV Siri Remote is not connected yet; a press wakes it."
         );
     }
 

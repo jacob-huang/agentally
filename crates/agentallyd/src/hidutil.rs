@@ -21,6 +21,24 @@ pub fn key_mapping_json(sources: &[u64], active: bool) -> String {
     format!(r#"{{"UserKeyMapping":[{}]}}"#, entries.join(","))
 }
 
+/// Clears the key mappings agentally sets (the PicoKey's, the Siri
+/// Remote's). Run at start: a daemon that crashed while one was active left
+/// that device's keys silenced, and the driver sets the mapping again when
+/// it opens the device. Clearing on an absent device does nothing. Returns
+/// the failures, to log.
+#[cfg(target_os = "macos")]
+pub fn clear_leftovers(run: fn(&[&str]) -> Result<(), String>) -> Vec<String> {
+    let off = key_mapping_json(&[], false);
+    [crate::picokey::MATCHING, crate::siri_remote::MATCHING]
+        .into_iter()
+        .filter_map(|matching| {
+            run(&["property", "--matching", matching, "--set", &off])
+                .err()
+                .map(|e| format!("cannot clear a key mapping left from before (hidutil: {e})"))
+        })
+        .collect()
+}
+
 #[cfg(target_os = "macos")]
 const HIDUTIL: &str = "/usr/bin/hidutil";
 
@@ -40,4 +58,58 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     } else {
         said
     })
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static CALLS: RefCell<Vec<Vec<String>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn record(args: &[&str]) -> Result<(), String> {
+        CALLS.with(|c| {
+            c.borrow_mut()
+                .push(args.iter().map(|a| a.to_string()).collect())
+        });
+        Ok(())
+    }
+
+    fn clear(matching: &str) -> Vec<String> {
+        [
+            "property",
+            "--matching",
+            matching,
+            "--set",
+            r#"{"UserKeyMapping":[]}"#,
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .collect()
+    }
+
+    #[test]
+    fn startup_clears_what_a_crash_left() {
+        assert!(clear_leftovers(record).is_empty());
+        let calls = CALLS.with(|c| c.borrow().clone());
+        assert_eq!(
+            calls,
+            [
+                clear(crate::picokey::MATCHING),
+                clear(crate::siri_remote::MATCHING)
+            ]
+        );
+    }
+
+    #[test]
+    fn startup_reports_a_failed_clear() {
+        let errors = clear_leftovers(|_| Err("no".into()));
+        assert_eq!(errors.len(), 2);
+        assert_eq!(
+            errors[0],
+            "cannot clear a key mapping left from before (hidutil: no)"
+        );
+    }
 }

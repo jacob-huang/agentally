@@ -23,8 +23,9 @@ decodes the reports. Nothing is ever sent to the PicoKey.
   agentally opens the interface shared. While the PicoKey is the active
   device, a `hidutil` key mapping on its services maps the six usages its
   keys send (LeftCtrl, LeftGUI, Enter, Backspace, Volume Up and Down) to
-  nothing, as for the Siri Remote; handing it back clears the mapping, and
-  unplugging drops it. Reading it needs the Input Monitoring permission.
+  nothing, as for the Siri Remote; handing it back clears the mapping,
+  unplugging drops it, and agentallyd clears one left by a crash when it
+  starts. Reading it needs the Input Monitoring permission.
 
 `514c:8850` is Jieli's generic composite id, which other gadgets share.
 agentally therefore drives a PicoKey only after `agentally device setup
