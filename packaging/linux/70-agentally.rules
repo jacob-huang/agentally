@@ -20,5 +20,11 @@ SUBSYSTEM=="hidraw", KERNELS=="0005:004C:0314.*", MODE="0660", TAG+="uaccess"
 # input devices while it is the active device, so its keys (Ctrl+Super,
 # Enter, Backspace, volume) do not reach the desktop. agentally only uses a
 # PicoKey that was set up with agentally device setup picokey.
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="514c", ATTRS{idProduct}=="8850", MODE="0660", TAG+="uaccess"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="514c", ATTRS{idProduct}=="8850", TAG+="uaccess"
+# Only interface 3 (keyboard, mouse, consumer control): not the vendor
+# interface, which Jieli chips may use for firmware updates. The ids are on
+# the USB device and the interface number on its interface, and one rule's
+# ATTRS must all match one of them, so the first two lines mark the nodes.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="514c", ATTRS{idProduct}=="8850", ENV{AGENTALLY_PICOKEY}="1"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="514c", ATTRS{idProduct}=="8850", ENV{AGENTALLY_PICOKEY}="1"
+ENV{AGENTALLY_PICOKEY}=="1", SUBSYSTEM=="hidraw", ATTRS{bInterfaceNumber}=="03", MODE="0660", TAG+="uaccess"
+ENV{AGENTALLY_PICOKEY}=="1", SUBSYSTEM=="input", ATTRS{bInterfaceNumber}=="03", TAG+="uaccess"

@@ -279,6 +279,12 @@ impl InputReader {
         &self.path
     }
 
+    /// Where the device is plugged in (IOKit's `LocationID`), if known.
+    #[cfg(target_os = "macos")]
+    pub fn location_id(&self) -> Option<u32> {
+        self.device.get_location_id().ok()
+    }
+
     /// One input report into `buf` within `timeout_ms` (-1: wait); 0 when
     /// none came. An error means the device went away.
     pub fn read(&mut self, buf: &mut [u8], timeout_ms: i32) -> Result<usize, String> {

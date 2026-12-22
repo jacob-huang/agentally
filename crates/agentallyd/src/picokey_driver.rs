@@ -113,6 +113,10 @@ pub struct PicoKey {
     /// Runs `hidutil` with these arguments; tests record them instead.
     #[cfg(target_os = "macos")]
     hidutil: fn(&[&str]) -> Result<(), String>,
+    /// Where the open PicoKey is plugged in, so the key mapping covers it
+    /// and no other device with its generic ids.
+    #[cfg(target_os = "macos")]
+    location: Option<u32>,
 }
 
 impl PicoKey {
@@ -134,6 +138,8 @@ impl PicoKey {
             access: input_access,
             #[cfg(target_os = "macos")]
             hidutil: crate::hidutil::run,
+            #[cfg(target_os = "macos")]
+            location: None,
         }
     }
 
@@ -193,7 +199,8 @@ impl PicoKey {
     #[cfg(target_os = "macos")]
     fn set_mapping(&self, active: bool) -> Result<(), String> {
         let json = crate::hidutil::key_mapping_json(&pk::MAPPED, active);
-        (self.hidutil)(&["property", "--matching", pk::MATCHING, "--set", &json])
+        let matching = pk::matching(self.location);
+        (self.hidutil)(&["property", "--matching", &matching, "--set", &json])
     }
 
     /// Handing the PicoKey back: on macOS its keys reach the desktop again.
@@ -263,7 +270,17 @@ impl Driver for PicoKey {
         };
         self.done(Op::Open);
         self.device_error = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.location = reader.location_id();
+        }
         if !self.announced {
+            #[cfg(target_os = "macos")]
+            match self.location {
+                Some(l) => log!("SikaiCase PicoKey: reading its keys (USB location {l:#010x})"),
+                None => log!("SikaiCase PicoKey: reading its keys (USB location unknown)"),
+            }
+            #[cfg(not(target_os = "macos"))]
             log!("SikaiCase PicoKey: reading its keys");
             self.announced = true;
         }
@@ -451,11 +468,32 @@ mod tests {
         }
 
         fn set(active: bool) -> Vec<String> {
-            ["property", "--matching", pk::MATCHING, "--set"]
+            set_at(None, active)
+        }
+
+        fn set_at(location: Option<u32>, active: bool) -> Vec<String> {
+            ["property", "--matching", &pk::matching(location), "--set"]
                 .iter()
                 .map(|a| a.to_string())
                 .chain([crate::hidutil::key_mapping_json(&pk::MAPPED, active)])
                 .collect()
+        }
+
+        #[test]
+        fn the_mapping_covers_only_the_open_picokey() {
+            let mut k = testing();
+            // Where the open PicoKey is plugged in (IOKit's LocationID).
+            k.location = Some(0x2131000);
+            k.hold("DevSrvsID:1", Instant::now());
+            assert_eq!(calls(), [set_at(Some(0x2131000), true)]);
+            k.release(&hub());
+            assert_eq!(
+                calls(),
+                [
+                    set_at(Some(0x2131000), true),
+                    set_at(Some(0x2131000), false)
+                ]
+            );
         }
 
         #[test]

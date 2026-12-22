@@ -17,15 +17,17 @@ decodes the reports. Nothing is ever sent to the PicoKey.
 - **Linux:** while the PicoKey is the active device, agentally holds the
   interface's input devices (`grab.rs`, as for the AU05), so its keys don't
   reach the desktop. The kernel lets go when agentallyd exits. The udev rule
-  in `packaging/linux/70-agentally.rules` gives the logged-in user its
-  hidraw and event nodes.
+  in `packaging/linux/70-agentally.rules` gives the logged-in user the
+  hidraw and event nodes of interface 3 only, not the vendor interface.
 - **macOS:** macOS lets only root seize (exclusively open) a keyboard, so
   agentally opens the interface shared. While the PicoKey is the active
-  device, a `hidutil` key mapping on its services maps the six usages its
-  keys send (LeftCtrl, LeftGUI, Enter, Backspace, Volume Up and Down) to
-  nothing, as for the Siri Remote; handing it back clears the mapping,
-  unplugging drops it, and agentallyd clears one left by a crash when it
-  starts. Reading it needs the Input Monitoring permission.
+  device, a `hidutil` key mapping maps the six usages its keys send
+  (LeftCtrl, LeftGUI, Enter, Backspace, Volume Up and Down) to nothing, as
+  for the Siri Remote. The mapping names the PicoKey's USB location, so
+  another device with the same generic ids keeps its keys. Handing the
+  PicoKey back clears the mapping, unplugging drops it, and agentallyd
+  clears one left by a crash when it starts. Reading it needs the Input
+  Monitoring permission.
 
 `514c:8850` is Jieli's generic composite id, which other gadgets share.
 agentally therefore drives a PicoKey only after `agentally device setup

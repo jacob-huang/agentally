@@ -28,8 +28,18 @@ const KEY_BACKSPACE: u8 = 0x2A;
 const VOLUME_UP: u16 = 0xE9;
 const VOLUME_DOWN: u16 = 0xEA;
 
-/// `hidutil --matching` for the PicoKey's services on macOS.
+/// `hidutil --matching` for every device with the PicoKey's ids on macOS.
 pub const MATCHING: &str = r#"{"VendorID":20812,"ProductID":34896}"#;
+
+/// `hidutil --matching` for the PicoKey at this USB location (IOKit's
+/// `LocationID`), so another gadget with Jieli's generic ids keeps its keys;
+/// every device with the ids when the location is unknown.
+pub fn matching(location: Option<u32>) -> String {
+    match location {
+        Some(l) => format!(r#"{{"VendorID":{VENDOR},"ProductID":{PRODUCT},"LocationID":{l}}}"#),
+        None => MATCHING.to_owned(),
+    }
+}
 
 /// What the factory keys send (usage page << 32 | usage), which the key
 /// mapping on macOS keeps from the desktop: LeftCtrl and LeftGUI
@@ -222,6 +232,16 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(MATCHING).unwrap();
         assert_eq!(v["VendorID"], 0x514C);
         assert_eq!(v["ProductID"], 0x8850);
+    }
+
+    #[test]
+    fn matching_names_one_picokey_by_its_location() {
+        assert_eq!(
+            matching(Some(0x2131000)),
+            r#"{"VendorID":20812,"ProductID":34896,"LocationID":34803712}"#
+        );
+        // Location unknown: every device with these ids.
+        assert_eq!(matching(None), MATCHING);
     }
 
     #[test]
