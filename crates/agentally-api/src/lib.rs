@@ -903,7 +903,7 @@ mod tests {
     fn unknown_device_lists_auto_then_the_catalog() {
         assert_eq!(
             devices::unknown_device("sirri"),
-            r#"unknown device "sirri" (auto, au05, siri_remote)"#
+            r#"unknown device "sirri" (auto, au05, siri_remote, picokey)"#
         );
     }
 

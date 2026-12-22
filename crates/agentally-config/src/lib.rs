@@ -1815,7 +1815,7 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
         let err = |s: &str| Config::parse(Some(s)).unwrap_err();
         let e = err("[devices.au06.bindings.key1]\ntap = \"a\"\n");
         assert!(
-            e.contains("devices.au06: unknown device (au05, siri_remote)"),
+            e.contains("devices.au06: unknown device (au05, siri_remote, picokey)"),
             "{e}"
         );
         let e = err("[devices.siri_remote.bindings.key1]\ntap = \"a\"\n");
@@ -1858,7 +1858,7 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
             "[profiles.p]\nmatch = [\"a\"]\n[profiles.p.devices.tv.bindings.up]\ntap = \"a\"\n",
         );
         assert!(
-            e.contains("profiles.p.devices.tv: unknown device (au05, siri_remote)"),
+            e.contains("profiles.p.devices.tv: unknown device (au05, siri_remote, picokey)"),
             "{e}"
         );
     }

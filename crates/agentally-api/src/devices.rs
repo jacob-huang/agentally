@@ -79,8 +79,28 @@ pub const SIRI_REMOTE: DeviceKind = DeviceKind {
     settings: false,
 };
 
+/// The SikaiCase PicoKey over USB: three keys and a knob that only turns.
+/// Its one light shows charging and is not driven.
+pub const PICOKEY: DeviceKind = DeviceKind {
+    id: "picokey",
+    name: "SikaiCase PicoKey",
+    controls: &[
+        key("talk", "Push-to-talk"),
+        key("yes", "Yes"),
+        key("no", "No"),
+        ControlSpec {
+            name: "knob",
+            label: "the knob",
+            turns: true,
+        },
+    ],
+    lights: false,
+    battery: false,
+    settings: false,
+};
+
 /// Every known device, the AU05 first.
-pub const ALL: &[&DeviceKind] = &[&AU05, &SIRI_REMOTE];
+pub const ALL: &[&DeviceKind] = &[&AU05, &SIRI_REMOTE, &PICOKEY];
 
 /// The device with this id (`"auto"` is not a device).
 pub fn find(id: &str) -> Option<&'static DeviceKind> {

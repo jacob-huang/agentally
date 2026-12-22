@@ -24,6 +24,7 @@ pub mod keyboard;
 pub mod lights;
 pub mod native;
 pub mod orca;
+pub mod picokey;
 pub mod procinfo;
 pub mod repair;
 pub mod selection;
