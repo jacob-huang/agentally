@@ -103,17 +103,6 @@ pub fn key_mapping_json(active: bool) -> String {
     format!(r#"{{"UserKeyMapping":[{}]}}"#, entries.join(","))
 }
 
-/// What to tell the user for macOS's answer to `IOHIDCheckAccess` for
-/// listening to input (`IOHIDAccessType`: 0 granted, 1 denied, 2 unknown).
-/// Without the permission the remote opens but delivers nothing.
-pub fn access_error(access: u32) -> Option<String> {
-    (access != 0).then(|| {
-        "Input Monitoring is off for Agentally: turn it on in System Settings > \
-         Privacy & Security > Input Monitoring, then run agentally stop and agentally start"
-            .to_owned()
-    })
-}
-
 /// How long a disconnected remote still counts as present. The remote drops
 /// its link when idle (about every 15 s on Linux) and reconnects at once.
 pub const BRIDGE: Duration = Duration::from_secs(30);
@@ -422,16 +411,6 @@ mod tests {
     #[test]
     fn key_mapping_off_is_empty() {
         assert_eq!(key_mapping_json(false), r#"{"UserKeyMapping":[]}"#);
-    }
-
-    #[test]
-    fn access_error_only_when_not_granted() {
-        let text = "Input Monitoring is off for Agentally: turn it on in System Settings > \
-                    Privacy & Security > Input Monitoring, then run agentally stop and \
-                    agentally start";
-        assert_eq!(access_error(0), None);
-        assert_eq!(access_error(1).as_deref(), Some(text));
-        assert_eq!(access_error(2).as_deref(), Some(text));
     }
 
     #[test]

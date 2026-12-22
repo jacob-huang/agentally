@@ -112,7 +112,8 @@ pub enum FeatureError {
     /// No HID device with that vendor and product.
     NotFound,
     /// The device is there, but this user may not open it (Linux: the
-    /// permissions of its `hidraw` node).
+    /// permissions of its `hidraw` node). Also what
+    /// [`InputReader::open_interface`] answers for that.
     NoAccess(String),
     /// Anything else, as hidapi put it.
     Failed(String),
@@ -137,24 +138,28 @@ pub fn send_feature(vendor: u16, product: u16, report: &[u8]) -> Result<(), Feat
         .device_list()
         .find(|d| d.vendor_id() == vendor && d.product_id() == product)
         .ok_or(FeatureError::NotFound)?;
-    let device = api.open_path(info.path()).map_err(|e| {
-        // hidapi words open failures as text; ask the file system (a device
-        // node on Linux) whether it was the permissions.
-        let denied = info.path().to_str().ok().is_some_and(|p| {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open(p)
-                .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
-        });
-        if denied {
-            FeatureError::NoAccess(e.to_string())
-        } else {
-            FeatureError::Failed(e.to_string())
-        }
-    })?;
+    let device = api
+        .open_path(info.path())
+        .map_err(|e| open_error(info, e))?;
     device
         .send_feature_report(report)
         .map_err(|e| FeatureError::Failed(e.to_string()))
+}
+
+/// Why opening `info` failed. hidapi words open failures as text; ask the
+/// file system (a device node on Linux) whether it was the permissions.
+fn open_error(info: &hidapi::DeviceInfo, e: hidapi::HidError) -> FeatureError {
+    let denied = info.path().to_str().ok().is_some_and(|p| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(p)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    });
+    if denied {
+        FeatureError::NoAccess(e.to_string())
+    } else {
+        FeatureError::Failed(e.to_string())
+    }
 }
 
 /// Whether any HID device with this vendor and product id is attached.
@@ -168,6 +173,7 @@ pub fn present(vendor: u16, product: u16) -> bool {
 /// One HID device's input reports, read as they come (report id first).
 pub struct InputReader {
     device: hidapi::HidDevice,
+    path: String,
 }
 
 impl fmt::Debug for InputReader {
@@ -196,7 +202,47 @@ impl InputReader {
             return Ok(None);
         };
         let device = api.open_path(info.path()).map_err(|e| e.to_string())?;
-        Ok(Some(InputReader { device }))
+        Ok(Some(InputReader {
+            device,
+            path: info.path().to_string_lossy().into_owned(),
+        }))
+    }
+
+    /// Open the first device with this vendor and product id on USB
+    /// interface `interface`, or, where the system does not report interface
+    /// numbers, whose top-level collection is `usage` (page, usage);
+    /// `Ok(None)` when there is none. On macOS hidapi opens it exclusively
+    /// (seize).
+    pub fn open_interface(
+        vendor: u16,
+        product: u16,
+        interface: i32,
+        usage: (u16, u16),
+    ) -> Result<Option<InputReader>, FeatureError> {
+        let api = HidApi::new().map_err(|e| FeatureError::Failed(e.to_string()))?;
+        let ours: Vec<_> = api
+            .device_list()
+            .filter(|d| d.vendor_id() == vendor && d.product_id() == product)
+            .collect();
+        let Some(info) = ours
+            .iter()
+            .find(|d| d.interface_number() == interface)
+            .or_else(|| ours.iter().find(|d| (d.usage_page(), d.usage()) == usage))
+        else {
+            return Ok(None);
+        };
+        let device = api
+            .open_path(info.path())
+            .map_err(|e| open_error(info, e))?;
+        Ok(Some(InputReader {
+            device,
+            path: info.path().to_string_lossy().into_owned(),
+        }))
+    }
+
+    /// hidapi path of the device (`/dev/hidrawN` on Linux).
+    pub fn path(&self) -> &str {
+        &self.path
     }
 
     /// One input report into `buf` within `timeout_ms` (-1: wait); 0 when

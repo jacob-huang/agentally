@@ -18,6 +18,7 @@ pub mod gesture;
 #[cfg_attr(target_os = "macos", path = "grab_macos.rs")]
 pub mod grab;
 pub mod hub;
+pub mod input_access;
 #[cfg_attr(target_os = "macos", path = "cgevent.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "uinput.rs")]
 pub mod keyboard;
@@ -25,6 +26,8 @@ pub mod lights;
 pub mod native;
 pub mod orca;
 pub mod picokey;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod picokey_driver;
 pub mod procinfo;
 pub mod repair;
 pub mod selection;

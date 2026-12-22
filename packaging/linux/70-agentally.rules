@@ -14,3 +14,11 @@ KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinpu
 # Siri Remote (Bluetooth 004C:0314): let the logged-in user send it the enable
 # report through its hidraw node; its input arrives over BlueZ.
 SUBSYSTEM=="hidraw", KERNELS=="0005:004C:0314.*", MODE="0660", TAG+="uaccess"
+
+# SikaiCase PicoKey over USB (514c:8850, Jieli's generic composite ids): let
+# the logged-in user read its keyboard interface's hidraw node and hold its
+# input devices while it is the active device, so its keys (Ctrl+Super,
+# Enter, Backspace, volume) do not reach the desktop. agentally only uses a
+# PicoKey that was set up with agentally device setup picokey.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="514c", ATTRS{idProduct}=="8850", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="514c", ATTRS{idProduct}=="8850", TAG+="uaccess"

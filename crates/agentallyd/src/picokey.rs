@@ -117,7 +117,7 @@ mod tests {
             assert_eq!(c.turns, name == "knob", "{name}");
         }
         assert_eq!(PICOKEY.controls.len(), 4);
-        assert!(!PICOKEY.lights && !PICOKEY.battery && !PICOKEY.settings);
+        const { assert!(!PICOKEY.lights && !PICOKEY.battery && !PICOKEY.settings) };
     }
 
     #[test]
