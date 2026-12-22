@@ -5,9 +5,11 @@ kernel 7.0) by its USB cable. The capture is in
 `fixtures/picokey/linux-hidraw.txt`. The design is in
 `docs/superpowers/specs/2026-12-22-picokey-design.md`.
 
-> **Status:** agentally supports the PicoKey over USB on Linux and macOS:
-> its three keys and its knob, no lights (see the changelog). This page
-> keeps the measurements the driver rests on.
+> **Status:** agentally supports the wired PicoKey over USB on Linux and
+> macOS: its three keys and its knob, no lights (see the changelog). The
+> wireless PicoKey, with a 2.4 GHz receiver, is not supported yet: its
+> receiver has not been measured, and may have other USB ids and reports.
+> This page keeps the measurements the driver rests on.
 
 ## How agentally drives it
 

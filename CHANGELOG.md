@@ -1,13 +1,15 @@
 # Changes
 
-## Unreleased
+## 0.3.23
 
-- Supports the SikaiCase PicoKey over USB on Linux and macOS (`picokey`; set
-  it up with `agentally device setup picokey`). Push-to-talk is voice input,
-  Yes submits, No is Escape and the knob moves Up and Down. While it is the
-  active device its keys no longer reach the desktop. It has no lights
-  agentally can drive, and only its factory key settings are recognised. On
-  Linux it needs the updated udev rule (a new install or update brings it).
+- Supports the wired SikaiCase PicoKey over USB on Linux and macOS
+  (`picokey`; set it up with `agentally device setup picokey`). Push-to-talk
+  is voice input, Yes submits, No is Escape and the knob moves Up and Down.
+  While it is the active device its keys no longer reach the desktop. It has
+  no lights agentally can drive, and only its factory key settings are
+  recognised. On Linux it needs the updated udev rule (a new install or
+  update brings it). The wireless PicoKey, with a 2.4 GHz receiver, is not
+  supported yet.
 - macOS: if agentallyd stopped unexpectedly while the Siri Remote was the
   active device, the remote's buttons stayed silenced in macOS until it
   reconnected. agentallyd now gives them back when it starts.

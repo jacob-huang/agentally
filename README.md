@@ -85,7 +85,7 @@ menu.
 - **Ulanzi Vibekey AU05 keypad**: supported, everything on this page.
 - **Apple TV Siri Remote (2nd generation)**: supported on Linux and macOS, see
   below. Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
-- **SikaiCase PicoKey** (over USB): supported on Linux and macOS, see below.
+- **SikaiCase PicoKey** (wired, over USB): supported on Linux and macOS, see below.
   Findings: [docs/devices/PICOKEY.md](docs/devices/PICOKEY.md).
 
 `agentally device list` shows the devices, `agentally device use <id|auto>`
