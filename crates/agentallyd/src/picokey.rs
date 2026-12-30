@@ -1,62 +1,103 @@
 //! The SikaiCase PicoKey's key reports, shared by the Linux and macOS
 //! drivers (`picokey_driver.rs`).
 //!
-//! Over USB the PicoKey is `514c:8850` (a Jieli chip). Its interface 3 is a
-//! keyboard, mouse and consumer-control device. With the factory key
-//! settings the push-to-talk key sends LeftCtrl+LeftGUI, Yes sends Enter, No
-//! sends Backspace, and each knob click sends Volume Up (clockwise) or
-//! Volume Down, pressed and released at once. This module turns those raw
-//! reports into presses, releases and turns; the drivers only fetch them.
-//! See `docs/devices/PICOKEY.md`.
+//! A PicoKey attaches by its USB cable (`514c:8850`, interface 3) or through
+//! its 2.4 GHz receiver (`4c4a:4155`, interface 2), both Jieli chips; see
+//! [`MODELS`]. Either interface is a keyboard, mouse and consumer-control
+//! device, with the same reports. With the factory key settings the
+//! push-to-talk key sends LeftCtrl+LeftGUI, Yes sends Enter, No sends
+//! Backspace, pressing the knob holds RightAlt, and each knob click sends
+//! Volume Up (clockwise) or Volume Down, pressed and released at once. This
+//! module turns those raw reports into presses, releases and turns; the
+//! drivers only fetch them. See `docs/devices/PICOKEY.md`.
 
 use crate::driver::Input;
 
-/// USB vendor id (Jieli Technology).
-pub const VENDOR: u16 = 0x514C;
-/// USB product id. Jieli's generic composite id, so agentally uses a
-/// PicoKey only once it has been set up.
-pub const PRODUCT: u16 = 0x8850;
-/// The keyboard, mouse and consumer-control interface.
-pub const INTERFACE: i32 = 3;
+/// One way a PicoKey attaches over USB: where its keys are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Model {
+    /// USB vendor id (Jieli Technology).
+    pub vendor: u16,
+    /// USB product id. Jieli's generic composite ids, so agentally uses a
+    /// PicoKey only once it has been set up.
+    pub product: u16,
+    /// The keyboard, mouse and consumer-control interface.
+    pub interface: i32,
+    /// For the log: "its USB cable".
+    pub via: &'static str,
+}
+
+/// The PicoKey by its USB cable.
+pub const WIRED: Model = Model {
+    vendor: 0x514C,
+    product: 0x8850,
+    interface: 3,
+    via: "its USB cable",
+};
+
+/// The wireless PicoKey's 2.4 GHz receiver. It has no vendor interface.
+pub const WIRELESS: Model = Model {
+    vendor: 0x4C4A,
+    product: 0x4155,
+    interface: 2,
+    via: "its 2.4 GHz receiver",
+};
+
+/// Every model, in the order the driver looks for them.
+pub const MODELS: [Model; 2] = [WIRED, WIRELESS];
 
 const REPORT_KEYBOARD: u8 = 1;
 const REPORT_CONSUMER: u8 = 3;
 /// LeftCtrl | LeftGUI: what the push-to-talk key holds.
 const TALK_MODIFIERS: u8 = 0x09;
+/// RightAlt: what pressing the knob holds.
+const KNOB_MODIFIER: u8 = 0x40;
 const KEY_ENTER: u8 = 0x28;
 const KEY_BACKSPACE: u8 = 0x2A;
 const VOLUME_UP: u16 = 0xE9;
 const VOLUME_DOWN: u16 = 0xEA;
 
-/// `hidutil --matching` for every device with the PicoKey's ids on macOS.
-pub const MATCHING: &str = r#"{"VendorID":20812,"ProductID":34896}"#;
+/// `hidutil --matching` for every device with a PicoKey model's ids on
+/// macOS, in [`MODELS`] order.
+pub const MATCHING: [&str; 2] = [
+    r#"{"VendorID":20812,"ProductID":34896}"#,
+    r#"{"VendorID":19530,"ProductID":16725}"#,
+];
 
-/// `hidutil --matching` for the PicoKey at this USB location (IOKit's
-/// `LocationID`), so another gadget with Jieli's generic ids keeps its keys;
-/// every device with the ids when the location is unknown.
-pub fn matching(location: Option<u32>) -> String {
-    match location {
-        Some(l) => format!(r#"{{"VendorID":{VENDOR},"ProductID":{PRODUCT},"LocationID":{l}}}"#),
-        None => MATCHING.to_owned(),
+impl Model {
+    /// `hidutil --matching` for this model's PicoKey at this USB location
+    /// (IOKit's `LocationID`), so another gadget with Jieli's generic ids
+    /// keeps its keys; every device with the ids when the location is
+    /// unknown.
+    pub fn matching(&self, location: Option<u32>) -> String {
+        let Model {
+            vendor, product, ..
+        } = self;
+        match location {
+            Some(l) => format!(r#"{{"VendorID":{vendor},"ProductID":{product},"LocationID":{l}}}"#),
+            None => format!(r#"{{"VendorID":{vendor},"ProductID":{product}}}"#),
+        }
     }
 }
 
 /// What the factory keys send (usage page << 32 | usage), which the key
 /// mapping on macOS keeps from the desktop: LeftCtrl and LeftGUI
-/// (push-to-talk), Enter (Yes), Backspace (No), Volume Up and Down (knob).
-pub const MAPPED: [u64; 6] = [
+/// (push-to-talk), Enter (Yes), Backspace (No), RightAlt (knob press),
+/// Volume Up and Down (knob turns).
+pub const MAPPED: [u64; 7] = [
     0x7000000E0,
     0x7000000E3,
     0x700000028,
     0x70000002A,
+    0x7000000E6,
     0xC000000E9,
     0xC000000EA,
 ];
 
 /// The keys, in the order their presses and releases are emitted.
-const KEYS: [&str; 3] = ["talk", "yes", "no"];
+const KEYS: [&str; 4] = ["talk", "yes", "no", "knob"];
 
-/// Turns interface 3's input reports (report id first) into inputs.
+/// Turns the keyboard interface's input reports (report id first) into inputs.
 #[derive(Debug, Default)]
 pub struct Decoder {
     /// Held keys, as bits in `KEYS` order.
@@ -75,7 +116,8 @@ impl Decoder {
                 let has = |k: u8| keys.contains(&k);
                 let now = u8::from(mods & TALK_MODIFIERS != 0)
                     | u8::from(has(KEY_ENTER)) << 1
-                    | u8::from(has(KEY_BACKSPACE)) << 2;
+                    | u8::from(has(KEY_BACKSPACE)) << 2
+                    | u8::from(mods & KNOB_MODIFIER != 0) << 3;
                 self.keys(now, out);
             }
             [REPORT_CONSUMER, lo, hi, ..] => {
@@ -145,30 +187,72 @@ mod tests {
         const { assert!(!PICOKEY.lights && !PICOKEY.battery && !PICOKEY.settings) };
     }
 
-    #[test]
-    fn replays_the_capture() {
-        let capture = include_str!("../../../fixtures/picokey/linux-hidraw.txt");
+    /// The inputs a capture file's reports decode to.
+    fn replay(capture: &str) -> Vec<Input> {
         let mut d = Decoder::default();
         let mut got = Vec::new();
         for line in capture.lines().filter(|l| !l.starts_with('#')) {
             let report = line.split_whitespace().nth(2).unwrap();
             got.extend(feed(&mut d, report));
         }
-        let keys = [
-            Input::Press("talk"),
-            Input::Release("talk"),
-            Input::Press("yes"),
-            Input::Release("yes"),
-            Input::Press("no"),
-            Input::Release("no"),
-        ];
+        got
+    }
+
+    fn turns(n: usize, step: i32) -> impl Iterator<Item = Input> {
+        std::iter::repeat_n(Input::Turn("knob", step), n)
+    }
+
+    const KEYS_ROUND: [Input; 6] = [
+        Input::Press("talk"),
+        Input::Release("talk"),
+        Input::Press("yes"),
+        Input::Release("yes"),
+        Input::Press("no"),
+        Input::Release("no"),
+    ];
+
+    #[test]
+    fn replays_the_capture() {
+        let got = replay(include_str!("../../../fixtures/picokey/linux-hidraw.txt"));
         let mut want = Vec::new();
         for (cw, acw) in [(4, 4), (5, 3)] {
-            want.extend(keys);
-            want.extend(std::iter::repeat_n(Input::Turn("knob", 1), cw));
-            want.extend(std::iter::repeat_n(Input::Turn("knob", -1), acw));
+            want.extend(KEYS_ROUND);
+            want.extend(turns(cw, 1));
+            want.extend(turns(acw, -1));
         }
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn replays_the_wireless_capture() {
+        let got = replay(include_str!(
+            "../../../fixtures/picokey/linux-hidraw-wireless.txt"
+        ));
+        let knob = [Input::Press("knob"), Input::Release("knob")];
+        let mut want = Vec::new();
+        want.extend(KEYS_ROUND);
+        want.extend(turns(8, 1));
+        want.extend(turns(9, -1));
+        // A tap, a hold, a double click.
+        for _ in 0..4 {
+            want.extend(knob);
+        }
+        // Turned while pressed: the steps come between press and release.
+        for (n, step) in [(4, 1), (2, -1)] {
+            want.push(Input::Press("knob"));
+            want.extend(turns(n, step));
+            want.push(Input::Release("knob"));
+        }
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn knob_press_is_right_alt() {
+        let mut d = Decoder::default();
+        assert_eq!(feed(&mut d, "014000000000000000"), [Input::Press("knob")]);
+        assert_eq!(feed(&mut d, "014900000000000000"), [Input::Press("talk")]);
+        assert_eq!(feed(&mut d, "010900000000000000"), [Input::Release("knob")]);
+        assert_eq!(feed(&mut d, "010000000000000000"), [Input::Release("talk")]);
     }
 
     #[test]
@@ -228,20 +312,25 @@ mod tests {
     }
 
     #[test]
-    fn matching_names_the_picokey() {
-        let v: serde_json::Value = serde_json::from_str(MATCHING).unwrap();
-        assert_eq!(v["VendorID"], 0x514C);
-        assert_eq!(v["ProductID"], 0x8850);
+    fn matching_names_each_model() {
+        for (m, json) in MODELS.iter().zip(MATCHING) {
+            let v: serde_json::Value = serde_json::from_str(json).unwrap();
+            assert_eq!(v["VendorID"], m.vendor);
+            assert_eq!(v["ProductID"], m.product);
+            assert_eq!(m.matching(None), json);
+        }
     }
 
     #[test]
     fn matching_names_one_picokey_by_its_location() {
         assert_eq!(
-            matching(Some(0x2131000)),
+            WIRED.matching(Some(0x2131000)),
             r#"{"VendorID":20812,"ProductID":34896,"LocationID":34803712}"#
         );
-        // Location unknown: every device with these ids.
-        assert_eq!(matching(None), MATCHING);
+        assert_eq!(
+            WIRELESS.matching(Some(0x2131000)),
+            r#"{"VendorID":19530,"ProductID":16725,"LocationID":34803712}"#
+        );
     }
 
     #[test]
@@ -253,7 +342,7 @@ mod tests {
             .iter()
             .map(|e| e["HIDKeyboardModifierMappingSrc"].as_u64().unwrap())
             .collect();
-        // LeftCtrl, LeftGUI, Enter, Backspace, Volume Up, Volume Down.
+        // LeftCtrl, LeftGUI, Enter, Backspace, RightAlt, Volume Up and Down.
         assert_eq!(
             src,
             [
@@ -261,6 +350,7 @@ mod tests {
                 0x7000000E3,
                 0x700000028,
                 0x70000002A,
+                0x7000000E6,
                 0xC000000E9,
                 0xC000000EA
             ]

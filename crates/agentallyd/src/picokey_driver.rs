@@ -1,7 +1,8 @@
 //! The SikaiCase PicoKey over USB, on Linux and macOS, through hidapi.
 //!
-//! agentally reads interface 3 (keyboard, mouse, consumer control) and
-//! decodes it with `picokey.rs`. While the PicoKey is the active device its
+//! agentally reads the keyboard, mouse and consumer-control interface of
+//! whichever PicoKey model is plugged in (by cable or through the 2.4 GHz
+//! receiver, see [`pk::MODELS`]) and decodes it with `picokey.rs`. While the PicoKey is the active device its
 //! keys must not reach the desktop. On Linux, [`Grab`] holds the interface's
 //! evdev nodes, which the kernel lets go when agentallyd exits. On macOS
 //! only root may seize a keyboard, so agentally opens it shared and a
@@ -23,10 +24,10 @@ use crate::device::Settings;
 use crate::driver::{Driver, Input, POLL};
 use crate::grab::Grab;
 use crate::hub::Hub;
-use crate::picokey::{self as pk, Decoder};
+use crate::picokey::{self as pk, Decoder, Model};
 
-/// Usage page and usage of interface 3's keyboard collection, for systems
-/// that do not report interface numbers.
+/// Usage page and usage of the keys' keyboard collection, for systems that
+/// do not report interface numbers.
 const KEYBOARD: (u16, u16) = (0x01, 0x06);
 /// Reports read in one poll at most, so a stream cannot starve the loop.
 const READS_PER_POLL: usize = 16;
@@ -65,9 +66,29 @@ fn hold_error(e: &str) -> String {
     )
 }
 
-/// Opens interface 3.
-fn open_keys() -> Result<Option<InputReader>, FeatureError> {
-    InputReader::open_interface(pk::VENDOR, pk::PRODUCT, pk::INTERFACE, KEYBOARD)
+/// The keys of the model plugged in, if one is.
+type Opened = Result<Option<(Model, InputReader)>, FeatureError>;
+
+/// Opens the keys of the first model plugged in.
+fn open_keys() -> Opened {
+    first_open(|m| InputReader::open_interface(m.vendor, m.product, m.interface, KEYBOARD))
+}
+
+/// The first model `open` finds, in [`pk::MODELS`] order. A model that is
+/// there but fails to open gives the first such error unless a later one
+/// opens.
+fn first_open<R>(
+    mut open: impl FnMut(Model) -> Result<Option<R>, FeatureError>,
+) -> Result<Option<(Model, R)>, FeatureError> {
+    let mut failed = None;
+    for m in pk::MODELS {
+        match open(m) {
+            Ok(Some(r)) => return Ok(Some((m, r))),
+            Ok(None) => {}
+            Err(e) => failed = failed.or(Some(e)),
+        }
+    }
+    failed.map_or(Ok(None), Err)
 }
 
 /// macOS: the Input Monitoring check; elsewhere nothing to check.
@@ -90,6 +111,8 @@ pub struct PicoKey {
     /// Answers `present` only: never opens.
     probe: bool,
     reader: Option<InputReader>,
+    /// Which model the reader is, or was last.
+    model: Model,
     /// The open reader's hidapi path, for the hold.
     path: String,
     /// Holds the keys from the desktop while open.
@@ -97,8 +120,8 @@ pub struct PicoKey {
     /// Why the hold failed, while it does, and when it was tried.
     hold_failed: Option<(String, Instant)>,
     decoder: Decoder,
-    /// "reading its keys" was logged (once per driver, not on every
-    /// reconnect).
+    /// "reading its keys" was logged (once per driver and model, not on
+    /// every reconnect).
     announced: bool,
     device_error: Option<String>,
     /// When a read last failed (the PicoKey went away).
@@ -107,7 +130,7 @@ pub struct PicoKey {
     /// retry is logged once; an operation's are forgotten when it succeeds.
     logged: Vec<(Op, String)>,
     /// What `open`, the hold and the permission check call; tests swap them.
-    open_reader: fn() -> Result<Option<InputReader>, FeatureError>,
+    open_reader: fn() -> Opened,
     grab_open: fn(&str) -> Result<Grab, String>,
     access: fn() -> Option<String>,
     /// Runs `hidutil` with these arguments; tests record them instead.
@@ -125,6 +148,7 @@ impl PicoKey {
             stop,
             probe: false,
             reader: None,
+            model: pk::WIRED,
             path: String::new(),
             grab: None,
             hold_failed: None,
@@ -199,7 +223,7 @@ impl PicoKey {
     #[cfg(target_os = "macos")]
     fn set_mapping(&self, active: bool) -> Result<(), String> {
         let json = crate::hidutil::key_mapping_json(&pk::MAPPED, active);
-        let matching = pk::matching(self.location);
+        let matching = self.model.matching(self.location);
         (self.hidutil)(&["property", "--matching", &matching, "--set", &json])
     }
 
@@ -236,7 +260,9 @@ impl Driver for PicoKey {
 
     fn present(&mut self) -> bool {
         self.reader.is_some()
-            || agentally_hid::present_interface(pk::VENDOR, pk::PRODUCT, pk::INTERFACE, KEYBOARD)
+            || pk::MODELS.iter().any(|m| {
+                agentally_hid::present_interface(m.vendor, m.product, m.interface, KEYBOARD)
+            })
     }
 
     fn open(&mut self, _hub: &Hub) -> Result<bool, String> {
@@ -251,8 +277,8 @@ impl Driver for PicoKey {
             self.note(Op::Open, format!("SikaiCase PicoKey: {e}"));
             return Ok(false);
         }
-        let reader = match (self.open_reader)() {
-            Ok(Some(r)) => r,
+        let (model, reader) = match (self.open_reader)() {
+            Ok(Some(found)) => found,
             // Not plugged in: nothing is wrong; the loop asks again.
             Ok(None) => {
                 self.device_error = None;
@@ -270,18 +296,28 @@ impl Driver for PicoKey {
         };
         self.done(Op::Open);
         self.device_error = None;
+        // Announced again when the other model turns up.
+        if model != self.model {
+            self.announced = false;
+            self.model = model;
+        }
         #[cfg(target_os = "macos")]
         {
             self.location = reader.location_id();
         }
         if !self.announced {
+            let via = model.via;
             #[cfg(target_os = "macos")]
             match self.location {
-                Some(l) => log!("SikaiCase PicoKey: reading its keys (USB location {l:#010x})"),
-                None => log!("SikaiCase PicoKey: reading its keys (USB location unknown)"),
+                Some(l) => log!(
+                    "SikaiCase PicoKey: reading its keys through {via} (USB location {l:#010x})"
+                ),
+                None => {
+                    log!("SikaiCase PicoKey: reading its keys through {via} (USB location unknown)")
+                }
             }
             #[cfg(not(target_os = "macos"))]
-            log!("SikaiCase PicoKey: reading its keys");
+            log!("SikaiCase PicoKey: reading its keys through {via}");
             self.announced = true;
         }
         self.path = reader.path().to_owned();
@@ -355,6 +391,37 @@ mod tests {
             no_access_error(),
             "cannot open the SikaiCase PicoKey: no access to its hidraw node (update or reinstall \
              agentally for its udev rule, or install packaging/linux/70-agentally.rules)"
+        );
+    }
+
+    #[test]
+    fn opens_whichever_model_is_there() {
+        let only = |want: Model| move |m: Model| Ok((m == want).then_some(()));
+        assert_eq!(first_open(only(pk::WIRED)), Ok(Some((pk::WIRED, ()))));
+        assert_eq!(first_open(only(pk::WIRELESS)), Ok(Some((pk::WIRELESS, ()))));
+        assert_eq!(first_open(|_| Ok(None::<()>)), Ok(None));
+    }
+
+    #[test]
+    fn a_model_that_fails_gives_way_to_one_that_opens() {
+        let wired_busy = |m: Model| {
+            if m == pk::WIRED {
+                Err(FeatureError::Failed("busy".into()))
+            } else {
+                Ok(Some(()))
+            }
+        };
+        assert_eq!(first_open(wired_busy), Ok(Some((pk::WIRELESS, ()))));
+        let wireless_busy = |m: Model| {
+            if m == pk::WIRELESS {
+                Err(FeatureError::Failed("busy".into()))
+            } else {
+                Ok(None::<()>)
+            }
+        };
+        assert_eq!(
+            first_open(wireless_busy),
+            Err(FeatureError::Failed("busy".into()))
         );
     }
 
@@ -472,7 +539,11 @@ mod tests {
         }
 
         fn set_at(location: Option<u32>, active: bool) -> Vec<String> {
-            ["property", "--matching", &pk::matching(location), "--set"]
+            set_for(pk::WIRED, location, active)
+        }
+
+        fn set_for(model: Model, location: Option<u32>, active: bool) -> Vec<String> {
+            ["property", "--matching", &model.matching(location), "--set"]
                 .iter()
                 .map(|a| a.to_string())
                 .chain([crate::hidutil::key_mapping_json(&pk::MAPPED, active)])
@@ -492,6 +563,22 @@ mod tests {
                 [
                     set_at(Some(0x2131000), true),
                     set_at(Some(0x2131000), false)
+                ]
+            );
+        }
+
+        #[test]
+        fn the_mapping_names_the_open_model() {
+            let mut k = testing();
+            k.model = pk::WIRELESS;
+            k.location = Some(0x2133000);
+            k.hold("DevSrvsID:1", Instant::now());
+            k.release(&hub());
+            assert_eq!(
+                calls(),
+                [
+                    set_for(pk::WIRELESS, Some(0x2133000), true),
+                    set_for(pk::WIRELESS, Some(0x2133000), false)
                 ]
             );
         }

@@ -79,8 +79,9 @@ pub const SIRI_REMOTE: DeviceKind = DeviceKind {
     settings: false,
 };
 
-/// The SikaiCase PicoKey over USB: three keys and a knob that only turns.
-/// Its one light shows charging and is not driven.
+/// The SikaiCase PicoKey, by cable or through its 2.4 GHz receiver: three
+/// keys and a knob that presses and turns. Its one light shows charging and
+/// is not driven.
 pub const PICOKEY: DeviceKind = DeviceKind {
     id: "picokey",
     name: "SikaiCase PicoKey",

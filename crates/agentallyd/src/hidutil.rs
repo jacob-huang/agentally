@@ -29,8 +29,9 @@ pub fn key_mapping_json(sources: &[u64], active: bool) -> String {
 #[cfg(target_os = "macos")]
 pub fn clear_leftovers(run: fn(&[&str]) -> Result<(), String>) -> Vec<String> {
     let off = key_mapping_json(&[], false);
-    [crate::picokey::MATCHING, crate::siri_remote::MATCHING]
+    crate::picokey::MATCHING
         .into_iter()
+        .chain([crate::siri_remote::MATCHING])
         .filter_map(|matching| {
             run(&["property", "--matching", matching, "--set", &off])
                 .err()
@@ -97,7 +98,8 @@ mod tests {
         assert_eq!(
             calls,
             [
-                clear(crate::picokey::MATCHING),
+                clear(crate::picokey::MATCHING[0]),
+                clear(crate::picokey::MATCHING[1]),
                 clear(crate::siri_remote::MATCHING)
             ]
         );
@@ -106,7 +108,7 @@ mod tests {
     #[test]
     fn startup_reports_a_failed_clear() {
         let errors = clear_leftovers(|_| Err("no".into()));
-        assert_eq!(errors.len(), 2);
+        assert_eq!(errors.len(), 3);
         assert_eq!(
             errors[0],
             "cannot clear a key mapping left from before (hidutil: no)"

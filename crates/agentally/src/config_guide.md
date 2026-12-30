@@ -75,9 +75,10 @@ Each device has its own layout; the AU05's are the plain `[bindings.*]`,
 lights, and only the same gestures (nothing turns). It is driven on Linux and
 macOS: set it up with `agentally device setup siri_remote`; its layout is
 `[devices.siri_remote.*]`. The SikaiCase PicoKey (`picokey`) has keys
-`talk`, `yes`, `no` and a `knob` that only turns (`left`, `right`; it does not
-press), no lights, and is driven on Linux and macOS (`agentally device setup
-picokey`); its layout is `[devices.picokey.*]`. Which
+`talk`, `yes`, `no` and a `knob` that presses and turns like the AU05's, no
+lights, and is driven on Linux and macOS, by cable or through the wireless
+one's receiver (`agentally device setup picokey`); its layout is
+`[devices.picokey.*]`. Which
 device is driven: `agentally device list`, `agentally device use <id|auto>`.
 
     [devices.siri_remote]

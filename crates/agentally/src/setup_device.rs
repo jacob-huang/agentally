@@ -137,10 +137,14 @@ fn press_prompt(kind: &DeviceKind) -> String {
 }
 
 /// What setup says while the device is not there yet. The PicoKey is a
-/// USB device, with nothing to wake.
+/// USB device (its cable, or the wireless one's receiver), with nothing to
+/// wake.
 fn not_connected_note(kind: &DeviceKind) -> String {
     if kind.id == devices::PICOKEY.id {
-        format!("The {} is not plugged in; plug it in over USB.", kind.name)
+        format!(
+            "The {} is not plugged in; plug it in over USB, or plug in its 2.4 GHz receiver.",
+            kind.name
+        )
     } else {
         format!("The {} is not connected yet; a press wakes it.", kind.name)
     }
@@ -718,7 +722,8 @@ mod tests {
     fn setup_says_to_plug_in_the_picokey() {
         assert_eq!(
             not_connected_note(&devices::PICOKEY),
-            "The SikaiCase PicoKey is not plugged in; plug it in over USB."
+            "The SikaiCase PicoKey is not plugged in; plug it in over USB, or plug in its 2.4 GHz \
+             receiver."
         );
         // Wireless devices wake on a press.
         assert_eq!(

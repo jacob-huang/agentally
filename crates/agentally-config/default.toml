@@ -179,14 +179,15 @@ tap = "Mute"
 [devices.siri_remote.bindings.power]
 tap = "none"
 
-# SikaiCase PicoKey (picokey), controls: talk (push-to-talk), yes, no, knob.
-# The knob only turns (it has no press). The same work as the AU05's
-# defaults: push-to-talk is voice input (hold to talk, double-tap to dictate
-# hands-free), Yes submits, No is Escape (double-tap: show the next agent's
-# Orca terminal), the knob moves through menu options and history. Pressing
-# No while recording throws the recording away. agentally recognises the
-# PicoKey's factory key settings only: keys changed in its vendor app are not
-# seen.
+# SikaiCase PicoKey (picokey), controls: talk (push-to-talk), yes, no, knob
+# (press and turn). The same work as the AU05's defaults: push-to-talk is
+# voice input (hold to talk, double-tap to dictate hands-free), Yes submits,
+# No is Escape, pressing the knob shows the next agent's Orca terminal
+# (double press: switch dictation between typing and Orca), and the knob
+# moves through menu options and history (pressed: a page at a time).
+# Pressing No while recording throws the recording away. agentally
+# recognises the PicoKey's factory key settings only: keys changed in its
+# vendor app are not seen.
 
 [devices.picokey]
 voice_cancel = "no"
@@ -203,11 +204,17 @@ hold = "voice_submit"
 
 [devices.picokey.bindings.no]
 tap = "Escape"
-double = "orca_next"
+double = "none"
+hold = "none"
 
 [devices.picokey.bindings.knob]
+tap = "orca_next"
+double = "voice_deliver_toggle"
+hold = "none"
 left = "Up"
 right = "Down"
+press_left = "PageUp"
+press_right = "PageDown"
 
 # ---------------------------------------------------------------------------
 # LED patterns per agent state
