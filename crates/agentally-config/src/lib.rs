@@ -1803,9 +1803,21 @@ hold = { macro = ["Ctrl+L", { text = "hi" }] }
         assert_eq!(s.action("yes", Gesture::Tap), &Action::VoiceSubmit);
         assert_eq!(s.action("yes", Gesture::Hold), &Action::VoiceSubmit);
         assert_eq!(s.action("no", Gesture::Tap), &keys_action("Escape"));
-        assert_eq!(s.action("no", Gesture::Double), &Action::OrcaNext);
+        // No double on No, so Escape is instant.
+        assert!(!s.is_bound("no", Gesture::Double));
+        // The knob presses and turns like the AU05's.
+        assert_eq!(s.action("knob", Gesture::Tap), &Action::OrcaNext);
+        assert_eq!(
+            s.action("knob", Gesture::Double),
+            &Action::VoiceDeliverToggle
+        );
         assert_eq!(s.action("knob", Gesture::Left), &keys_action("Up"));
         assert_eq!(s.action("knob", Gesture::Right), &keys_action("Down"));
+        assert_eq!(s.action("knob", Gesture::PressLeft), &keys_action("PageUp"));
+        assert_eq!(
+            s.action("knob", Gesture::PressRight),
+            &keys_action("PageDown")
+        );
         // No throws a recording away, like the AU05's bottom key.
         assert_eq!(s.voice_cancel(), Some("no"));
         let kind = agentally_api::devices::find("picokey").unwrap();

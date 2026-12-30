@@ -387,8 +387,7 @@ above:
   Apple TV Siri Remote's: `select`, `up`, `down`, `left`, `right`, `back`, `tv`,
   `play_pause`, `siri`, `volume_up`, `volume_down`, `mute`, `power`; the
   SikaiCase PicoKey's: `talk`, `yes`, `no`, `knob`), and only knobs turn. The
-  PicoKey's knob does not press, so `tap`, `double`, `hold`, `press_left`
-  and `press_right` on it never fire.
+  PicoKey's knob presses and turns, like the AU05's.
 - The tables this page describes without `devices.` (`[bindings.*]`,
   `[lights.*]`, `voice.cancel`, `[profiles.<name>.bindings.*]`) are the
   AU05's and keep working. They are the same as `[devices.au05.*]`

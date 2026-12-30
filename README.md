@@ -85,7 +85,8 @@ menu.
 - **Ulanzi Vibekey AU05 keypad**: supported, everything on this page.
 - **Apple TV Siri Remote (2nd generation)**: supported on Linux and macOS, see
   below. Findings: [docs/devices/SIRI_REMOTE.md](docs/devices/SIRI_REMOTE.md).
-- **SikaiCase PicoKey** (wired, over USB): supported on Linux and macOS, see below.
+- **SikaiCase PicoKey** (wired, or wireless through its 2.4 GHz receiver): supported
+  on Linux and macOS, see below.
   Findings: [docs/devices/PICOKEY.md](docs/devices/PICOKEY.md).
 
 `agentally device list` shows the devices, `agentally device use <id|auto>`
@@ -121,7 +122,8 @@ The Apple TV Siri Remote has no lights. Change any of this under
 
 ### SikaiCase PicoKey
 
-Plug the PicoKey in with its USB cable and run `agentally device setup
+Plug the PicoKey in with its USB cable (the wireless PicoKey's wired mode
+too), or plug in the wireless PicoKey's 2.4 GHz receiver, and run `agentally device setup
 picokey` (or **Set up SikaiCase PicoKey…** in the Device menu). It counts as
 set up after its first press (setup asks for a tap on push-to-talk, which
 does nothing by default). On macOS, allow Input Monitoring for Agentally when
@@ -132,13 +134,14 @@ desktop, and gives them back when you switch or stop agentally.
 | --- | --- |
 | Push-to-talk: hold / double tap | Voice input / toggle voice input |
 | Yes | Submit: Return after the dictation text |
-| No: tap / double tap | Escape (also cancels voice input) / show the most urgent agent in Orca |
-| Knob | Up and Down (menu options, history) |
+| No | Escape (also cancels voice input) |
+| Knob: press / double press | Show the most urgent agent in Orca, then the next / switch dictation between typing and Orca |
+| Knob: turn / turn while pressed | Up and Down (menu options, history) / Page Up and Page Down |
 
-The knob does not press, and the PicoKey has no lights agentally can drive.
-agentally recognises its factory key settings only, so leave the keys as they
-are in its own app. The 2.4 GHz receiver is not supported yet. Change any of
-this under `[devices.picokey]` ([docs/CONFIG.md](docs/CONFIG.md#devices)).
+The PicoKey has no lights agentally can drive. agentally recognises its
+factory key settings only, so leave the keys as they are in its own app.
+Change any of this under `[devices.picokey]`
+([docs/CONFIG.md](docs/CONFIG.md#devices)).
 
 ### Moving a device to another computer
 

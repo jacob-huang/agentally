@@ -1,0 +1,25 @@
+# The wireless SikaiCase PicoKey in wired mode, by its USB cable (514c:8850, the same ids, interfaces and
+# key descriptor as the wired PicoKey), interface 3 (hidraw12), factory key settings. Its receiver (4c4a:4155,
+# hidraw10) stayed plugged in and was read at the same time: it sent nothing.
+# Captured on Linux (ser9max) on 2026-12-29. Seconds since start, node, report (id first).
+# Tap push-to-talk, yes, no, the knob, knob clockwise x2, anti-clockwise x2, then press and turn it clockwise x1.
+4.932 hidraw12 010900000000000000
+5.269 hidraw12 010000000000000000
+6.042 hidraw12 010000280000000000
+6.369 hidraw12 010000000000000000
+7.182 hidraw12 0100002a0000000000
+7.419 hidraw12 010000000000000000
+8.498 hidraw12 014000000000000000
+8.828 hidraw12 010000000000000000
+10.068 hidraw12 03e900
+10.070 hidraw12 030000
+10.619 hidraw12 03e900
+10.621 hidraw12 030000
+11.908 hidraw12 03ea00
+11.910 hidraw12 030000
+12.478 hidraw12 03ea00
+12.480 hidraw12 030000
+15.399 hidraw12 014000000000000000
+17.168 hidraw12 03e900
+17.170 hidraw12 030000
+18.869 hidraw12 010000000000000000
