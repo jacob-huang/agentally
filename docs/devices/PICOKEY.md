@@ -1,8 +1,9 @@
 # SikaiCase PicoKey
 
 Measured on 2026-12-22 with the PicoKey plugged into `ser9max` (Ubuntu,
-kernel 7.0) by its USB cable, and on 2026-12-29 with the wireless PicoKey's
-2.4 GHz receiver plugged into the same machine through a KVM's USB hub. The
+kernel 7.0) by its USB cable (the knob's press on 2026-12-29), and on
+2026-12-29 with the wireless PicoKey's 2.4 GHz receiver plugged into the
+same machine through a KVM's USB hub. The
 captures are in `fixtures/picokey/linux-hidraw.txt` (cable) and
 `fixtures/picokey/linux-hidraw-wireless.txt` (receiver). The design is in
 `docs/superpowers/specs/2026-12-22-picokey-design.md`.
@@ -92,8 +93,6 @@ level is reported over USB.
 
 ## Not done
 
-- The knob press by cable was not captured. It presses, and agentally
-  takes it to send RightAlt as it does through the receiver.
 - Over the receiver: whether the PicoKey sends anything when it wakes or
   goes out of range. The receiver stays plugged in either way, so
   agentally counts it as connected.

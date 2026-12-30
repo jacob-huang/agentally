@@ -220,6 +220,19 @@ mod tests {
             want.extend(turns(cw, 1));
             want.extend(turns(acw, -1));
         }
+        // Round 3: the knob's press, as through the receiver.
+        for _ in 0..4 {
+            want.extend([Input::Press("knob"), Input::Release("knob")]);
+        }
+        want.extend(turns(3, 1));
+        want.extend(turns(3, -1));
+        for (n, step) in [(2, 1), (3, -1)] {
+            want.push(Input::Press("knob"));
+            want.extend(turns(n, step));
+            want.push(Input::Release("knob"));
+        }
+        want.extend(turns(1, 1));
+        want.extend(KEYS_ROUND);
         assert_eq!(got, want);
     }
 
