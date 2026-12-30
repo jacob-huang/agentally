@@ -3,8 +3,9 @@
 ## Unreleased
 
 - Supports the wireless SikaiCase PicoKey through its 2.4 GHz receiver, on
-  Linux and macOS, as the same `picokey` device as the wired one. On Linux
-  it needs the updated udev rule (a new install or update brings it).
+  Linux and macOS, as the same `picokey` device as the wired one (its wired
+  mode, by cable, already worked as a wired PicoKey). On Linux it needs the
+  updated udev rule (a new install or update brings it).
 - The PicoKey's knob presses: by default a press shows the most urgent
   agent in Orca (then the next), a double press switches dictation between
   typing and Orca, and turning it while pressed is Page Up and Page Down,

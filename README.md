@@ -122,8 +122,8 @@ The Apple TV Siri Remote has no lights. Change any of this under
 
 ### SikaiCase PicoKey
 
-Plug the PicoKey in with its USB cable, or plug in the wireless PicoKey's
-2.4 GHz receiver, and run `agentally device setup
+Plug the PicoKey in with its USB cable (the wireless PicoKey's wired mode
+too), or plug in the wireless PicoKey's 2.4 GHz receiver, and run `agentally device setup
 picokey` (or **Set up SikaiCase PicoKey…** in the Device menu). It counts as
 set up after its first press (setup asks for a tap on push-to-talk, which
 does nothing by default). On macOS, allow Input Monitoring for Agentally when

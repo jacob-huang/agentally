@@ -260,6 +260,21 @@ mod tests {
     }
 
     #[test]
+    fn replays_the_wireless_picokey_by_cable() {
+        let got = replay(include_str!(
+            "../../../fixtures/picokey/linux-hidraw-wireless-cabled.txt"
+        ));
+        let mut want = Vec::from(KEYS_ROUND);
+        want.extend([Input::Press("knob"), Input::Release("knob")]);
+        want.extend(turns(2, 1));
+        want.extend(turns(2, -1));
+        want.push(Input::Press("knob"));
+        want.extend(turns(1, 1));
+        want.push(Input::Release("knob"));
+        assert_eq!(got, want);
+    }
+
+    #[test]
     fn knob_press_is_right_alt() {
         let mut d = Decoder::default();
         assert_eq!(feed(&mut d, "014000000000000000"), [Input::Press("knob")]);

@@ -52,6 +52,12 @@ full speed, bus powered.
 | 2 | Vendor HID: usage page `0xFF00`, report `3`, 63 bytes in and out. Silent during key presses. |
 | 3 | Keyboard (report 1), mouse (report 2) and consumer control (report 3) |
 
+The wireless PicoKey also has a wired mode. By its USB cable it is the
+wired PicoKey above: `514c:8850`, the same interfaces and key descriptor,
+and the same reports (`fixtures/picokey/linux-hidraw-wireless-cabled.txt`).
+While it is on the cable its receiver, still plugged in, sends nothing, so
+nothing of it reaches the desktop through the receiver.
+
 The wireless PicoKey's 2.4 GHz receiver: `4c4a:4155`, "Jieli Technology" /
 "USB Composite Device", USB 1.1 full speed, 100 mA. It has no vendor
 interface.
@@ -79,8 +85,12 @@ The same reports by cable and through the receiver.
   key like the others: RightAlt stays down while it is held, and turning
   the knob while pressed sends the volume steps in between, so it presses,
   holds and turns while pressed like the AU05's knob.
-- Each knob click is a press and a release about 1 ms apart by cable, and
-  about 12 ms apart through the receiver.
+- Each knob click is a press and a release about 1 ms apart by cable (2 ms
+  on the wireless PicoKey's cable), and about 12 ms apart through the
+  receiver.
+- With both a cable and the receiver plugged in, agentally reads the cable
+  and holds only its keys; it moves to the receiver when the cable goes, and
+  stays there until the receiver goes in turn.
 - Keys changed in the PicoKey's own app (macOS and Windows) send other
   codes, which agentally doesn't recognise.
 
